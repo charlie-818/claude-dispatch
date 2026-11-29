@@ -3157,7 +3157,10 @@ async function openBgAgent(id, agent){
   if (bgaLogTimer){ clearTimeout(bgaLogTimer); bgaLogTimer = null; }
   document.getElementById('sheet-title').textContent = 'Background agent';
   const body = document.getElementById('sheet-body');
-  body.innerHTML = '';
+  // Build off-DOM and swap in once the first fetch lands, fully populated —
+  // appending the bare skeleton first then unhiding sections as data arrives
+  // made the sheet snap short, then snap tall again (down, then back up).
+  const wrap = document.createDocumentFragment();
   const el = (tag, cls, html) => {
     const n = document.createElement(tag);
     if (cls) n.className = cls;
@@ -3167,20 +3170,20 @@ async function openBgAgent(id, agent){
   const sec = label => {
     const s = el('div', 'bga-sec');
     s.appendChild(el('div', 'bga-lab', esc(label)));
-    body.appendChild(s);
+    wrap.appendChild(s);
     return s;
   };
 
   const back = el('button', 'bga-back', '‹ All agents');
   back.type = 'button';
   back.onclick = () => { bgaSel = null; openBgAgents(); };
-  body.appendChild(back);
+  wrap.appendChild(back);
 
   const hero = el('div', 'bga-hero');
   const title = el('div', 'bga-title', esc((agent && (agent.desc || agent.type)) || 'Background agent'));
   const stat = el('div', 'bga-stat');
   hero.append(title, stat);
-  body.appendChild(hero);
+  wrap.appendChild(hero);
 
   const resultSec = sec('Result'); resultSec.classList.add('bga-result');
   const resultTxt = el('div', 'bga-prose'); resultSec.appendChild(resultTxt);
@@ -3342,7 +3345,10 @@ async function openBgAgent(id, agent){
     }
   }
   resultSec.hidden = true; actSec.hidden = true; filesSec.hidden = true; logSec.hidden = true;
-  poll();
+  body.classList.add('dp-busy');          // fade the list while the first fetch lands
+  await poll();                           // waits for the first render, then (if running) self-schedules more
+  body.classList.remove('dp-busy');
+  body.replaceChildren(wrap);             // one resize, already fully populated
 }
 
 /* reconcile live rows into the troupe: add new, drop gone, update the rest */
@@ -4028,6 +4034,7 @@ function setAuthBadge(n){
    socket never receives the update. */
 function connectPane(uuid){
   paneWantUuid = uuid;
+  reconnectSnap = true;
   clearTimeout(paneReconnectT);
   if (paneWS) { try { paneWS.onclose = null; paneWS.close(); } catch(e){} }
   paneWS = new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}/ws/pane/${uuid}${Q}`);
@@ -4258,6 +4265,18 @@ let history = [], live = '', cols = +localStorage.getItem('cols') || 80,
 // at the live prompt, not the top of scrollback. User scrolling up unpins;
 // scrolling back to the bottom re-pins. Maintained by the pane scroll listener.
 let pinBottom = true, userScrolling = false;
+// The socket's first real frame after (re)connecting can correct a stale
+// cached preview (or a prior background suspend) with a genuinely different
+// row count — a clamp-then-glide-back read as "jumps up, then scrolls back
+// down". That correction isn't new output arriving to follow, it's catching
+// up to reality, so it should snap like a fresh open, not ease like a line.
+let reconnectSnap = false;
+// A pending echo's own removal is instant (no fade-out) — if the real row
+// that replaces it then played its normal new-row fade+slide-in, the same
+// text would vanish abruptly and ease back in a beat later: a flash, not a
+// swap. Set for the one paint() call right after an echo match resolves so
+// that pass draws everything plainly, matching the echo's own instant exit.
+let suppressFadeOnce = false;
 
 // Claude's bottom chrome — the input box, spinner/status, and shortcut footer —
 // is redundant on mobile: OUR composer is the input. Strip it off the live
@@ -4683,14 +4702,18 @@ let paintPending = false, lastSig = null;
    into the next frame's slack (bottom -> top -> bottom per streamed line).
    Idempotent: row heights and clientHeight don't depend on paddingTop.
    Returns true when it changed the padding. */
-function fitPad(p){
+// Height the drawn rows span, first visible row's top to last's bottom; -1 if none.
+function rowsExtent(p){
   const kids = p.children;
   let first = null, last = null;
   for (let i = 0; i < kids.length; i++) if (kids[i].offsetHeight){ first = kids[i]; break; }
   for (let i = kids.length - 1; i >= 0; i--) if (kids[i].offsetHeight){ last = kids[i]; break; }
+  return first ? last.getBoundingClientRect().bottom - first.getBoundingClientRect().top : -1;
+}
+function fitPad(p){
+  const used = rowsExtent(p);
   let pad = '0px';
-  if (first){
-    const used = last.getBoundingClientRect().bottom - first.getBoundingClientRect().top;
+  if (used >= 0){
     const slack = Math.floor(p.clientHeight - parseFloat(getComputedStyle(p).paddingBottom) - used);
     if (slack > 0) pad = slack + 'px';
   }
@@ -4699,6 +4722,36 @@ function fitPad(p){
   return true;
 }
 const REDUCED_MOTION = matchMedia('(prefers-reduced-motion: reduce)');
+/* Pinned output that SHRINKS (Claude swapping its "Running…" rows for a
+   shorter result) made the browser clamp the scroll at once, dropping every
+   row above by the removed height in one frame. The removed height is held
+   as extra bottom padding instead and eased away, so the drop is a glide;
+   rows that arrive meanwhile fill that space without moving anything. */
+let tailSlack = 0, slackRaf = 0;
+function setTailSlack(p, px){
+  if (!tailSlack && !p.style.paddingBottom) p.__padB = parseFloat(getComputedStyle(p).paddingBottom);
+  tailSlack = px > 0.5 ? px : 0;
+  p.style.paddingBottom = tailSlack ? (p.__padB + tailSlack) + 'px' : '';
+}
+function decayTailSlack(p){
+  if (slackRaf || !tailSlack) return;
+  let last = 0;
+  const step = now => {
+    slackRaf = 0;
+    if (!tailSlack) return;
+    // never reshape the scroller under a finger (see paint()); resume after
+    if (userScrolling){ last = 0; slackRaf = requestAnimationFrame(step); return; }
+    const dt = last ? Math.min(64, Math.max(0, now - last)) : 16; last = now;
+    setTailSlack(p, tailSlack * Math.exp(-dt / 140) - 0.3);
+    fitPad(p);
+    if (tailSlack) slackRaf = requestAnimationFrame(step);
+  };
+  slackRaf = requestAnimationFrame(step);
+}
+function dropTailSlack(p){
+  if (slackRaf){ cancelAnimationFrame(slackRaf); slackRaf = 0; }
+  if (tailSlack) setTailSlack(p, 0);
+}
 let paneHigh = 0;   // most rows this chat has drawn — only rows past it are new
 function paint(force){
   const p = document.getElementById('pane');
@@ -4810,7 +4863,8 @@ function paint(force){
   if (!force && sig === lastSig){
     if (fitMode === 0) shrinkToFit(p);
     // same text, but the box or font may have moved under it
-    if (fitPad(p) && pinBottom) p.scrollTop = p.scrollHeight;
+    const dropped = flushLandedEchoes();
+    if ((fitPad(p) || dropped) && pinBottom) p.scrollTop = p.scrollHeight;
     fixTokDots(p);
     return;
   }
@@ -4831,16 +4885,23 @@ function paint(force){
       if (b.bottom > pt){ anchor = r; anchorTop = b.top; break; }
     }
   }
+  // pinned and easing (not opening, reconnecting or typing): note the rows'
+  // span so a shrink can be held as tail slack below (see tailSlack)
+  const easeShrink = pinBottom && !fresh && !reconnectSnap && !composing() && !REDUCED_MOTION.matches;
+  if (!easeShrink) dropTailSlack(p);
+  const span0 = easeShrink ? rowsExtent(p) : -1, st0 = p.scrollTop;
   // Diff line-by-line instead of replacing innerHTML. Only changed rows are
   // rewritten; untouched scrollback nodes stay put, so the browser keeps the
   // scroll position natively — no reset-to-0, no anchor math, no drift, and a
   // finger mid-scroll isn't yanked. New output just appends rows at the bottom.
   const kids = p.children;
+  const noFadeThisPass = suppressFadeOnce;
+  suppressFadeOnce = false;
   for (let i = 0; i < lines.length; i++){
     let el = kids[i];
     if (!el || el === ECHO){
       el = document.createElement('div'); p.insertBefore(el, ECHO);
-      if (i >= paneHigh && pinBottom && !REDUCED_MOTION.matches && !composing() && el.animate)
+      if (i >= paneHigh && pinBottom && !REDUCED_MOTION.matches && !composing() && !noFadeThisPass && el.animate)
         el.animate([{opacity: 0, transform: 'translateY(6px)'}, {opacity: 1, transform: 'none'}],
                    {duration: 240, easing: 'cubic-bezier(.2,.7,.3,1)'});
     }
@@ -4869,16 +4930,29 @@ function paint(force){
   }
   if (ECHO.parentNode !== p) p.appendChild(ECHO);
   while (kids.length > lines.length + 1) p.removeChild(ECHO.previousElementSibling);
+  flushLandedEchoes();
   // tables first, so an over-wide grid can't drag the whole pane's font down;
   // again after, since shrinkToFit may have moved the font they scale from
   fitTables(p);
   if (fitMode === 0){ shrinkToFit(p); fitTables(p); }
   syncEchoFont();
+  if (span0 >= 0){
+    const span1 = rowsExtent(p);
+    if (span1 >= 0){
+      // a shrink adds slack, growth spends it; capped at a screen
+      const s = Math.min(Math.max(0, tailSlack + span0 - span1), p.clientHeight);
+      if (s !== tailSlack) setTailSlack(p, s);
+      if (span1 < span0) p.scrollTop = st0;   // undo the clamp — the slack put the height back
+      decayTailSlack(p);
+    }
+  }
   fitPad(p);
   fixTokDots(p);
   paneHigh = fresh ? lines.length : Math.max(paneHigh, lines.length);
+  const snapThisFrame = fresh || reconnectSnap;
+  reconnectSnap = false;
   if (pinBottom){
-    if (fresh) snapBottom(p); else glideBottom(p);
+    if (snapThisFrame) snapBottom(p); else glideBottom(p);
   } else if (anchor && anchor.parentNode === p){
     const d = anchor.getBoundingClientRect().top - anchorTop;
     if (Math.abs(d) >= 1) p.scrollTop += d;
@@ -4892,7 +4966,7 @@ function paint(force){
    and a jump of more than about a screen just snaps — gliding through a
    page of output reads as lag, not smoothness. paint()'s own scrollTop
    writes never touch pinBottom (see the gesture watcher below). */
-let glideRaf = 0;
+let glideRaf = 0, glideIdleSince = 0;
 // Typing in the composer: no motion at all in the pane behind it — new output
 // snaps in as it always did, so nothing drifts or fades while the keyboard is
 // up and the box is growing under the caret.
@@ -4901,19 +4975,37 @@ function snapBottom(p){
   if (glideRaf){ cancelAnimationFrame(glideRaf); glideRaf = 0; }
   p.scrollTop = p.scrollHeight;
 }
+// Lines stream in roughly one every 100-300ms — about as long as the ease
+// below takes to settle. Stopping the loop the instant it catches up and
+// cold-starting a fresh one for the next line read as a stutter on every
+// row; staying warm a beat after catching up lets the same loop just pick
+// up the next line's target instead, so a fast stream reads as one glide.
+const GLIDE_WARM_MS = 260;
 function glideBottom(p){
   const far = p.scrollHeight - p.clientHeight - p.scrollTop;
-  if (REDUCED_MOTION.matches || composing() || far > p.clientHeight * 1.2 || far < 1){ snapBottom(p); return; }
+  if (REDUCED_MOTION.matches || composing() || far > p.clientHeight * 1.2){ snapBottom(p); return; }
+  if (far >= 1) glideIdleSince = performance.now();
+  else if (glideRaf || performance.now() - glideIdleSince >= GLIDE_WARM_MS) return;  // nothing to do, not staying warm
   if (glideRaf) return;                       // already on its way; it re-aims each frame
-  let last = performance.now();
+  // rAF's timestamp is the frame's start, which can be EARLIER than a
+  // performance.now() taken in a socket handler during that frame. Seeding
+  // `last` that way gave the first step a negative dt, a negative ease factor,
+  // and a backwards twitch on every new line before the glide went forward.
+  let last = 0;
   const step = now => {
     glideRaf = 0;
     if (userScrolling || !pinBottom) return;  // the reader took over
     if (composing()){ p.scrollTop = p.scrollHeight; return; }   // started typing mid-glide
-    const dt = Math.min(64, now - last); last = now;
+    const dt = last ? Math.min(64, Math.max(0, now - last)) : 16; last = now;
     const target = p.scrollHeight - p.clientHeight;
     const d = target - p.scrollTop;
-    if (Math.abs(d) < 1){ p.scrollTop = target; return; }
+    if (Math.abs(d) < 1){
+      p.scrollTop = target;
+      // stay warm a little longer in case the next line lands within the window
+      if (now - glideIdleSince < GLIDE_WARM_MS) glideRaf = requestAnimationFrame(step);
+      return;
+    }
+    glideIdleSince = now;
     // exponential approach, ~120ms time constant — fast start, soft landing
     p.scrollTop += d * (1 - Math.exp(-dt / 120)) + Math.sign(d) * 0.5;
     glideRaf = requestAnimationFrame(step);
@@ -7189,13 +7281,17 @@ function addPendingEcho(text){
   echoRepin();
   return entry;
 }
-function removePendingEcho(entry){
+function removePendingEcho(entry, skipRepin){
   const i = pendingEchoes.indexOf(entry);
   if (i === -1) return;
   pendingEchoes.splice(i, 1);
   clearTimeout(entry.timer);
   entry.el.remove();
-  echoRepin();
+  // checkPendingEchoes() calls this right before paint() lands the real row,
+  // in the same tick — that paint() already does its own fitPad + scroll pass,
+  // so repinning here too was two forced layout+snap passes for one swap,
+  // which is exactly the flash/stutter right as a message actually sends.
+  if (!skipRepin) echoRepin();
 }
 // The echo row takes height off the pane; keep a pinned view on the newest line.
 function echoRepin(){
@@ -7230,8 +7326,19 @@ function checkPendingEchoes(){
   const prov = (current && current.provider) || 'claude';
   const hay = normEcho(history.join('\n') + '\n' + trimChrome(live, prov));
   pendingEchoes.filter(e => e.uuid === uuid).forEach(entry => {
-    if (entry.norm && hay.includes(entry.norm)) removePendingEcho(entry);
+    if (entry.norm && hay.includes(entry.norm)){
+      entry.landed = true;       // paint() removes it once the real row is in
+      suppressFadeOnce = true;   // consumed by that same paint() pass
+    }
   });
+}
+// Drop echoes whose real row paint() has just drawn — after the row went in.
+// Removing the echo first let anything that measures the pane in between
+// clamp the scroll by its height: the sent message dipped, then glided back.
+function flushLandedEchoes(){
+  const landed = pendingEchoes.filter(e => e.landed);
+  landed.forEach(e => removePendingEcho(e, true));
+  return landed.length > 0;
 }
 
 async function send(){
