@@ -8320,10 +8320,27 @@ _LOAD = {}     # cpu_pct/cpu_user/cpu_sys/gpu_pct/mem_free_pct/swap_used/
 # So: ids from the transcript, liveness from one lsof over every task file at
 # once, joined on the 10s sampler rather than per fleet frame.
 _BG_OUT = f"/private/tmp/claude-{os.getuid()}/*/*/tasks/*.output"
-_BG_RE = re.compile(r"running in background with ID:\s*([A-Za-z0-9_-]{4,32})")
+# Two announcements: an explicit `run_in_background` ("Command running in
+# background with ID: x") and a foreground call that hit its timeout and was
+# moved there ("... was moved to the background (ID: x)").
+_BG_RE = re.compile(r"(?:running in background with ID:|moved to the background \(ID:)"
+                    r"\s*([A-Za-z0-9_-]{4,32})")
 _BG_SEEN = {}   # transcript path -> {"off": bytes scanned, "ids": [task id, ...]}
 _BG = {}        # transcript path -> how many of its background shells are alive
 _BG_KEEP = 200  # ids remembered per session; a finished one can never come back
+
+
+def _bg_session_ids(path):
+    """Background-shell ids announced by this chat or any subagent it ran.
+
+    A subagent's Bash results land in <session>/subagents/agent-*.jsonl, never
+    in the parent transcript — yet the shell lives in the parent's tasks dir and
+    keeps running after the subagent returns, so its ids belong to the chat.
+    """
+    ids = list(_bg_ids(path))
+    for sub in glob.glob(os.path.join(path[:-len(".jsonl")], "subagents", "*.jsonl")):
+        ids.extend(_bg_ids(sub))
+    return ids
 
 
 def _bg_ids(path):
@@ -8358,42 +8375,56 @@ def _bg_ids(path):
     return st["ids"]
 
 
-async def _live_task_ids():
-    """Task ids whose output file some process still holds open."""
-    paths = {}
-    for p in glob.glob(_BG_OUT):
-        paths[os.path.basename(p)[:-len(".output")]] = p
-    if not paths:
-        return set()
+def _task_key(path):
+    """(session uuid, task id) of a .../<session>/tasks/<id>.output path."""
+    return (os.path.basename(os.path.dirname(os.path.dirname(path))),
+            os.path.basename(path)[:-len(".output")])
+
+
+async def _live_task_ids(wanted):
+    """Which `wanted` (session uuid, task id) pairs have an output file some
+    process still holds open.
+
+    Only announced ids are checked: the tasks dirs pile up hundreds of finished
+    (and foreground) output files, and handing lsof an arbitrary slice of them
+    silently dropped live shells that sorted past the cut.
+    """
+    paths = [p for p in glob.glob(_BG_OUT) if _task_key(p) in wanted]
     live = set()
-    try:
-        proc = await asyncio.create_subprocess_exec(
-            "lsof", "-Fn", "--", *list(paths.values())[:256],
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
-        out, _ = await asyncio.wait_for(proc.communicate(), timeout=8)
-    except Exception:
-        return set()
-    # lsof exits non-zero when SOME of the files have no readers, which is the
-    # normal case here — the exit code says nothing, only the lines do.
-    for line in (out or b"").decode(errors="ignore").splitlines():
-        if not line.startswith("n"):
+    for i in range(0, len(paths), 200):           # stay well under ARG_MAX
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                "lsof", "-Fn", "--", *paths[i:i + 200],
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+            out, _ = await asyncio.wait_for(proc.communicate(), timeout=8)
+        except Exception:
             continue
-        base = os.path.basename(line[1:])
-        if base.endswith(".output"):
-            live.add(base[:-len(".output")])
+        # lsof exits non-zero when SOME of the files have no readers, which is
+        # the normal case here — the exit code says nothing, only the lines do.
+        for line in (out or b"").decode(errors="ignore").splitlines():
+            if not line.startswith("n"):
+                continue
+            if line.endswith(".output"):
+                live.add(_task_key(line[1:]))
     return live
 
 
 async def _bg_sampler():
     while True:
         try:
-            live = await _live_task_ids()
-            counts = {}
+            # Keyed by the chat's own session uuid: a transcript can quote
+            # another chat's announcement (a grep, a log), and that shell is
+            # not this chat's — only ids in its own tasks dir count.
+            ids = {}
             for rec in read_fleet_files().values():
                 tp = rec.get("transcript")
-                if not tp:
-                    continue
-                n = sum(1 for tid in _bg_ids(tp) if tid in live)
+                if tp:
+                    sid = os.path.basename(tp)[:-len(".jsonl")]
+                    ids[tp] = {(sid, t) for t in _bg_session_ids(tp)}
+            live = await _live_task_ids(set().union(*ids.values()))
+            counts = {}
+            for tp, keys in ids.items():
+                n = len(keys & live)
                 if n:
                     counts[tp] = n
             _BG.clear()
