@@ -7668,18 +7668,23 @@ async def ws_pane(request):
                 await asyncio.sleep(POLL)
                 continue
             else:
-                job = await s.async_get_variable("jobName") or ""
-                # … then only the rows that have since scrolled off the screen
-                more, hist_end = await pane_history(s, since=hist_end)
-                if more:
-                    await ws.send_json({"history_add": more})
-            txt = await pane_text(s)
+                # … then only the rows that have since scrolled off the screen,
+                # read together with the live screen and sent in ONE message.
+                # Sent apart, the phone painted the scrolled-off rows while the
+                # old screen still showed them: those rows doubled for a frame,
+                # the view glided toward them, then snapped back on the text.
+                job, (more, hist_end), txt = await asyncio.gather(
+                    s.async_get_variable("jobName"),
+                    pane_history(s, since=hist_end), pane_text(s))
+                job = job or ""
+            payload = {"history_add": more} if more else {}
             if txt != last:                      # only push on change
                 last = txt
                 provider = pane_provider(uuid, job, txt)
-                payload = {"text": txt, "cols": await pane_cols(s),
-                           "prompt": detect_prompt(txt, provider, uuid),
-                           "suggest": detect_input(txt, provider)}
+                payload.update({"text": txt, "cols": await pane_cols(s),
+                                "prompt": detect_prompt(txt, provider, uuid),
+                                "suggest": detect_input(txt, provider)})
+            if payload:
                 await ws.send_json(payload)
                 if opening:
                     print(f"  [ws/pane] {uuid[:8]} first frame after "
