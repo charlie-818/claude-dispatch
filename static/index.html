@@ -4388,6 +4388,26 @@ function stripCodexPrompt(lines, prompt){
   return lines.slice(0, start).concat(lines.slice(cut));
 }
 
+/* Claude's permission dialog — its top rule, the "Bash command" header, the
+   command itself in a │ gutter (often dozens of rows of heredoc), the reason
+   and the question — sits in the pane right above the card that already asks
+   it. Runs after the input-box cut has removed the options and footer, so the
+   lines end inside the dialog: climb to its top rule and drop the rest. A
+   transcript row (⏺ / ✻ / ⎿ / a sent ❯ message) on the way up means this
+   isn't a dialog, so nothing is cut. */
+function stripClaudePrompt(lines){
+  for (let i = lines.length - 1; i >= Math.max(0, lines.length - 600); i--){
+    const t = lines[i];
+    if (/^\s*[─━]{4,}\s*$/.test(t)){
+      let end = i;
+      while (end > 0 && !lines[end - 1].trim()) end--;
+      return lines.slice(0, end);
+    }
+    if (/^\s*(?:⏺|✻|⎿)/.test(t) || /^\s*❯\s+(?!\d+\.)/.test(t)) break;
+  }
+  return lines;
+}
+
 function stripGrokPrompt(lines){
   const rule = /^\s*[─━]{4,}\d*[─━]*\s*$/;
   const rules = [];
@@ -4484,8 +4504,10 @@ function liftStatus(text, prov){
   return text;
 }
 
+let claudeDialog = false;   // set by trimChrome: the live screen ends in a Claude dialog
 function trimChrome(text, prov){
   const p = prov || 'claude';
+  claudeDialog = false;
   let lines = text.split('\n');
   if (p === 'codex' && livePrompt && livePrompt.provider === 'codex'
       && promptKey(livePrompt) !== promptDismissed){
@@ -4514,6 +4536,9 @@ function trimChrome(text, prov){
     // climb the top border — and the "──" stub a too-wide rule wraps onto the
     // next row, which is too short to read as a divider on its own
     while (top - 1 >= 0 && (isBorder(lines[top - 1]) || /^\s*[─━]+\s*$/.test(lines[top - 1]))) top--;
+    // the "input box" found was a dialog's caret option ("❯ 1. Yes"); its
+    // top usually sits in scrollback, so paint() cuts it over history + live
+    claudeDialog = p === 'claude' && /^\s*❯\s*\d+\.\s/.test(lines[at]);
     lines = lines.slice(0, top);
   }
   if (p === 'codex'){
@@ -4780,14 +4805,21 @@ function paint(force){
   const liveLines = (liveT || '').split('\n');
   const histLines = hist ? hist.split('\n') : [];
   let rawLines = histLines.length ? histLines.concat(liveLines) : liveLines;
+  let liveCut = 0;
+  if (prov === 'claude' && claudeDialog && livePrompt && !livePrompt.provider
+      && promptKey(livePrompt) !== promptDismissed){
+    const n = rawLines.length;
+    rawLines = stripClaudePrompt(rawLines);
+    liveCut = n - rawLines.length;
+  }
   // Claude blinks a running tool's ⏺ off to blank. The glyph isn't 1ch in the
   // phone's font, so the command slid left and right every frame; draw the off
   // beat as a dim ⏺ instead (\uE000 marks it for colorizeLine/lineLayoutStyle).
   if (prov === 'claude') rawLines = rawLines.map((l, i, a) => blinkedOff(a, i) ? '\uE000' + l.slice(1) : l);
   if (prov === 'claude') rawLines = cleanCapture(bannerize(rawLines));
-  let liveTail = liveLines.length;
+  let liveTail = Math.max(0, liveLines.length - liveCut);
   if (p.classList.contains('wrap')){
-    const r = reflowRows(rawLines, cols, histLines.length);
+    const r = reflowRows(rawLines, cols, Math.min(histLines.length, rawLines.length));
     rawLines = r.rows;
     liveTail = r.rows.length - r.from;
   }
