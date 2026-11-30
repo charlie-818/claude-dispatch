@@ -1019,6 +1019,152 @@ def _prompt_warning(lines, top):
         return ""
     return " ".join(b for b in reversed(block) if b)
 
+# ── making Claude Code's rm warning say what it would actually delete ───────
+# "Dangerous rm operation on 'out/grid/*': Claude Code can't follow the
+# directory changes in this command, so it can't tell what that would remove"
+# tells the person nothing they can decide on. Dispatch runs on the same
+# machine as the pane, so it can do what Claude Code wouldn't: follow the
+# command's cd's from the chat's folder, expand the target, and count what is
+# there right now.
+_RM_WARN_RE = re.compile(r"Dangerous rm operation on '(.+?)'")
+_HEREDOC_RE = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
+_EXPLAIN = {}          # (uuid, warning) -> (time, explanation or "")
+_EXPLAIN_TTL = 60
+
+
+def _home_short(path):
+    home = os.path.expanduser("~")
+    return "~" + path[len(home):] if path == home or path.startswith(home + "/") else path
+
+
+def _human_size(n):
+    for unit in ("B", "KB", "MB", "GB"):
+        if n < 1024 or unit == "GB":
+            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+        n /= 1024
+
+
+def _rm_dialog_command(lines):
+    """The command a Claude Code permission dialog shows, from its rows: the
+    │-gutter block between the two dashed rules above the rm warning."""
+    w = max((i for i, l in enumerate(lines) if _RM_WARN_RE.search(l)), default=-1)
+    if w < 0:
+        return ""
+    j = w
+    while j >= 0 and not BOX_RULE_RE.match(lines[j].strip()):
+        j -= 1                                 # the rule under the command
+    block = []
+    for l in reversed(lines[max(0, j - 400):max(0, j)]):
+        s = l.strip()
+        if BOX_RULE_RE.match(s):
+            break                              # the rule over the command
+        if not s.startswith("│"):
+            return ""                          # not a dialog after all
+        body = l.split("│", 1)[1]
+        block.append(body[1:] if body.startswith(" ") else body)
+    return "\n".join(reversed(block))
+
+
+def explain_rm(command, cwd, warning):
+    """One sentence saying what an rm Claude Code flagged would delete, or ""
+    when the warning isn't the rm one."""
+    m = _RM_WARN_RE.search(warning or "")
+    if not m:
+        return ""
+    target = m.group(1)
+    # statements in order, with heredoc bodies (inline scripts) left out
+    kept, rows, i = [], (command or "").split("\n"), 0
+    while i < len(rows):
+        kept.append(rows[i])
+        h = _HEREDOC_RE.search(rows[i])
+        i += 1
+        if h:
+            while i < len(rows) and rows[i].strip() != h.group(2):
+                i += 1
+            i += 1
+    here = cwd
+    for st in re.split(r"&&|\|\||[;|\n]", "\n".join(kept)):
+        try:
+            toks = shlex.split(st.strip().lstrip("("))
+        except ValueError:
+            continue
+        if not toks:
+            continue
+        if toks[0] in ("cd", "pushd"):
+            arg = toks[1] if len(toks) > 1 else "~"
+            if "$" in arg or "`" in arg or here is None and not arg.startswith(("/", "~")):
+                here = None
+            else:
+                here = os.path.normpath(os.path.join(here or "/", os.path.expanduser(arg)))
+            continue
+        if toks[0] == "rm" and target in toks:
+            break
+    if here is None:
+        return (f"Deletes {target}, but inside a folder this command switches to that "
+                f"can't be worked out from here. Check the command before allowing it.")
+    path = os.path.join(here, os.path.expanduser(target))
+    shown = _home_short(path)
+    recursive = bool(re.search(r"(?:^|\s)-\w*[rR]", command or ""))
+    files = size = 0
+    matches = glob.glob(path) if any(c in target for c in "*?[") else (
+        [path] if os.path.lexists(path) else [])
+    for p in matches[:5000]:
+        try:
+            if os.path.isdir(p) and not os.path.islink(p):
+                if not recursive:
+                    continue
+                for root, _, names in os.walk(p):
+                    for n in names:
+                        files += 1
+                        try:
+                            size += os.lstat(os.path.join(root, n)).st_size
+                        except OSError:
+                            pass
+                    if files > 20000:
+                        break
+            else:
+                files += 1
+                size += os.lstat(p).st_size
+        except OSError:
+            pass
+    if not matches:
+        return f"Deletes {shown}. Nothing is there right now, so nothing would be lost."
+    noun = "file" if files == 1 else "files"
+    amount = f"{files} {noun} ({_human_size(size)})"
+    if target.endswith("/*"):
+        return f"Deletes all {amount} in {shown[:-1]}"
+    if any(c in target for c in "*?["):
+        return f"Deletes {amount} matching {shown}"
+    return f"Deletes {shown}: {amount}"
+
+
+async def _explain_prompt(uuid, s, prompt, cwd):
+    """Attach `explain` to a prompt carrying Claude Code's rm warning. The
+    dialog's command is usually taller than the screen, so its rows come from
+    scrollback — read once per minute per warning, not every frame."""
+    w = (prompt or {}).get("warning") or ""
+    if not _RM_WARN_RE.search(w):
+        return prompt
+    key, now = (uuid, w), time.time()
+    hit = _EXPLAIN.get(key)
+    if not hit or now - hit[0] > _EXPLAIN_TTL:
+        try:
+            (hist, _), screen = await asyncio.gather(pane_history(s, 400), pane_text(s))
+            cmd = _rm_dialog_command(hist + screen.splitlines())
+            if not cwd:
+                cwd = await s.async_get_variable("path")
+            text = explain_rm(cmd, cwd, w) if cmd else ""
+        except Exception as e:
+            print(f"  [explain] {uuid[:8]}: {type(e).__name__}: {e}", flush=True)
+            text = ""
+        hit = _EXPLAIN[key] = (now, text)
+        if len(_EXPLAIN) > 200:
+            for k in sorted(_EXPLAIN, key=lambda k: _EXPLAIN[k][0])[:100]:
+                _EXPLAIN.pop(k, None)
+    if hit[1]:
+        prompt["explain"] = hit[1]
+    return prompt
+
 
 def detect_prompt(text, provider=None, uuid=None):
     """Find a choice Claude is waiting on: permission/plan approval (numbered,
@@ -3312,6 +3458,8 @@ async def _fleet_row(uuid, s, files):
         mode = (detect_mode(txt) if provider == DEFAULT_PROVIDER else
                 (f or {}).get("mode") or grok_st.get("mode", ""))
         prompt = detect_prompt(txt, provider, uuid)
+        if prompt and prompt.get("warning"):
+            await _explain_prompt(uuid, s, prompt, (f or {}).get("cwd"))
         state = (f or {}).get("state", "idle")
         if state != "ended":
             running = detect_running(provider, txt, (f or {}).get("transcript") or "")
@@ -7315,7 +7463,7 @@ async def _notify_watcher():
                         if not q:
                             opts = [o.get("label", "") for o in prm.get("options") or []]
                             q = " / ".join(o for o in opts[:3] if o) or "waiting on a choice"
-                        w = (prm.get("warning") or "").strip()
+                        w = (prm.get("explain") or prm.get("warning") or "").strip()
                         if w:
                             # the reason leads — it's what the collapsed notification shows
                             room = max(60, 178 - len(q))
@@ -7688,8 +7836,11 @@ async def ws_pane(request):
                 job = job or ""
                 last = txt
                 provider = pane_provider(uuid, job, txt)
+                prm = detect_prompt(txt, provider, uuid)
+                if prm and prm.get("warning"):
+                    await _explain_prompt(uuid, s, prm, (read_fleet_files().get(uuid) or {}).get("cwd"))
                 payload = {"history": hist, "text": txt, "cols": await pane_cols(s),
-                           "prompt": detect_prompt(txt, provider, uuid),
+                           "prompt": prm,
                            "suggest": detect_input(txt, provider)}
                 await ws.send_json(payload)
                 if opening:
@@ -7712,8 +7863,11 @@ async def ws_pane(request):
             if txt != last:                      # only push on change
                 last = txt
                 provider = pane_provider(uuid, job, txt)
+                prm = detect_prompt(txt, provider, uuid)
+                if prm and prm.get("warning"):
+                    await _explain_prompt(uuid, s, prm, (read_fleet_files().get(uuid) or {}).get("cwd"))
                 payload.update({"text": txt, "cols": await pane_cols(s),
-                                "prompt": detect_prompt(txt, provider, uuid),
+                                "prompt": prm,
                                 "suggest": detect_input(txt, provider)})
             if payload:
                 await ws.send_json(payload)

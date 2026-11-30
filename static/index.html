@@ -6141,12 +6141,13 @@ function renderActions(){
     const grab = document.createElement('div');
     grab.className = 'grab';
     bar.appendChild(grab);
-    if (livePrompt.warning){
-      // Claude Code's reason for asking ("Dangerous rm operation on …") —
-      // the part that decides the answer, so it leads the card.
+    if (livePrompt.explain || livePrompt.warning){
+      // Why Claude Code is asking — the part that decides the answer, so it
+      // leads the card. `explain` is the server's plain reading of it ("Deletes
+      // all 62 files (72.7 MB) in ~/…/out/grid/"), when it could work one out.
       const w = document.createElement('div');
       w.className = 'warn'; w.setAttribute('role', 'alert');
-      w.textContent = livePrompt.warning;
+      w.textContent = livePrompt.explain || livePrompt.warning;
       bar.appendChild(w);
     }
     if (livePrompt.question){

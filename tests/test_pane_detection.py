@@ -2171,3 +2171,32 @@ def test_permission_prompt_keeps_its_warning():
 
 def test_plain_permission_prompt_has_no_warning():
     assert "warning" not in srv.detect_prompt(NUMBERED_PROMPT)
+
+
+RM_WARN = ("Dangerous rm operation on 'out/grid/*': Claude Code can't follow the "
+           "directory changes in this command, so it can't tell what that would remove")
+
+
+def test_explain_rm_follows_cd_and_counts(tmp_path):
+    grid = tmp_path / "proj" / "out" / "grid"
+    grid.mkdir(parents=True)
+    for n in ("a.csv", "b.csv"):
+        (grid / n).write_bytes(b"x" * 1024)
+    cmd = (f"cd {tmp_path}/proj; python3 - <<'EOF'\n"
+           "import os  # cd /elsewhere inside the heredoc is not a cd\n"
+           "cd /elsewhere\n"
+           "EOF\n"
+           "rm -f out/grid/*; nohup python3 run.py &")
+    out = srv.explain_rm(cmd, "/somewhere/else", RM_WARN)
+    assert out.startswith("Deletes all 2 files (2.0 KB) in ")
+    assert out.endswith("/proj/out/grid/")
+
+
+def test_explain_rm_unresolvable_cd_says_so():
+    out = srv.explain_rm("cd $WORK && rm -f out/grid/*", "/tmp", RM_WARN)
+    assert "can't be worked out" in out
+
+
+def test_rm_dialog_command_reads_the_gutter_block():
+    lines = DANGER_PROMPT.splitlines()
+    assert srv._rm_dialog_command(lines).splitlines()[-1] == "sleep 5; echo started"
