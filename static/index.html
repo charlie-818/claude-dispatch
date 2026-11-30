@@ -735,6 +735,12 @@
     margin:2px auto 8px}
   .actionbar .q{font:13px/1.45 var(--ui);color:var(--dim);
     margin:0 4px 8px;display:block}
+  .actionbar .warn{font:13px/1.45 var(--ui);color:var(--fg2);
+    margin:0 0 8px;padding:8px 10px 8px 30px;position:relative;
+    background:rgba(255,176,32,.10);border:1px solid rgba(255,176,32,.35);
+    border-radius:10px;overflow-wrap:anywhere}
+  .actionbar .warn::before{content:'⚠';position:absolute;left:10px;top:7px;
+    color:#ffb020;font-size:14px}
   .actionbar .opts{display:flex;flex-direction:column;gap:6px}
   .actionbar .opts.row{flex-direction:row}
   .actionbar.codex-card{max-height:65dvh;overflow-y:auto;touch-action:pan-y;
@@ -2013,11 +2019,11 @@ const COMMON_RULES = [
   [/^\s*(?:error|failed|failure|refused|✗|×)\b/i, 'c-red'],
   [/[█▓]/,                  'c-cyan'],
   [/^\s*>/,                 'c-green'],
-  [/^\s*[─━]{4,}/,          'c-dim'],
+  [/^\s*[─━╌╍]{4,}/,        'c-dim'],
 ];
 function isFitLine(l, p){
   if ((p === 'codex' && /^\s*(?:[─━]{4,}|[─━]+\s+Worked for\s+[^\r\n]*?\s+[─━]+)\s*$/.test(l)) ||
-      (p === 'claude' && /^\s*[─━]{4,}\s*$/.test(l)))
+      (p === 'claude' && /^\s*[─━╌╍]{4,}\s*$/.test(l)))
     return true;
   return false;
 }
@@ -6103,6 +6109,14 @@ function renderActions(){
     const grab = document.createElement('div');
     grab.className = 'grab';
     bar.appendChild(grab);
+    if (livePrompt.warning){
+      // Claude Code's reason for asking ("Dangerous rm operation on …") —
+      // the part that decides the answer, so it leads the card.
+      const w = document.createElement('div');
+      w.className = 'warn'; w.setAttribute('role', 'alert');
+      w.textContent = livePrompt.warning;
+      bar.appendChild(w);
+    }
     if (livePrompt.question){
       const q = document.createElement('span');
       q.className = 'q'; q.textContent = livePrompt.question;

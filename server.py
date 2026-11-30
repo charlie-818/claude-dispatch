@@ -998,6 +998,28 @@ def _is_option_row(l):
     return bool(CHECK_RE.match(s))
 
 
+def _prompt_warning(lines, top):
+    """The reason a permission prompt is asking, when Claude Code gives one.
+
+    A Bash safety check ("Dangerous rm operation on 'out/*': Claude Code can't
+    follow the directory changes…") is drawn in a │ gutter between the
+    command's dashed rule and the question, set off by a blank line — so the
+    question walk-up never reaches it and the card and push said only "Do you
+    want to proceed?". Only a gutter block sitting directly under a rule
+    counts: the command itself is in the same gutter, above that rule.
+    """
+    j = top - 1
+    while j >= 0 and not lines[j].strip():
+        j -= 1
+    block = []
+    while j >= 0 and lines[j].strip().startswith("│"):
+        block.append(lines[j].strip()[1:].strip())
+        j -= 1
+    if not block or j < 0 or not BOX_RULE_RE.match(lines[j].strip()):
+        return ""
+    return " ".join(b for b in reversed(block) if b)
+
+
 def detect_prompt(text, provider=None, uuid=None):
     """Find a choice Claude is waiting on: permission/plan approval (numbered,
     single choice) or a checkbox multi-select (AskUserQuestion multiSelect,
@@ -1042,7 +1064,7 @@ def detect_prompt(text, provider=None, uuid=None):
     # The question sits above the first option, but the terminal may have
     # hard-wrapped it ("Would you like to / proceed?"), so walk upward and
     # rejoin the run of non-blank lines rather than taking only the last one.
-    parts = []
+    parts, top = [], run[0][0]
     for j in range(run[0][0] - 1, max(-1, run[0][0] - 9), -1):
         cand = lines[j].strip()
         if not cand:
@@ -1052,7 +1074,9 @@ def detect_prompt(text, provider=None, uuid=None):
         if _is_option_row(lines[j]) or set(cand) <= set("─━│ ⎿"):
             break
         parts.append(cand)
+        top = j
     q = " ".join(reversed(parts))
+    warning = _prompt_warning(lines, top)
 
     # AskUserQuestion draws a tab strip ("☐ Colour") above the question and an
     # "Enter to select" footer below the rows; its indented lines under each
@@ -1089,6 +1113,8 @@ def detect_prompt(text, provider=None, uuid=None):
                 break
 
     out = {"question": q[:160], "options": opts[:9], "multi": multi}
+    if warning:
+        out["warning"] = warning[:300]
     if multi:
         for l in lines[run[-1][0] + 1: run[-1][0] + 6]:
             m = SUBMIT_ROW_RE.match(l)
@@ -7289,6 +7315,11 @@ async def _notify_watcher():
                         if not q:
                             opts = [o.get("label", "") for o in prm.get("options") or []]
                             q = " / ".join(o for o in opts[:3] if o) or "waiting on a choice"
+                        w = (prm.get("warning") or "").strip()
+                        if w:
+                            # the reason leads — it's what the collapsed notification shows
+                            room = max(60, 178 - len(q))
+                            q = (w if len(w) <= room else w[:room - 1].rstrip() + "…") + "\n" + q
                         _push_attention(uuid, name, f"prompt-{uuid}", q)
 
             # Drop debounce state only after a grace window of not being seen, so a

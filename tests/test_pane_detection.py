@@ -2142,3 +2142,32 @@ def test_detect_prompt_ask_multiselect_submit_row():
     assert [o["checked"] for o in out["options"]] == [True, False, True]
     assert out["options"][0]["desc"] == "crunchy"
     assert out["submit"] == "Submit"
+
+
+# Claude Code's Bash safety check, as drawn in a live pane: the command in a │
+# gutter, a dashed rule, the reason in the same gutter, a blank, the question.
+DANGER_PROMPT = """\
+ │ grep -n "gate2" scripts/grid.py | head; rm -f out/grid/*; nohup python3 scripts/grid.py &
+ │ sleep 5; echo started
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ │ Dangerous rm operation on 'out/grid/*': Claude Code can't follow the
+ │ directory changes in this command, so it can't tell what that would remove
+
+ Do you want to proceed?
+ ❯ 1. Yes
+   2. No
+ Esc to cancel · Tab to amend
+"""
+
+
+def test_permission_prompt_keeps_its_warning():
+    out = srv.detect_prompt(DANGER_PROMPT)
+    assert out["question"] == "Do you want to proceed?"
+    assert out["warning"] == ("Dangerous rm operation on 'out/grid/*': Claude Code can't "
+                              "follow the directory changes in this command, so it can't "
+                              "tell what that would remove")
+    assert [o["label"] for o in out["options"]] == ["Yes", "No"]
+
+
+def test_plain_permission_prompt_has_no_warning():
+    assert "warning" not in srv.detect_prompt(NUMBERED_PROMPT)
