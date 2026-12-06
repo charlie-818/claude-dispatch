@@ -6910,6 +6910,60 @@ def _compute_usage(provider=DEFAULT_PROVIDER):
     return _compute_usage_claude()
 
 
+_claude_accounts_cache = {"at": 0, "data": []}   # cswap list --json, incl. failures
+CLAUDE_ACCOUNTS_TTL = 60
+
+
+def _claude_accounts():
+    """claude-swap's managed accounts, each with its own 5h/7d usage. Cached
+    (including failures) so a missing/broken cswap isn't re-run every poll."""
+    now = time.time()
+    if now - _claude_accounts_cache["at"] < CLAUDE_ACCOUNTS_TTL:
+        return _claude_accounts_cache["data"]
+    from datetime import datetime
+
+    def iso_epoch(s):
+        if not s:
+            return None
+        try:
+            return datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
+        except (ValueError, TypeError):
+            return None
+
+    def window(usage, key):
+        w = (usage or {}).get(key) or {}
+        return {"used_percentage": w.get("pct"), "resets_at": iso_epoch(w.get("resetsAt"))}
+
+    data = []
+    cswap = shutil.which("cswap")
+    if not cswap:
+        fallback = os.path.expanduser("~/.local/bin/cswap")
+        cswap = fallback if os.path.isfile(fallback) else None
+    if cswap:
+        try:
+            out = subprocess.run([cswap, "list", "--json"], capture_output=True,
+                                  text=True, timeout=25)
+            raw = json.loads(out.stdout)
+            for a in raw.get("accounts") or []:
+                usage = a.get("usage") or {}
+                data.append({
+                    "number": a.get("number"),
+                    "email": a.get("email"),
+                    "active": bool(a.get("active")),
+                    "usage_status": a.get("usageStatus"),
+                    "plan": (a.get("plan") or {}).get("label"),
+                    "login_expires_at": iso_epoch(a.get("loginExpiresAt")),
+                    "five_hour": window(usage, "fiveHour"),
+                    "seven_day": window(usage, "sevenDay"),
+                })
+        except Exception as e:
+            print(f"  [usage] cswap failed: {type(e).__name__}: {e}", flush=True)
+            data = []
+    _claude_accounts_cache["at"] = now
+    _claude_accounts_cache["data"] = data
+    return data
+
+
 @guard
 async def api_usage(request):
     provider = (request.query.get("provider") or DEFAULT_PROVIDER).strip().lower()
@@ -6951,10 +7005,13 @@ async def api_usage(request):
     else:
         limits = data.get("limits") or {}
     payload = {k: v for k, v in data.items() if k != "limits"}
+    accounts = (await asyncio.to_thread(_claude_accounts)
+                if provider == DEFAULT_PROVIDER else None)
     return web.json_response({
         **payload,
         "provider": provider,
         "limits": limits,
+        **({"accounts": accounts} if accounts is not None else {}),
         "fleet": {"panes": len(mine),
                   "working": sum(1 for r in mine if r["state"] == "working"),
                   "live_cost": round(sum(r.get("cost") or 0 for r in mine), 2)},
