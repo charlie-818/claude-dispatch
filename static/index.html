@@ -2993,6 +2993,15 @@ const BG_WAIT_RE = /waiting (?:for|on) (\d+) background (agent|task|shell|job)s?
 const BG_STILL_RE = /(\d+) background (agent|task|shell|job)s?\s*(?:still running|running in background)/i;
 function bgWait(s){
   let agents = 0, shells = Math.max(0, s.bg || 0);
+  // Claude panes: the server's counts (s.bga from each subagent's meta, s.bg
+  // from live shell fds) are what Claude itself goes by. Its "Waiting for N
+  // background agents" line stays in scrollback after they finish, so the
+  // screen is never read for them — that's what kept finished agents "running".
+  if (typeof s.bga === 'number'){
+    agents = s.bga;
+    if (stateOf(s) !== 'working' && (s.subs || []).length) agents = Math.max(agents, s.subs.length);
+    return {agents, shells};
+  }
   const tail = (s.tail || []).join('\n');
   const m = BG_WAIT_RE.exec(tail) || BG_STILL_RE.exec(tail);
   if (m){

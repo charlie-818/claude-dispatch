@@ -2653,6 +2653,9 @@ def read_fleet_files():
             row["last_prompt"] = (_OPS.get(tp) or {}).get("pat") if tp else None
             # subagents currently alive for this pane — one pet each on the yard
             row["subs"] = live_subagents(tp, now) if tp else []
+            # background subagents Claude still counts as running — quiet ones
+            # (mid API call, waiting on a shell) included, finished ones not
+            row["bga"] = bg_agents_running(tp, now) if tp else 0
         else:
             # Codex and Grok keep their own accounting in their own journal; their
             # hook record carries none. No subagent transcripts to watch, either.
@@ -2751,6 +2754,61 @@ def live_subagents(transcript_path, now):
         out.append((mt, kind))
     out.sort(reverse=True)          # freshest first
     return [k for _, k in out]
+
+
+_BGA_RUN = {}   # agent transcript path -> ((jsonl mtime, meta mtime), False) once done
+
+
+def bg_agents_running(transcript_path, now):
+    """How many of this chat's background subagents Claude still has running.
+
+    The authoritative count for "background agents still out": a background
+    spawn is running until its meta says finished/stopped or the parent got
+    its <task-notification>. Never read off the screen — Claude's "Waiting
+    for N background agents" line stays in scrollback after they finish.
+    Cached per agent on (transcript mtime, meta mtime), so a long chat with
+    hundreds of finished agents costs one stat pair each per frame."""
+    sdir = os.path.splitext(transcript_path)[0] + "/subagents"
+    try:
+        names = os.listdir(sdir)
+    except OSError:
+        return 0
+    n = 0
+    for name in names:
+        if not (name.startswith("agent-") and name.endswith(".jsonl")):
+            continue
+        apath = os.path.join(sdir, name)
+        mpath = apath[:-len(".jsonl")] + ".meta.json"
+        try:
+            mtime = os.path.getmtime(apath)
+            meta_mtime = os.path.getmtime(mpath)
+        except OSError:
+            continue
+        if now - mtime > 1800:          # _bga_status calls this stale anyway
+            continue
+        key = (mtime, meta_mtime)
+        hit = _BGA_RUN.get(apath)
+        if hit and hit[0] == key:
+            continue
+        try:
+            meta = json.load(open(mpath))
+        except Exception:
+            meta = {}
+        running = False
+        if meta.get("requestShape") == "background":
+            notif = None
+            if not (meta.get("finished") or meta.get("stoppedByUser")):
+                notif = _bga_notif_for(sdir, name[len("agent-"):-len(".jsonl")],
+                                       meta, transcript_path)
+            running = _bga_status(meta, notif, mtime, now, meta_mtime) == "running"
+        # only "done" is cached: a running agent's notification can land in
+        # the parent without either of its own files changing
+        if not running:
+            if len(_BGA_RUN) > 2000:
+                _BGA_RUN.clear()
+            _BGA_RUN[apath] = (key, False)
+        n += running
+    return n
 
 
 # ── background subagents: read-only view into a pane's Task spawns ─────────
@@ -2936,13 +2994,21 @@ def _bga_tokens(st):
             + sum(u["output"] for u in st["msg_usage"].values()))
 
 
-def _bga_status(meta, notif, mtime, now):
+def _bga_status(meta, notif, mtime, now, meta_mtime=None):
     """completed/failed/killed/stopped (from the notification), unless the
     agent kept writing after being notified — a resume — in which case it is
     running again; stoppedByUser wins over a stale guess, and a long-silent
-    agent that was never notified is presumed stale rather than running."""
+    agent that was never notified is presumed stale rather than running.
+
+    Claude Code also stamps "finished": true into the sidecar meta the moment
+    the agent ends — before the parent transcript gets its notification, and
+    even when the notification never lands there (parent busy, chat closed).
+    That flag is what Claude itself goes by, so it counts as done unless the
+    transcript was written after the meta was (a resume)."""
     if notif and not (mtime > (notif.get("ts") or 0) + 5):
         return notif.get("status") or "completed"
+    if meta.get("finished") and (meta_mtime is None or mtime <= meta_mtime + 5):
+        return (notif or {}).get("status") or "completed"
     if meta.get("stoppedByUser"):
         return "stopped"
     if now - mtime > 1800:
@@ -3016,7 +3082,11 @@ async def api_bga(request):
         if meta.get("requestShape") != "background":
             continue
         notif = _bga_notif_for(sdir, agent_id, meta, parent_path)
-        status = _bga_status(meta, notif, mtime, now)
+        try:
+            meta_mtime = os.path.getmtime(os.path.join(sdir, f"agent-{agent_id}.meta.json"))
+        except OSError:
+            meta_mtime = None
+        status = _bga_status(meta, notif, mtime, now, meta_mtime)
         if status != "running" and now - mtime > 12 * 3600:
             continue
         st = _bga_scan(apath)
@@ -3057,7 +3127,11 @@ async def api_bga_log(request):
     except OSError:
         mtime = now
     notif = _bga_notif_for(sdir, agent_id, meta, parent_path)
-    status = _bga_status(meta, notif, mtime, now)
+    try:
+        meta_mtime = os.path.getmtime(os.path.join(sdir, f"agent-{agent_id}.meta.json"))
+    except OSError:
+        meta_mtime = None
+    status = _bga_status(meta, notif, mtime, now, meta_mtime)
     st = _bga_scan(apath)
     try:
         since = int(request.query.get("since") or 0)
@@ -3530,6 +3604,8 @@ async def _fleet_row(uuid, s, files):
             "mtime": (f or {}).get("mtime"),      # reaper fallback clock
             "action": (f or {}).get("action"),   # newest tool call, from transcript
             "subs": (f or {}).get("subs") or [],  # in-flight subagents → yard pets
+            # background subagents still running (None: provider has no count)
+            "bga": (f or {}).get("bga"),
             **_row_brief(uuid, (f or {}).get("prompts")),
             # Enough lines that the current `⏺ Tool(args)` action line is in the
             # window — it sits several lines above the bottom, behind its `⎿`

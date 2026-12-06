@@ -166,3 +166,31 @@ def test_log_rejects_path_traversal_id(bga_env):
 def test_log_rejects_unknown_id(bga_env):
     resp = asyncio.run(srv.api_bga_log(BgaRequest({"uuid": UUID, "id": "doesnotexist"})))
     assert resp.status == 403
+
+
+# ── "finished" flag in the sidecar meta ─────────────────────────────────────
+
+def test_status_finished_meta_is_done_without_notification(bga_env):
+    now = 10_000.0
+    meta = {"finished": True}
+    assert srv._bga_status(meta, None, mtime=now - 5, now=now, meta_mtime=now - 4) == "completed"
+    # written after the meta was stamped finished → resumed, running again
+    assert srv._bga_status(meta, None, mtime=now - 1, now=now, meta_mtime=now - 60) == "running"
+
+
+def test_bg_agents_running_counts_only_unfinished_background(bga_env):
+    sdir, transcript = bga_env["sdir"], bga_env["transcript"]
+    line = _assistant_line("m1", text="hi")
+    _write_agent(sdir, "run1", [line], {"requestShape": "background"})
+    _write_agent(sdir, "done1", [line], {"requestShape": "background", "finished": True})
+    _write_agent(sdir, "fg1", [line], {"requestShape": "foreground"})
+    _write_agent(sdir, "note1", [line], {"requestShape": "background"})
+    note = json.loads(_notification_line("note1", "completed", ts="2999-01-01T00:00:00Z"))
+    transcript.write_text(json.dumps(note, separators=(",", ":")) + "\n")
+    now = os.path.getmtime(sdir / "agent-run1.jsonl") + 1
+    srv._BGA_RUN.clear()
+    assert srv.bg_agents_running(str(transcript), now) == 1
+    # the running one finishes: Claude rewrites its meta
+    (sdir / "agent-run1.meta.json").write_text(
+        json.dumps({"requestShape": "background", "finished": True}))
+    assert srv.bg_agents_running(str(transcript), now) == 0
