@@ -7325,6 +7325,39 @@ def _cwd_for_session(session_id):
     return (rec.get("cwd") or None) if rec else None
 
 
+async def _open_resume_pane(session_id, provider, cwd):
+    """Open a fresh pane running the CLI that originally owned `session_id`,
+    in its own working dir. Shared by api_resume and api_resume_recent so
+    there's one place that knows how a resume actually happens.
+
+    Returns (session, error_message, status) — session is None on failure.
+    """
+    if not cwd or not os.path.isdir(cwd):
+        return None, f"working dir is gone: {cwd or '(unknown)'}", 409
+    if provider not in PROVIDERS:
+        return None, f"unknown agent {provider!r}", 400
+    if not os.path.isabs(agent_bin(provider)):
+        return None, f"{provider} is not installed on this host", 409
+    await APP.async_refresh()
+    if provider == DEFAULT_PROVIDER:
+        trust_dir(cwd)
+    cmd, launch_dir = _pane_launcher(
+        cwd, args=resume_cli_args(provider, session_id), provider=provider)
+    try:
+        sess = await open_agent_pane(APP, cmd)
+        if sess is None:
+            _discard_launcher(launch_dir)
+            return None, "no iTerm window open to resume into", 409
+    except Exception as e:
+        _discard_launcher(launch_dir)
+        return None, f"could not open pane: {type(e).__name__}: {e}", 500
+    uuid = sess.session_id.upper()
+    KNOWN_AGENTS[uuid] = provider
+    await normalize_pane(sess)             # land at the canonical width from birth
+    asyncio.create_task(_auto_trust(sess))
+    return sess, None, None
+
+
 @writes("resume")
 async def api_resume(request):
     """Resume a past session in a fresh iTerm pane, in that session's own
@@ -7337,37 +7370,157 @@ async def api_resume(request):
         return web.json_response({"error": "no such session"}, status=404)
     cwd = rec.get("cwd") or ""
     provider = rec.get("provider") or DEFAULT_PROVIDER
-    if not cwd or not os.path.isdir(cwd):
-        return web.json_response(
-            {"error": f"working dir is gone: {cwd or '(unknown)'}"}, status=409)
-    if provider not in PROVIDERS:
-        return web.json_response(
-            {"error": f"unknown agent {provider!r}"}, status=400)
-    if not os.path.isabs(agent_bin(provider)):
-        return web.json_response(
-            {"error": f"{provider} is not installed on this host"}, status=409)
-    await APP.async_refresh()
-    if provider == DEFAULT_PROVIDER:
-        trust_dir(cwd)
-    cmd, launch_dir = _pane_launcher(
-        cwd, args=resume_cli_args(provider, session_id), provider=provider)
-    try:
-        sess = await open_agent_pane(APP, cmd)
-        if sess is None:
-            _discard_launcher(launch_dir)
-            return web.json_response(
-                {"error": "no iTerm window open to resume into"}, status=409)
-    except Exception as e:
-        _discard_launcher(launch_dir)
-        return web.json_response(
-            {"error": f"could not open pane: {type(e).__name__}: {e}"}, status=500)
+    sess, err, status = await _open_resume_pane(session_id, provider, cwd)
+    if err:
+        return web.json_response({"error": err}, status=status)
     uuid = sess.session_id.upper()
-    KNOWN_AGENTS[uuid] = provider
-    await normalize_pane(sess)             # land at the canonical width from birth
-    asyncio.create_task(_auto_trust(sess))
     print(f"  [resume] {provider} {session_id} → pane {uuid} in {cwd}", flush=True)
     return web.json_response(
         {"uuid": uuid, "session_id": session_id, "provider": provider})
+
+
+# ── resume recent: reopen every chat active since the last reboot ──────────
+RESUME_RECENT_DEFAULT_MINUTES = 15
+RESUME_RECENT_MIN_MINUTES = 1
+RESUME_RECENT_MAX_MINUTES = 240
+RESUME_RECENT_STAGGER = 1.5
+RESUME_RECENT_READY_TIMEOUT = 30
+
+
+def _live_claude_session_ids():
+    """Claude session ids already open in a live pane, via the same
+    transcript-path mapping the fleet view uses. Resuming one of these would
+    just duplicate a chat that's already on screen."""
+    ids = set()
+    for row in read_fleet_files().values():
+        if row.get("provider") != DEFAULT_PROVIDER:
+            continue
+        tp = row.get("transcript") or ""
+        if tp.endswith(".jsonl"):
+            ids.add(os.path.basename(tp)[:-6].upper())
+    return ids
+
+
+def _resume_candidate_info(path):
+    """One pass over a transcript for the two things _build_history doesn't
+    track: whether it's an interactive `claude` session (entrypoint "cli",
+    not a headless "sdk-*" run) and whether its last turn was mid-task.
+
+    Mid-task: the last non-sidechain user/assistant record is a user message,
+    or an assistant message that stopped on tool_use. Idle: an assistant
+    message that ended the turn. Returns None when the session isn't an
+    interactive cli session at all.
+    """
+    entrypoint = None
+    last_kind = None
+    try:
+        with open(path, errors="replace") as fh:
+            for ln in fh:
+                try:
+                    o = json.loads(ln)
+                except Exception:
+                    continue
+                if entrypoint is None and "entrypoint" in o:
+                    entrypoint = o.get("entrypoint")
+                typ = o.get("type")
+                if typ in ("user", "assistant") and not o.get("isSidechain"):
+                    if typ == "user":
+                        last_kind = ("user", None)
+                    else:
+                        m = o.get("message") if isinstance(o.get("message"), dict) else {}
+                        last_kind = ("assistant", m.get("stop_reason"))
+    except Exception:
+        return None
+    if entrypoint != "cli":
+        return None
+    mid_task = bool(last_kind) and (
+        last_kind[0] == "user"
+        or (last_kind[0] == "assistant" and last_kind[1] == "tool_use"))
+    return {"mid_task": mid_task}
+
+
+def _scan_resume_recent(minutes):
+    """Interactive Claude sessions touched in the last `minutes`, minus ones
+    already open in a live pane. Runs off the thread pool — it reads every
+    recently-touched transcript, same as a history build."""
+    cutoff = time.time() - minutes * 60
+    live = _live_claude_session_ids()
+    out, skipped = [], []
+    for path in glob.glob(os.path.join(_PROJECTS_DIR, "*", "*.jsonl")):
+        try:
+            mt = os.path.getmtime(path)
+        except OSError:
+            continue
+        if mt < cutoff:
+            continue
+        session_id = os.path.basename(path)[:-6]
+        if not _UUID_RE.match(session_id):
+            continue
+        info = _resume_candidate_info(path)
+        if info is None:
+            skipped.append({"session_id": session_id, "reason": "not an interactive cli session"})
+            continue
+        if session_id.upper() in live:
+            skipped.append({"session_id": session_id, "reason": "already open"})
+            continue
+        rec = _history_record(session_id, "claude")
+        if not rec or not rec.get("cwd"):
+            skipped.append({"session_id": session_id, "reason": "no history record"})
+            continue
+        out.append({"session_id": session_id, "cwd": rec["cwd"],
+                    "title": rec.get("title") or "", "mid_task": info["mid_task"]})
+    return out, skipped
+
+
+async def _await_resume_ready(sess, provider, timeout=RESUME_RECENT_READY_TIMEOUT):
+    """Poll a freshly-resumed pane for its agent's prompt — the same
+    readiness check a fresh spawn uses before its initial prompt is typed."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        await asyncio.sleep(0.5)
+        try:
+            text = await pane_text(sess)
+        except Exception:
+            continue
+        if marker_provider(text) != provider:
+            continue
+        if provider == "codex" and detect_prompt(text, provider, sess.session_id.upper()):
+            continue
+        return True
+    return False
+
+
+@writes("resume_recent")
+async def api_resume_recent(request):
+    """Reopen every interactive Claude chat active in the last N minutes
+    (default 15, for after a reboot), typing "continue" into any that were
+    still mid-task when they stopped."""
+    body = request.get("_body") or {}
+    try:
+        minutes = int(body.get("minutes") or RESUME_RECENT_DEFAULT_MINUTES)
+    except (TypeError, ValueError):
+        minutes = RESUME_RECENT_DEFAULT_MINUTES
+    minutes = max(RESUME_RECENT_MIN_MINUTES, min(RESUME_RECENT_MAX_MINUTES, minutes))
+    candidates, skipped = await asyncio.to_thread(_scan_resume_recent, minutes)
+    resumed = []
+    for i, c in enumerate(candidates):
+        if i:
+            await asyncio.sleep(RESUME_RECENT_STAGGER)
+        sess, err, status = await _open_resume_pane(
+            c["session_id"], DEFAULT_PROVIDER, c["cwd"])
+        if err:
+            skipped.append({"session_id": c["session_id"], "reason": err})
+            continue
+        continued = False
+        if c["mid_task"] and await _await_resume_ready(sess, DEFAULT_PROVIDER):
+            await _send_provider_text(sess, "continue", DEFAULT_PROVIDER)
+            continued = True
+        uuid = sess.session_id.upper()
+        print(f"  [resume-recent] claude {c['session_id']} → pane {uuid} in "
+              f"{c['cwd']} (continued={continued})", flush=True)
+        resumed.append({"session_id": c["session_id"], "uuid": uuid,
+                        "cwd": c["cwd"], "title": c["title"], "continued": continued})
+    return web.json_response({"resumed": resumed, "skipped": skipped})
 
 
 # ── web push notifications ──────────────────────────────────────────────────
@@ -9382,6 +9535,7 @@ async def main(connection):
     app.router.add_get("/api/history", api_history)
     app.router.add_get("/api/deliverable", api_deliverable)
     app.router.add_post("/api/resume", api_resume)
+    app.router.add_post("/api/resume-recent", api_resume_recent)
     app.router.add_get("/api/vapid", api_vapid)
     app.router.add_post("/api/push/subscribe", api_push_subscribe)
     app.router.add_post("/api/push/unsubscribe", api_push_unsubscribe)

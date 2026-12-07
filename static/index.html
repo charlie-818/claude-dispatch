@@ -8034,6 +8034,10 @@ function renderSys(){
       </div>
     </div>
     <div class="sys-sec">
+      <button class="sys-btn" id="sys-btn-resume-recent" onclick="sysResumeRecent()">Resume recent chats</button>
+      <div class="sys-cap">Reopen Claude chats active in the last 15 min; continue ones that were mid-task.</div>
+    </div>
+    <div class="sys-sec">
       <button class="sys-btn danger" onclick="sysSleepNow()">Sleep Mac now</button>
       <button class="sys-btn" onclick="showAuth()">Auth &amp; integrations<i class="tabdot" id="authdot"></i></button>
       <button class="sys-btn" onclick="hardReload()">Hard reload</button>
@@ -8088,6 +8092,38 @@ async function sysSleepNow(){
   try { await fetch('/api/sleep-now', {method: 'POST'}); } catch(_){}
 }
 
+/* No window.confirm here — tapping once arms the button ("tap again to
+   confirm"), a second tap within a few seconds fires it. Anything else
+   (nav away, a timeout) disarms it, same spirit as the sleep confirm but
+   in-app rather than a browser dialog. */
+let resumeRecentArmed = false, resumeRecentArmTimer = null;
+async function sysResumeRecent(){
+  const btn = document.getElementById('sys-btn-resume-recent');
+  if (!btn) return;
+  if (!resumeRecentArmed){
+    resumeRecentArmed = true; buzz(8);
+    btn.textContent = 'Tap again to confirm';
+    clearTimeout(resumeRecentArmTimer);
+    resumeRecentArmTimer = setTimeout(() => {
+      resumeRecentArmed = false;
+      if (btn.textContent === 'Tap again to confirm') btn.textContent = 'Resume recent chats';
+    }, 4000);
+    return;
+  }
+  clearTimeout(resumeRecentArmTimer);
+  resumeRecentArmed = false;
+  btn.disabled = true; btn.textContent = 'Resuming…';
+  buzz(8);
+  try {
+    const d = await post('/api/resume-recent', {});
+    const n = (d.resumed || []).length, m = (d.resumed || []).filter(r => r.continued).length;
+    toast(`Resumed ${n}, continued ${m}`);
+  } catch(e){
+    toast(String(e.message), true);
+  } finally {
+    btn.disabled = false; btn.textContent = 'Resume recent chats';
+  }
+}
 function setSysAgent(a){
   SPAWN_AGENT = a;
   try { localStorage.setItem('spawnAgent', a); } catch(_){}
