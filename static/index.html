@@ -264,33 +264,29 @@
   .panewrap{flex:1;min-height:0;display:flex;flex-direction:column;position:relative}
   /* Fresh-chat welcome. bannerize() hides Claude's startup banner, which left a
      brand-new chat as a blank void; this fills it until the first row lands.
-     Sits over the pane (not in it) so paint()'s row diff never sees it. */
+     Sits over the pane (not in it) so paint()'s row diff never sees it.
+     Laid out like the transcript it stands in for: left-aligned, parked at the
+     bottom where output lands, same side padding, starters as ❯ rows. */
   .pane-hello{position:absolute;inset:0;display:flex;flex-direction:column;
-    align-items:center;justify-content:center;gap:6px;padding:24px 20px 40px;
-    text-align:center;pointer-events:none;animation:hello-in .32s cubic-bezier(.2,.7,.3,1)}
+    justify-content:flex-end;padding:12px 12px 28px;pointer-events:none;
+    animation:hello-in .28s cubic-bezier(.2,.7,.3,1)}
   .pane-hello[hidden],
   .panewrap:has(.paneecho .echoln:not([hidden])) .pane-hello{display:none}
-  @keyframes hello-in{from{opacity:0;transform:translateY(8px)}}
-  .pane-hello .ph-sprite .clawd{position:static;transform:none;width:66px;height:60px;
-    display:block;animation:hdbob 2.6s ease-in-out infinite}
-  .pane-hello .ph-sprite.p-codex .clawd{--skin:#f3f1ec;--skin-dark:#cac6bd}
-  .pane-hello .ph-sprite.p-grok  .clawd{--skin:#7f8a9c;--skin-dark:#59626f}
-  .pane-hello .ph-sprite{margin-bottom:8px;
-    filter:drop-shadow(0 6px 14px rgba(0,0,0,.45))}
-  .pane-hello .ph-title{font:600 18px/1.3 var(--ui);color:var(--fg);
-    max-width:100%;overflow-wrap:anywhere}
-  .pane-hello .ph-title b{color:#e8906f;font-weight:600}
-  .pane-hello .ph-meta{font:12px/1.5 var(--mono);color:var(--dimmer);
-    max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .pane-hello .ph-chips{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;
-    margin-top:18px;max-width:420px;pointer-events:auto}
-  .pane-hello .ph-chips button{font:500 13px var(--ui);color:var(--fg2);
-    background:var(--panel);border:1px solid var(--line);border-radius:var(--r3);
-    padding:9px 13px;cursor:pointer;display:inline-flex;align-items:center;gap:7px;
-    transition:background .15s,border-color .15s,color .15s}
-  .pane-hello .ph-chips button:hover,.pane-hello .ph-chips button:active{
-    background:var(--panel2);border-color:var(--line2);color:var(--fg)}
-  .pane-hello .ph-chips i{font-style:normal;color:var(--dimmer)}
+  @keyframes hello-in{from{opacity:0;transform:translateY(6px)}}
+  .pane-hello .ph-inner{max-width:560px;width:100%}
+  .pane-hello .ph-title{font:600 16px/1.3 var(--ui);color:var(--fg);
+    overflow-wrap:anywhere}
+  .pane-hello .ph-meta{margin-top:3px;font:11px/1.5 var(--mono);color:var(--dimmer);
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .pane-hello .ph-list{margin-top:18px;border-top:1px solid var(--line);pointer-events:auto}
+  .pane-hello .ph-list button{display:flex;align-items:baseline;gap:10px;width:100%;
+    padding:10px 2px;background:none;border:0;border-bottom:1px solid var(--line);
+    font:400 14px/1.4 var(--ui);color:var(--fg2);text-align:left;cursor:pointer;
+    transition:color .15s}
+  .pane-hello .ph-list button::before{content:"❯";font:12px var(--mono);color:var(--dimmer);
+    transition:color .15s}
+  .pane-hello .ph-list button:hover,.pane-hello .ph-list button:active{color:var(--fg)}
+  .pane-hello .ph-list button:hover::before,.pane-hello .ph-list button:active::before{color:var(--blue)}
   /* The echo lives INSIDE #pane as its last child, after paint()'s rows, so it
      sits at the bottom of the transcript and scrolls away with it — as a
      sibling under the scroller it stayed parked on screen while you read up. */
@@ -4677,19 +4673,18 @@ function paintHello(lines){
   if (!el) return;
   const empty = !!current && !lines.some(l => l && l.replace(/<[^>]*>/g, '').trim());
   if (!empty){ el.hidden = true; return; }
-  const key = [current.uuid, current.model, current.effort].join('|');
+  const key = current.uuid + '|' + (current.cwd || '');
   if (helloFor !== key){
     helloFor = key;
-    const prov = SPRITES[current.provider] ? current.provider : 'claude';
     const cwd = (current.cwd || '').replace(/^\/Users\/[^/]+/, '~');
     const repo = cwd.split('/').filter(Boolean).pop() || current.name || 'here';
     const esc = t => String(t).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-    el.innerHTML = `<div class="ph-sprite p-${prov}">${SPRITES[prov]}</div>`
-      + `<div class="ph-title">Fresh chat in <b>${esc(repo)}</b></div>`
-      + `<div class="ph-meta">${esc([shortModel(current.model), current.effort, cwd].filter(Boolean).join(' · '))}</div>`
-      + `<div class="ph-chips">${HELLO_STARTS.map((s, i) =>
-          `<button type="button" data-i="${i}"><i>${s[0]}</i>${esc(s[1])}</button>`).join('')}</div>`;
-    el.querySelectorAll('.ph-chips button').forEach(b => b.onclick = () => {
+    el.innerHTML = `<div class="ph-inner">`
+      + `<div class="ph-title">New chat</div>`
+      + `<div class="ph-meta">${esc(cwd || repo)}</div>`
+      + `<div class="ph-list">${HELLO_STARTS.map((s, i) =>
+          `<button type="button" data-i="${i}">${esc(s[1])}</button>`).join('')}</div></div>`;
+    el.querySelectorAll('.ph-list button').forEach(b => b.onclick = () => {
       const input = document.getElementById('input');
       input.value = HELLO_STARTS[+b.dataset.i][2];
       input.dispatchEvent(new Event('input'));
