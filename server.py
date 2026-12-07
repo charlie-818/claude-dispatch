@@ -1219,6 +1219,11 @@ def detect_prompt(text, provider=None, uuid=None):
             continue                   # blank between question and options
         if _is_option_row(lines[j]) or set(cand) <= set("─━│ ⎿"):
             break
+        # A question Claude wrote as a quoted block is drawn in a │ gutter;
+        # the bar is terminal chrome, not text, so the card and push drop it.
+        cand = cand.strip("│╎┃ ")
+        if not cand:
+            continue
         parts.append(cand)
         top = j
     q = " ".join(reversed(parts))
