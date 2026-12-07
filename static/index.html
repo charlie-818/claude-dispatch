@@ -4862,7 +4862,16 @@ const BLINK_OFF = /^ {2}[A-Z][A-Za-z]*\(/;   // "⏺ Bash(…)" with the ⏺ bli
    header on the off beat, so compact view unfolded its output every other
    frame while it ran. Same evidence as isToolHead's fallback: a ⎿ result
    under a 2-col row that isn't the next row of a prompt or paragraph. */
-const blinkedOff = (a, i) => BLINK_OFF.test(a[i]) || (/^ {2}[^\s⎿⏺●]/.test(a[i])
+/* A running read/search group ("Searching for 1 pattern… (ctrl+o to expand)")
+   has no ⎿ under it, only a blank or a "(ctrl+b to run in background)" row,
+   so the test above missed its off beat. The newest live ⏺ (.tact) then fell
+   back to the ⏺ row above it ("⏺ Agent … finished") on every off beat, and
+   the pulsing dot hopped between the two rows. The "…" says it is still
+   running: a finished group ("Searched for 2 patterns (ctrl+o to expand)") has
+   no ellipsis, and Claude draws it with no bullet at all. */
+const BLINK_OFF_GROUP = /^ {2}[A-Z][^…]*…\s*\(ctrl\+o to expand\)\s*$/;
+const blinkedOff = (a, i) => BLINK_OFF.test(a[i]) || BLINK_OFF_GROUP.test(a[i])
+  || (/^ {2}[^\s⎿⏺●]/.test(a[i])
   && !(i && /^(?:\s*[❯›]\s| {2}[^\s⎿⏺●])/.test(a[i - 1])) && hasResult(a, i));
 let paintPending = false, lastSig = null;
 /* Bottom-anchor a short transcript: pad the top by exactly the room the

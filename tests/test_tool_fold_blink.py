@@ -102,3 +102,37 @@ def test_non_header_rows_are_not_given_a_bullet(rows):
     heads, out = _fold(rows)
     assert heads == []
     assert out == rows
+
+
+def _active_row(rows):
+    """paint()'s .tact pick: the newest bullet row after the blink mapping."""
+    script = _js() + r"""
+let raw = %s;
+raw = raw.map((l, i, a) => blinkedOff(a, i) ? '\uE000' + l.slice(1) : l);
+let act = -1;
+for (let i = raw.length - 1; i >= 0; i--) if (/^\s*[⏺●\uE000]/.test(raw[i])){ act = i; break; }
+console.log(JSON.stringify(act));
+""" % json.dumps(rows)
+    res = subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True)
+    return json.loads(res.stdout)
+
+
+# A running read/search group has no ⎿ under it: only a blank row or the
+# "(ctrl+b to run in background)" hint. Captured from a live pane.
+@pytest.mark.skipif(not shutil.which("node"), reason="node not installed")
+@pytest.mark.parametrize("head", [
+    "Searching for 1 pattern… (ctrl+o to expand)",
+    "Searching for 2 patterns, reading 1 file… (ctrl+o to expand)",
+    "Reading 3 files… (ctrl+o to expand)",
+])
+@pytest.mark.parametrize("under", [[""], ["     (ctrl+b to run in background)", ""]])
+def test_active_dot_stays_on_running_group_on_both_beats(head, under):
+    above = ['⏺ Agent "Prep bank runbook" finished · 10m 27s', ""]
+    for beat in ("⏺ " + head, "  " + head):
+        assert _active_row(above + [beat] + under) == 2
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node not installed")
+def test_finished_group_gets_no_bullet():
+    rows = ["⏺ Done thinking.", "", "  Searched for 2 patterns, listed 1 directory (ctrl+o to expand)", ""]
+    assert _active_row(rows) == 0
