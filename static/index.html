@@ -846,24 +846,22 @@
     padding:3px 5px;font:15px/22px var(--ui);outline:none;overflow-y:hidden}
   .composer textarea::placeholder{color:var(--dimmer)}
   /* Suggested next prompts: up to three, written by the end-of-turn brief.
-     One sideways-scrolling row of pills directly on top of the input box,
-     in its own language — panel fill, --line2 hairline, the attachment chips'
-     radius — so they read as part of the composer, not a widget above it.
+     ❯ rows like the fresh-chat starters, stripped to text: no hairlines, no
+     fill. The ❯ sits on the box's own text column (1px border + 9px padding +
+     5px textarea inset) so the rows read as lines queued for the composer.
      A tap fills the composer; send is still one more tap. */
-  .nexts{display:flex;gap:6px;margin:0 0 7px;overflow-x:auto;scrollbar-width:none;
-    -webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;
-    -webkit-mask-image:linear-gradient(to right,#000 calc(100% - 18px),transparent);
-    mask-image:linear-gradient(to right,#000 calc(100% - 18px),transparent);
+  .nexts{display:flex;flex-direction:column;margin:0 0 6px;
     animation:hello-in .24s cubic-bezier(.2,.7,.3,1)}
-  .nexts::-webkit-scrollbar{display:none}
   .nexts[hidden]{display:none}
-  .nexts button{flex:none;max-width:min(240px,72vw);padding:5px 11px;
-    background:transparent;border:1px solid var(--line2);border-radius:999px;
-    font:400 12.5px/17px var(--ui);color:var(--dim);cursor:pointer;
-    transition:border-color .15s,color .15s}
-  .nexts button:last-child{margin-right:18px}
-  .nexts button span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .nexts button:hover,.nexts button:active{border-color:var(--blue);color:var(--fg);background:var(--panel)}
+  .nexts button{display:flex;align-items:baseline;gap:8px;width:100%;min-width:0;
+    padding:4px 15px;background:none;border:0;
+    font:400 13.5px/20px var(--ui);color:var(--dim);text-align:left;cursor:pointer;
+    transition:color .15s}
+  .nexts button::before{content:"❯";flex:none;font:11px var(--mono);color:var(--dimmer);
+    transition:color .15s}
+  .nexts button span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .nexts button:hover,.nexts button:active{color:var(--fg)}
+  .nexts button:hover::before,.nexts button:active::before{color:var(--blue)}
   /* the persistent bottom line — icons pushed right, under the text */
   .cbar{display:flex;align-items:center;gap:4px}
   .cbar .gap{flex:1}
