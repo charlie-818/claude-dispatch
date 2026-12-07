@@ -19,6 +19,7 @@ Safety model
 Run:  .venv/bin/python server.py
 """
 import asyncio
+import datetime
 import errno
 import glob
 import gzip
@@ -1790,6 +1791,7 @@ def session_ops(path):
 # wins at resolve time.
 _DELIV = {}          # transcript path -> incremental scan state (see _deliv_fresh)
 _DELIV_BY_UUID = {}  # pane uuid -> absolute path of its current file/image deliverable
+_TP_BY_UUID = {}     # pane uuid -> its current transcript path
 _DELIV_EXTS = {"html", "htm", "pdf", "png", "jpg", "jpeg", "gif", "webp", "svg", "ico",
                "md", "docx", "pptx", "xlsx", "csv"}
 _DELIV_IMG_EXTS = {"png", "jpg", "jpeg", "gif", "webp", "svg", "ico"}
@@ -1830,6 +1832,16 @@ _PAGE_EXCLUDE_DOMAINS = {
 _PAGE_DOCS_HOST_RE = re.compile(r'^(?:docs?|developers?)\.')
 
 
+_HEALTH_PATH_RE = re.compile(
+    r'/(?:heartbeat|health|healthz|livez|readyz|ready|ping|status|metrics|version)/?$', re.I)
+# A deliverable-looking path in a shell command: built by a script, edited with
+# sed, converted by a tool — none of it goes through Write, so this is how those
+# files are seen at all.
+_DELIV_BASH_PATH_RE = re.compile(
+    r'[^\s\'";|&<>()=*]+\.(' + "|".join(sorted(_DELIV_EXTS)) + r')(?![\w.])', re.I)
+_DELIV_CD_RE = re.compile(r'\bcd\s+(["\']?)([^\s"\';&|]+)\1')
+
+
 def _page_excluded(url):
     """Localhost/LAN noise, docs/vendor sites, and bare API/asset paths never
     count as "the page" — they're not something Charlie would tap to look at."""
@@ -1853,6 +1865,10 @@ def _page_excluded(url):
             return True
     path = u.path or ""
     if path.startswith("/api/") or path.endswith((".json", ".js", ".css")):
+        return True
+    # a service's heartbeat/health probe is the chat checking it is up, not a
+    # page anyone would open (a curl of /heartbeat was winning as "the page")
+    if _HEALTH_PATH_RE.search(path):
         return True
     return False
 
@@ -1887,8 +1903,13 @@ def _deliv_fresh():
             "artifact": None,            # tier 3
             "artifact_ids": set(),       # Artifact tool_use ids awaiting their result
             "deploy": None,              # tier 4
+            "deploy_ids": set(),         # deploy-command tool_use ids awaiting output
+            "pr_ids": set(),             # gh/git-push tool_use ids awaiting output
             "file": None,                # tier 5: written doc
-            "pr": None}                  # tier 6
+            "pr": None,                  # tier 6
+            "t0": None,                  # transcript birth: files older than this are inputs
+            "bash_files": [],            # (path, at) a shell command named, newest last
+            "bash_best": None}           # the newest of those modified during this chat
 
 
 _OWN_SITE_RE = re.compile(
@@ -1910,7 +1931,7 @@ def _deliv_page_seen(st, url, off, own_only=False):
     if own_only and not _OWN_SITE_RE.search(
             (urllib.parse.urlsplit(url).hostname or "").lower()):
         return
-    cand = {"url": url, "label": _page_label(url)}
+    cand = {"url": url, "label": _page_label(url), "at": off}
     if off > st["last_edit_off"]:
         st["page_post"] = cand
     else:
@@ -1947,6 +1968,53 @@ def _deliv_own_artifact(st, line):
     return False
 
 
+_DELIV_DEPLOY_CMD_RE = re.compile(
+    r'\b(?:vercel|netlify|wrangler|flyctl|fly\s+deploy|railway\s+up|firebase\s+deploy'
+    r'|surge|gh-pages)\b')
+
+
+_DELIV_PR_CMD_RE = re.compile(r'\bgh\s+pr\b|\bgit\s+push\b')
+
+
+def _deliv_own_deploy(st, line):
+    return _deliv_own_link(st, line, _DELIV_DEPLOY_RE, _DELIV_DEPLOY_CMD_RE, "deploy_ids")
+
+
+def _deliv_own_pr(st, line):
+    return _deliv_own_link(st, line, _DELIV_PR_RE, _DELIV_PR_CMD_RE, "pr_ids")
+
+
+def _deliv_own_link(st, line, url_re, cmd_re, ids_key):
+    """A deploy or PR URL counts only where the chat itself shows it: its own
+    reply text, or the output of a deploy / gh command it ran. A URL that
+    merely turns up in some other output (a curl, a log, a listing, a memory
+    file) is not this chat's site or PR."""
+    try:
+        o = json.loads(line)
+    except Exception:
+        return False
+    msg = o.get("message")
+    content = msg.get("content") if isinstance(msg, dict) else None
+    if not isinstance(content, list):
+        return False
+    for b in content:
+        if not isinstance(b, dict):
+            continue
+        if o.get("type") == "assistant" and b.get("type") == "text":
+            if url_re.search(b.get("text") or ""):
+                return True
+        elif o.get("type") == "assistant" and b.get("type") == "tool_use" \
+                and b.get("name") == "Bash" \
+                and cmd_re.search((b.get("input") or {}).get("command") or ""):
+            if b.get("id"):
+                st[ids_key].add(b["id"])
+        elif b.get("type") == "tool_result" and b.get("tool_use_id") in st[ids_key]:
+            st[ids_key].discard(b["tool_use_id"])
+            if url_re.search(json.dumps(b.get("content"))):
+                return True
+    return False
+
+
 def _deliv_opened_files(st, cmd, cwd):
     """Files a Bash command `open`ed: docs or images a script generated and
     then put in front of Charlie."""
@@ -1968,6 +2036,45 @@ def _deliv_opened_files(st, cmd, cwd):
             st["file"] = cand
 
 
+def _line_time(o):
+    """A transcript line's wall time (epoch seconds), or None."""
+    ts = o.get("timestamp") if isinstance(o, dict) else None
+    if not isinstance(ts, str):
+        return None
+    try:
+        return datetime.datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def _deliv_bash_files(st, cmd, cwd, when=None):
+    """Remember deliverable-type files a shell command names, resolved against
+    any `cd` before them in the same command. Whether one counts is decided at
+    resolve time (modified during this chat), since the command that builds a
+    file is logged before the file exists."""
+    cds = [(m.start(), m.group(2)) for m in _DELIV_CD_RE.finditer(cmd)]
+    for m in _DELIV_BASH_PATH_RE.finditer(cmd):
+        tok = m.group(0).strip("'\"")
+        if "://" in tok or "$" in tok or tok.startswith(("http:", "https:")):
+            continue                     # a URL or an unexpanded shell variable
+        base = cwd
+        for pos, d in cds:
+            if pos < m.start():
+                d = os.path.expanduser(d)
+                base = d if os.path.isabs(d) else os.path.join(base or "", d)
+        fp = os.path.expanduser(tok)
+        if not os.path.isabs(fp):
+            if not base:
+                continue
+            fp = os.path.join(base, fp)
+        fp = os.path.normpath(fp)
+        if _deliv_excluded(fp) or "/claude-" in fp and "/scratchpad/" in fp:
+            continue                     # a session scratchpad is a temp check
+        bf = [x for x in st["bash_files"] if x[0] != fp]
+        bf.append((fp, st["off"], when))
+        st["bash_files"] = bf[-12:]
+
+
 def _deliv_scan(path, provider=DEFAULT_PROVIDER):
     """This transcript's current deliverable, or None.
 
@@ -1986,6 +2093,12 @@ def _deliv_scan(path, provider=DEFAULT_PROVIDER):
         return _deliv_resolve(st)
     if size < st["off"]:
         st.update(_deliv_fresh())
+    if st["t0"] is None:
+        try:
+            sb = os.stat(path)
+            st["t0"] = getattr(sb, "st_birthtime", sb.st_ctime) - 60
+        except OSError:
+            pass
     if size > st["off"]:
         try:
             with open(path, "rb") as fh:
@@ -2002,12 +2115,16 @@ def _deliv_scan(path, provider=DEFAULT_PROVIDER):
                 if m and (provider != DEFAULT_PROVIDER or _deliv_own_artifact(st, line)):
                     st["artifact"] = {"url": m.group(0).rstrip(".,"), "at": st["off"]}
                 m = _DELIV_DEPLOY_RE.search(line)
+                if m and provider == DEFAULT_PROVIDER and not _deliv_own_deploy(st, line):
+                    m = None
                 if m:
                     url = m.group(0).split("?", 1)[0]
                     root = urllib.parse.urlsplit(url)
                     url = f"{root.scheme}://{root.netloc}/"
                     st["deploy"] = {"url": url, "label": _page_label(url), "at": st["off"]}
                 m = _DELIV_PR_RE.search(line)
+                if m and provider == DEFAULT_PROVIDER and not _deliv_own_pr(st, line):
+                    m = None
                 if m:
                     url = m.group(0)
                     n = _DELIV_PR_NUM_RE.search(url)
@@ -2036,7 +2153,8 @@ def _deliv_scan(path, provider=DEFAULT_PROVIDER):
                         ext = fp.rsplit(".", 1)[-1].lower() if "." in fp else ""
                         if fp and not _deliv_excluded(fp):
                             if ext in _DELIV_IMG_EXTS:
-                                st["visual"] = {"path": fp, "label": os.path.basename(fp)}
+                                st["visual"] = {"path": fp, "label": os.path.basename(fp),
+                                                "at": st["off"]}
                             elif ext in _DELIV_EXTS:
                                 st["file"] = {"path": fp, "label": os.path.basename(fp),
                                               "at": st["off"]}
@@ -2051,6 +2169,13 @@ def _deliv_scan(path, provider=DEFAULT_PROVIDER):
                     elif name == "Bash":
                         cmd = inp.get("command") or ""
                         _deliv_opened_files(st, cmd, o.get("cwd") or "")
+                        _deliv_bash_files(st, cmd, o.get("cwd") or "", _line_time(o))
+                        # its output may carry the PR / deploy link a few lines on
+                        if b.get("id"):
+                            if _DELIV_PR_CMD_RE.search(cmd):
+                                st["pr_ids"].add(b["id"])
+                            if _DELIV_DEPLOY_CMD_RE.search(cmd):
+                                st["deploy_ids"].add(b["id"])
                         if _DELIV_CURL_OPEN_RE.search(cmd):
                             u = _DELIV_URL_RE.search(cmd)
                             if u:
@@ -2059,16 +2184,21 @@ def _deliv_scan(path, provider=DEFAULT_PROVIDER):
                         fp = inp.get("filename") or inp.get("path") or ""
                         ext = fp.rsplit(".", 1)[-1].lower() if "." in fp else ""
                         if fp and ext in _DELIV_IMG_EXTS and not _deliv_excluded(fp):
-                            st["visual"] = {"path": fp, "label": os.path.basename(fp)}
+                            st["visual"] = {"path": fp, "label": os.path.basename(fp),
+                                            "at": st["off"]}
     return _deliv_resolve(st)
 
 
 def _deliv_resolve(st):
-    """Highest tier with a candidate still alive wins. Written files can
-    vanish later (moved, cleaned up) — re-checked at most every 30s, never on
-    every fleet frame."""
+    """The chat's newest piece of work wins, whatever its kind — a page it
+    visited early must not pin the icon once it has gone on to build a PDF
+    (strict tier order did exactly that, so the icon never moved). A PR link
+    is only the fallback: it is a diff, not the thing itself. Written files can
+    vanish later (moved, cleaned up) — re-checked at most every 5s (a few
+    stats), never on every fleet frame; shell-named files are re-checked on that same beat and
+    count only once modified during this chat (older ones were inputs)."""
     now = time.time()
-    if now - st["checked_at"] > 30:
+    if now - st["checked_at"] > 5:
         st["checked_at"] = now
         v = st["visual"]
         if v and not os.path.isfile(v["path"]):
@@ -2076,25 +2206,47 @@ def _deliv_resolve(st):
         f = st["file"]
         if f and not os.path.isfile(f["path"]):
             st["file"] = None
+        best = None
+        for fp, at, when in st.get("bash_files") or []:
+            try:
+                mt = os.path.getmtime(fp)
+            except OSError:
+                continue
+            if st["t0"] is not None and mt < st["t0"]:
+                continue
+            # Changed around the time this chat's command named it: built just
+            # after (≤15 min), or just before and then checked (≤5 min). Outside
+            # that window it was an input — or another chat changed it since.
+            if when is not None and not (when - 300 <= mt <= when + 900):
+                continue
+            if best is None or (at, mt) > (best[1], best[2]):
+                best = (fp, at, mt)
+        st["bash_best"] = best
+    cands = []
     page = st["page_post"] or st["page_pre"]
     if page:
-        return {"kind": "page", "label": page["label"], "url": page["url"]}
+        cands.append((page.get("at", 0), {"kind": "page", "label": page["label"],
+                                          "url": page["url"]}))
     if st["visual"]:
         v = st["visual"]
-        return {"kind": "image", "label": v["label"], "path": v["path"]}
-    # An artifact, a deploy and a written doc are all "the thing itself" —
-    # whichever the chat made last is what it's working on now (a deck
-    # published early, then a PDF built from it, means the PDF).
-    newest = max((k for k in ("artifact", "deploy", "file") if st[k]),
-                 key=lambda k: st[k].get("at", 0), default=None)
-    if newest == "artifact":
-        return {"kind": "link", "label": "artifact", "url": st["artifact"]["url"]}
-    if newest == "deploy":
+        cands.append((v.get("at", 0), {"kind": "image", "label": v["label"], "path": v["path"]}))
+    if st["artifact"]:
+        cands.append((st["artifact"].get("at", 0),
+                      {"kind": "link", "label": "artifact", "url": st["artifact"]["url"]}))
+    if st["deploy"]:
         d = st["deploy"]
-        return {"kind": "page", "label": d["label"], "url": d["url"]}
-    if newest == "file":
+        cands.append((d.get("at", 0), {"kind": "page", "label": d["label"], "url": d["url"]}))
+    if st["file"]:
         f = st["file"]
-        return {"kind": "file", "label": f["label"], "path": f["path"]}
+        cands.append((f.get("at", 0), {"kind": "file", "label": f["label"], "path": f["path"]}))
+    bb = st.get("bash_best")
+    if bb:
+        fp, at, _ = bb
+        ext = fp.rsplit(".", 1)[-1].lower()
+        kind = "image" if ext in _DELIV_IMG_EXTS else "file"
+        cands.append((at, {"kind": kind, "label": os.path.basename(fp), "path": fp}))
+    if cands:
+        return max(cands, key=lambda c: c[0])[1]
     if st["pr"]:
         p = st["pr"]
         return {"kind": "pr", "label": p["label"], "url": p["url"]}
@@ -3568,8 +3720,14 @@ async def _fleet_row(uuid, s, files):
         dv = _deliv_scan(tp, provider) if tp else None
         if dv and dv["kind"] in ("file", "image"):
             _DELIV_BY_UUID[uuid] = dv["path"]
+            try:
+                ver = int(os.path.getmtime(dv["path"]))
+            except OSError:
+                ver = 0
+            # ?v= changes when the file is rebuilt, so the phone re-fetches the
+            # thumbnail instead of keeping the first one it ever loaded
             deliv = {"kind": dv["kind"], "label": dv["label"],
-                      "href": f"/api/deliverable?uuid={uuid}"}
+                      "href": f"/api/deliverable?uuid={uuid}&v={ver}"}
         elif dv:
             _DELIV_BY_UUID.pop(uuid, None)
             deliv = {"kind": dv["kind"], "label": dv["label"], "href": dv["url"]}
