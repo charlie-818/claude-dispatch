@@ -7380,7 +7380,7 @@ async def api_resume(request):
 
 
 # ── resume recent: reopen every chat active since the last reboot ──────────
-RESUME_RECENT_DEFAULT_MINUTES = 15
+RESUME_RECENT_DEFAULT_MINUTES = 60
 RESUME_RECENT_MIN_MINUTES = 1
 RESUME_RECENT_MAX_MINUTES = 240
 RESUME_RECENT_STAGGER = 1.5
@@ -7493,7 +7493,7 @@ async def _await_resume_ready(sess, provider, timeout=RESUME_RECENT_READY_TIMEOU
 @writes("resume_recent")
 async def api_resume_recent(request):
     """Reopen every interactive Claude chat active in the last N minutes
-    (default 15, for after a reboot), typing "continue" into any that were
+    (default 60, for after a reboot), typing "continue" into any that were
     still mid-task when they stopped."""
     body = request.get("_body") or {}
     try:
