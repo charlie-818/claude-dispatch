@@ -845,6 +845,23 @@
     background:transparent;color:var(--fg);border:none;border-radius:0;
     padding:3px 5px;font:15px/22px var(--ui);outline:none;overflow-y:hidden}
   .composer textarea::placeholder{color:var(--dimmer)}
+  /* Suggested next prompts: up to three, written by the end-of-turn brief.
+     Same look as the fresh-chat starters (❯ rows, hairlines, no chrome) so
+     they read as a continuation of the transcript, not a widget. A tap fills
+     the composer — one more tap on send, so it is never a surprise prompt. */
+  .nexts{display:flex;flex-direction:column;margin:0 2px 8px;
+    animation:hello-in .28s cubic-bezier(.2,.7,.3,1)}
+  .nexts[hidden]{display:none}
+  .nexts button{display:flex;align-items:baseline;gap:9px;width:100%;min-width:0;
+    padding:7px 4px;background:none;border:0;border-top:1px solid var(--line);
+    font:400 13.5px/1.35 var(--ui);color:var(--fg2);text-align:left;cursor:pointer;
+    transition:color .15s}
+  .nexts button:last-child{border-bottom:1px solid var(--line)}
+  .nexts button::before{content:"❯";flex:none;font:11px var(--mono);color:var(--dimmer);
+    transition:color .15s}
+  .nexts button span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .nexts button:hover,.nexts button:active{color:var(--fg)}
+  .nexts button:hover::before,.nexts button:active::before{color:var(--blue)}
   /* the persistent bottom line — icons pushed right, under the text */
   .cbar{display:flex;align-items:center;gap:4px}
   .cbar .gap{flex:1}
@@ -1864,6 +1881,7 @@
          picker opens on its Files/Finder view rather than the photo library. -->
     <input type="file" id="docinput" multiple hidden
            onchange="uploadFiles(this.files, 'docbtn')">
+    <div class="nexts" id="nexts" hidden></div>
     <div class="cbox">
       <div class="attachments" id="attachments"></div>
       <textarea id="input" rows="1" placeholder=""></textarea>
@@ -2684,7 +2702,10 @@ function renderFleet(rows){
   }
   if (current){                     // keep the open session's effort in sync
     const fresh = rows.find(r => r.uuid === current.uuid);
-    if (fresh){ current = fresh; paintCtxBar(fresh.ctx); markEffort(fresh.effort); markMode(fresh.mode); markModel(fresh.model); renderActions(); paintBgaBtn(); paintHdClawd(); }
+    // A turn just ended: fetch its brief now, which carries the next prompts.
+    if (fresh && stateOf(current) === 'working' && stateOf(fresh) !== 'working')
+      setTimeout(() => { if (current && current.uuid === fresh.uuid) loadSummary(fresh.uuid); }, 400);
+    if (fresh){ current = fresh; renderNexts(); paintCtxBar(fresh.ctx); markEffort(fresh.effort); markMode(fresh.mode); markModel(fresh.model); renderActions(); paintBgaBtn(); paintHdClawd(); }
   }
   const panes = `${rows.length} pane${rows.length===1?'':'s'}`;
   document.querySelectorAll('.sb-panes').forEach(e => e.textContent = panes);
@@ -4096,7 +4117,7 @@ function connectPane(uuid){
     if (d.queued_questions !== undefined && current && current.uuid === uuid) current.queued_questions = d.queued_questions;
     if (d.prompt !== undefined) applyPanePrompt(d.prompt);
     if (d.prompt !== undefined || d.queued_questions !== undefined) renderActions();
-    if ('suggest' in d) applySuggest(d.suggest);
+    if ('suggest' in d){ applySuggest(d.suggest); renderNexts(); }
     checkPendingEchoes();
     paint();
     paneCacheSet(uuid, { history, live, cols });
@@ -4217,6 +4238,7 @@ function openSession(uuid){
   // Warm the brief NOW, not when the eye is tapped: the `claude -p` call takes a
   // couple of seconds, so kicking it off on open means the text is already there
   // by the time anyone asks for it. Hidden until the eye toggles it on.
+  nextsKey = ''; renderNexts();    // this chat's last known next prompts, if any
   loadSummary(uuid);
   // Instant repaint from the last frame we saw for this pane, if we have one —
   // the live socket (below) still lands and overwrites as normal; this just
@@ -4245,6 +4267,36 @@ const SHOW_GOAL = false;
 // No placeholder while the model writes: the panel stays shut until there is
 // text, then opens on its own if the eye is on.
 const summaryCache = new Map();   // uuid → last summary text this tab showed
+/* Suggested next prompts (see .nexts). They ride on the same cached brief
+   call, written only for a finished turn; shown while the pane is idle, the
+   box is empty and no question card is up. Claude's own ghost suggestion is
+   already the composer placeholder, so a duplicate of it is dropped. */
+const NEXTS = new Map();          // uuid → [prompt, …] for its last finished turn
+let nextsKey = '';
+function renderNexts(){
+  const el = document.getElementById('nexts');
+  if (!el) return;
+  const list = current ? (NEXTS.get(current.uuid) || []) : [];
+  const ghost = (liveSuggest && liveSuggest.ghost && liveSuggest.text || '').trim().toLowerCase();
+  const items = list.filter(t => t && t.trim().toLowerCase() !== ghost).slice(0, 3);
+  const show = items.length && current && stateOf(current) === 'idle' && !livePrompt
+    && !input.value.trim() && !pendingAttachments.length;
+  if (!show){ el.hidden = true; nextsKey = ''; return; }
+  const key = current.uuid + '|' + items.join('\n');
+  if (key !== nextsKey){
+    nextsKey = key;
+    el.innerHTML = items.map((t, i) =>
+      `<button type="button" data-i="${i}" title="${esc(t).replace(/"/g, '&quot;')}"><span>${esc(t)}</span></button>`).join('');
+    el.querySelectorAll('button').forEach(b => b.onclick = () => {
+      input.value = items[+b.dataset.i];
+      input.dispatchEvent(new Event('input'));
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+      buzz(8);
+    });
+  }
+  el.hidden = false;
+}
 async function loadSummary(uuid){
   const sum = document.getElementById('ss-sum');
   const goal = document.getElementById('ss-goal');
@@ -4257,6 +4309,7 @@ async function loadSummary(uuid){
     // panel stays shut rather than showing a placeholder.
     if (sum.textContent !== (d.summary || '')) sum.textContent = d.summary || '';
     if (d.summary) summaryCache.set(uuid, d.summary); else summaryCache.delete(uuid);
+    NEXTS.set(uuid, Array.isArray(d.next) ? d.next : []); renderNexts();
     briefHasContent = !!d.summary;
     // Summary is the norm; the goal block only appears if a real goal comes back.
     if (SHOW_GOAL && d.running && d.success){
@@ -7106,6 +7159,7 @@ input.addEventListener('input', () => {
   // whatever Claude has pre-filled in the pane (see send()).
   sendbtn.disabled = !(current && current.sendable);
   autosize();
+  renderNexts();
 });
 /* ── voice dictation (local whisper.cpp on the server) ──────────────────────
    Tap to record, tap again to stop. The clip is POSTed to /api/whisper, which
@@ -7488,6 +7542,7 @@ async function send(){
   if (typed){ input.value = ''; autosize(); }
   if (sentAttachments.length){ pendingAttachments = []; renderAttachments(); }
   const echo = t ? addPendingEcho(t) : null;
+  NEXTS.delete(current.uuid); renderNexts();   // they answered the old turn
   if (t) recentSends.push({uuid: current.uuid, key: sendKey(t), until: Date.now() + 15000});
   sendbtn.classList.add('busy'); sendbtn.disabled = true;
   try {

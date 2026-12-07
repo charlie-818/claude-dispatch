@@ -3806,7 +3806,22 @@ async def _provider_summary(provider, digest, running, cwd=None):
         "session is waiting on the user for right now, e.g. 'Ready to deploy, "
         "say go', 'Approve the migration plan', 'Send the Railway API key', "
         "'Pick one of the two layouts'; the word NONE if it needs nothing from "
-        "the user>\n\n"
+        "the user>\n" + (
+            "" if running else
+            # Up to three prompts the user might send next — the phone shows
+            # them as tap-to-fill rows under the transcript. Same idea as Open
+            # WebUI's follow-up generation, folded into this one call so it
+            # costs nothing extra.
+            "NEXT: <a message the user would plausibly send next to move this "
+            "work forward, written as the user talking to the agent, <=90 chars, "
+            "concrete and specific to this session: pick up what the agent "
+            "offered, proposed or left unfinished; never generic filler, never "
+            "repeat finished work, never invent facts or approve anything the "
+            "user hasn't>\n"
+            "NEXT: <a second, different one>\n"
+            "NEXT: <a third, different one>\n"
+            "Rank the NEXT lines strongest first. Write fewer (or none) if fewer "
+            "make sense.\n") + "\n"
         "Transcript digest:\n" + digest)
     try:
         if provider == "codex":
@@ -3825,11 +3840,17 @@ async def _provider_summary(provider, digest, running, cwd=None):
         out, _ = await asyncio.wait_for(proc.communicate(), timeout=45)
     except Exception as e:
         print(f"  [summary] {provider} summary failed: {type(e).__name__}: {e}", flush=True)
-        return None, None, None, None
+        return None, None, None, None, []
     text = out.decode(errors="replace")
-    summary, success, gist, need = None, None, None, None
+    summary, success, gist, need, nxt = None, None, None, None, []
     for line in text.splitlines():
         s = line.strip()
+        if s.upper().startswith("NEXT:"):
+            v = " ".join(s.split(":", 1)[1].split()).strip("'\"`")
+            if v and v.upper() not in ("NONE", "N/A") and len(nxt) < 3 \
+                    and v.lower() not in (n.lower() for n in nxt):
+                nxt.append(v[:200])
+            continue
         if s.upper().startswith("SUMMARY:"):
             summary = s.split(":", 1)[1].strip()[:140]
         elif s.upper().startswith("GIST:"):
@@ -3840,7 +3861,7 @@ async def _provider_summary(provider, digest, running, cwd=None):
         elif s.upper().startswith("NEED:"):
             v = s.split(":", 1)[1].strip().strip("'\"").rstrip(".")
             need = None if v.upper() in ("NONE", "N/A", "") else v[:60]
-    return summary, success, gist, need
+    return summary, success, gist, need, nxt
 
 
 # What the model writes when there is nothing to describe yet ("No summary to
@@ -3871,7 +3892,8 @@ async def _ensure_summary(uuid, path, pcount, running, provider=DEFAULT_PROVIDER
     Entries from before the list-view gist/need lines count as stale, once."""
     # A brief written mid-turn has no NEED yet — redo it once the turn ends.
     fresh = lambda e: (e and e.get("prompts") == pcount and "need" in e
-                       and e.get("running") == running)
+                       and e.get("running") == running
+                       and (running or "next" in e))
     entry = _summaries.get(uuid)
     if fresh(entry):
         return entry
@@ -3883,14 +3905,15 @@ async def _ensure_summary(uuid, path, pcount, running, provider=DEFAULT_PROVIDER
         digest = await asyncio.to_thread(_transcript_digest, path)
         if not digest:
             return entry
-        summary, success, gist, need = await _provider_summary(provider, digest, running, cwd)
+        summary, success, gist, need, nxt = await _provider_summary(provider, digest, running, cwd)
         if summary is None and success is None:
             # The claude call itself failed (timeout, not installed). Don't cache
             # the blank — it would stick for the whole run; leave the slot stale
             # so the next open retries.
             return entry
         entry = {"prompts": pcount, "summary": summary, "success": success,
-                 "gist": gist, "need": need, "running": running, "at": time.time()}
+                 "gist": gist, "need": need, "next": nxt,
+                 "running": running, "at": time.time()}
         _summaries[uuid] = entry
         await asyncio.to_thread(_save_summaries)
         print(f"  [summary] {uuid[:8]} summarised at prompt #{pcount}", flush=True)
@@ -4013,6 +4036,7 @@ async def api_summary(request):
                               "gist": _real_summary(entry.get("gist")),
                               "need": entry.get("need"),
                               "success": entry.get("success"),
+                              "next": [] if running else (entry.get("next") or []),
                               "running": running, "prompts": pcount})
 
 
