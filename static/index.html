@@ -291,6 +291,7 @@
   .pane-hello .ph-list button::before{content:"❯";flex:none;font:11px var(--mono);color:var(--dimmer);
     transition:color .15s}
   .pane-hello .ph-list button:hover,.pane-hello .ph-list button:active{color:var(--fg)}
+  .pane-hello .ph-list button.ph-mine::before{content:"↻";color:var(--blue)}
   .pane-hello .ph-list button:hover::before,.pane-hello .ph-list button:active::before{color:var(--blue)}
   /* The echo lives INSIDE #pane as its last child, after paint()'s rows, so it
      sits at the bottom of the transcript and scrolls away with it — as a
@@ -4756,10 +4757,27 @@ function paintHello(lines){
     el.innerHTML = `<div class="ph-inner">`
       + `<div class="ph-title">New chat</div>`
       + `<div class="ph-meta">${esc(cwd || repo)}</div>`
-      + `<div class="ph-list">${HELLO_STARTS.map((s, i) =>
-          `<button type="button" data-i="${i}">${esc(s[1])}</button>`).join('')}</div></div>`;
-    el.querySelectorAll('.ph-list button').forEach(b => b.onclick = () =>
-      sendSuggestion(HELLO_STARTS[+b.dataset.i][2]));
+      + `<div class="ph-list"></div></div>`;
+    const list = el.querySelector('.ph-list');
+    const fill = mine => {
+      // Prompts you keep sending in this repo come first, then the stock starts.
+      const seen = new Set(mine.map(t => t.toLowerCase()));
+      const rows = mine.map(t => [t, t]).concat(HELLO_STARTS
+        .filter(s => !seen.has(s[2].toLowerCase())).map(s => [s[1], s[2]]))
+        .slice(0, Math.max(4, mine.length + 2));
+      list.innerHTML = rows.map((r, i) => `<button type="button" data-i="${i}"`
+        + `${i < mine.length ? ' class="ph-mine" title="You send this often here"' : ''}>`
+        + `${esc(r[0])}</button>`).join('');
+      list.querySelectorAll('button').forEach(b => b.onclick = () =>
+        sendSuggestion(rows[+b.dataset.i][1]));
+    };
+    fill([]);
+    if (current.cwd){
+      fetch('/api/frequent_prompts?cwd=' + encodeURIComponent(current.cwd))
+        .then(r => r.ok ? r.json() : {prompts: []})
+        .then(j => { if (helloFor === key) fill((j.prompts || []).map(p => p.text)); })
+        .catch(() => {});
+    }
   }
   el.hidden = false;
 }
