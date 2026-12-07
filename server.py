@@ -5537,6 +5537,11 @@ async def api_cmd(request):
 _REWIND_HEAD = "Restore the code and/or conversation"
 _REWIND_FOOT = "Enter to continue"
 _REWIND_MORE = re.compile(r"^\s*[\u2191\u2193]\s*(\d+)\s+more\s+(above|below)")
+# What the box reads after typing "/rewind": the command popup prints its
+# description on the caret row ("/rewind   Restore earlier code, …"), so the
+# command alone OR the command + a wide gap + that blurb means the box held
+# nothing else. Anything glued on ("/rewindfoo", "draft /rewind") does not.
+_REWIND_TYPED = re.compile(r"^/rewind(?:\s{2,}\S.*)?$")
 _REWIND_MAX = 120          # cap the harvest walk; long sessions stop at the oldest 120
 
 
@@ -5634,17 +5639,37 @@ async def _rewind_type(s):
     follows SUBMITS the lot. And the row under the caret may be a grey history
     suggestion rather than typed text — indistinguishable often enough that
     hammering ctrl-C to "clear" it walks a pane straight out of Claude. So:
-    one ctrl-C at most, then read the composer back and only press Enter when it
-    holds nothing but the command. Returns (draft, ok).
+    clear with ctrl-U (never ctrl-C), then read the composer back and only press
+    Enter when it holds nothing but the command. Returns (draft, ok).
     """
     draft = read_input_box(await pane_text(s))[1]
-    if draft:
-        await s.async_send_text(KEYS["^C"])          # clears typed text; a no-op on a ghost
-        await asyncio.sleep(0.4)
+    # Ctrl-U, not ctrl-C: current Claude Code leaves typed text in place on
+    # ctrl-C (measured on v2.1.337), so the command rode in after the draft and
+    # every open with a draft failed. Ctrl-U kills to line start — one per
+    # logical line of a multi-line draft — and is harmless on an empty box or a
+    # ghost. The caller hands `draft` back so the phone can keep it.
+    for _ in range(3):
+        if not read_input_box(await pane_text(s))[1]:
+            break
+        await s.async_send_text("\x15")
+        await asyncio.sleep(0.35)
     await s.async_send_text("/rewind")
-    await asyncio.sleep(0.9)                         # let the command popup settle
-    typed = read_input_box(await pane_text(s))[1].strip()
-    if typed != "/rewind":
+    # Poll rather than sleep: a pane that has sat idle takes ~2s to echo the
+    # first keystroke (measured), so a fixed 0.9s read an empty box and bailed
+    # with "composer is not empty". Wait for the command to show, then one more
+    # beat for the popup's description to land on the caret row.
+    typed = ""
+    for _ in range(40):                              # ≤ ~6s
+        await asyncio.sleep(0.15)
+        typed = read_input_box(await pane_text(s))[1].strip()
+        if typed.startswith("/rewind"):
+            await asyncio.sleep(0.25)
+            typed = read_input_box(await pane_text(s))[1].strip()
+            if _REWIND_TYPED.match(typed):
+                break
+        elif typed and not "/rewind".startswith(typed):
+            break                                    # something else is in the box
+    if not _REWIND_TYPED.match(typed):
         # something else is in the box — take our own keystrokes back out and
         # leave whatever the owner was writing untouched and unsent
         await s.async_send_text("\x7f" * len("/rewind"))

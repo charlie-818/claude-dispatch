@@ -6353,6 +6353,12 @@ async function loadRewind(){
   try { next = await post('/api/rewind', {uuid, action: 'open'}); }
   catch(e){ next = {error: String(e.message)}; }
   if (!current || current.uuid !== uuid) return;   // pane switched mid-read
+  // The server clears the pane's own box to type /rewind; keep what was there.
+  const box = document.getElementById('input');
+  if (next && next.draft && !box.value.trim()){
+    box.value = next.draft; box.dispatchEvent(new Event('input'));
+    toast('draft moved to the composer');
+  }
   REWIND = next;
   if (openKind === 'rewind') renderSheet();
 }
