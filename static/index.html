@@ -853,9 +853,15 @@
   /* Even air on both sides (~16px text-to-text, measured): the top margin
      pulls the rows up into the pane's empty 28px bottom padding, which with
      the composer's 9px top padding otherwise left ~41px above vs ~10px below. */
-  .nexts{display:flex;flex-direction:column;margin:-25px 0 12px;position:relative;
+  /* Solid --bg backing, full composer width (the -10px/10px undo the
+     composer's side padding), so transcript scrolled into that overlap can't
+     show through; ::before fades the top edge so it isn't a hard band. */
+  .nexts{display:flex;flex-direction:column;margin:-25px -10px 12px;padding:0 10px;
+    position:relative;z-index:1;background:var(--bg);
     animation:hello-in .24s cubic-bezier(.2,.7,.3,1)}
   .nexts[hidden]{display:none}
+  .nexts::before{content:"";position:absolute;left:0;right:0;bottom:100%;height:14px;
+    background:linear-gradient(to bottom,transparent,var(--bg));pointer-events:none}
   .nexts button{display:flex;align-items:baseline;gap:8px;width:100%;min-width:0;
     padding:4px 15px;background:none;border:0;
     font:400 13.5px/20px var(--ui);color:var(--dim);text-align:left;cursor:pointer;
