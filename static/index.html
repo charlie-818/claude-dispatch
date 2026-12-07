@@ -268,22 +268,27 @@
      Laid out like the transcript it stands in for: left-aligned, parked at the
      bottom where output lands, same side padding, starters as ❯ rows. */
   .pane-hello{position:absolute;inset:0;display:flex;flex-direction:column;
-    justify-content:flex-end;padding:12px 12px 28px;pointer-events:none;
+    justify-content:flex-end;padding:12px 10px 3px;pointer-events:none;
     animation:hello-in .28s cubic-bezier(.2,.7,.3,1)}
   .pane-hello[hidden],
   .panewrap:has(.paneecho .echoln:not([hidden])) .pane-hello{display:none}
   @keyframes hello-in{from{opacity:0;transform:translateY(6px)}}
+  /* One left column for everything: 15px in, the same as the next-prompt rows
+     and the input box's text, so heading, rows and caret line up. The bottom
+     padding leaves ~16px from the last row's text to the box — the same gap
+     the next-prompt rows keep (measured). */
   .pane-hello .ph-inner{max-width:560px;width:100%}
+  .pane-hello .ph-title,.pane-hello .ph-meta{padding:0 15px}
   .pane-hello .ph-title{font:600 16px/1.3 var(--ui);color:var(--fg);
     overflow-wrap:anywhere}
-  .pane-hello .ph-meta{margin-top:3px;font:11px/1.5 var(--mono);color:var(--dimmer);
+  .pane-hello .ph-meta{margin-top:2px;font:11px/1.5 var(--mono);color:var(--dimmer);
     overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .pane-hello .ph-list{margin-top:18px;border-top:1px solid var(--line);pointer-events:auto}
-  .pane-hello .ph-list button{display:flex;align-items:baseline;gap:10px;width:100%;
-    padding:10px 2px;background:none;border:0;border-bottom:1px solid var(--line);
-    font:400 14px/1.4 var(--ui);color:var(--fg2);text-align:left;cursor:pointer;
+  .pane-hello .ph-list{display:flex;flex-direction:column;margin-top:12px;pointer-events:auto}
+  .pane-hello .ph-list button{display:flex;align-items:baseline;gap:8px;width:100%;min-width:0;
+    padding:4px 15px;background:none;border:0;
+    font:400 13.5px/20px var(--ui);color:var(--dim);text-align:left;cursor:pointer;
     transition:color .15s}
-  .pane-hello .ph-list button::before{content:"❯";font:12px var(--mono);color:var(--dimmer);
+  .pane-hello .ph-list button::before{content:"❯";flex:none;font:11px var(--mono);color:var(--dimmer);
     transition:color .15s}
   .pane-hello .ph-list button:hover,.pane-hello .ph-list button:active{color:var(--fg)}
   .pane-hello .ph-list button:hover::before,.pane-hello .ph-list button:active::before{color:var(--blue)}
@@ -849,7 +854,7 @@
      ❯ rows like the fresh-chat starters, stripped to text: no hairlines, no
      fill. The ❯ sits on the box's own text column (1px border + 9px padding +
      5px textarea inset) so the rows read as lines queued for the composer.
-     A tap fills the composer; send is still one more tap. */
+     A tap sends it (see sendSuggestion). */
   /* Even air on both sides (~16px text-to-text, measured): the top margin
      pulls the rows up into the pane's empty 28px bottom padding, which with
      the composer's 9px top padding otherwise left ~41px above vs ~10px below. */
@@ -4296,13 +4301,8 @@ function renderNexts(){
     nextsKey = key;
     el.innerHTML = items.map((t, i) =>
       `<button type="button" data-i="${i}" title="${esc(t).replace(/"/g, '&quot;')}"><span>${esc(t)}</span></button>`).join('');
-    el.querySelectorAll('button').forEach(b => b.onclick = () => {
-      input.value = items[+b.dataset.i];
-      input.dispatchEvent(new Event('input'));
-      input.focus();
-      input.setSelectionRange(input.value.length, input.value.length);
-      buzz(8);
-    });
+    el.querySelectorAll('button').forEach(b => b.onclick = () =>
+      sendSuggestion(items[+b.dataset.i]));
   }
   el.hidden = false;
 }
@@ -4732,6 +4732,16 @@ const HELLO_STARTS = [
   ['◎', 'Find something worth fixing', 'Look for one small, high-value fix in this repo and propose it before changing anything.'],
 ];
 let helloFor = null;
+/* A tapped suggestion goes straight out. send() reads the box, so put the
+   suggestion there, fire it (send clears the box before its first await),
+   then hand back anything that was already typed. */
+function sendSuggestion(text){
+  if (!current || !text) return;
+  const draft = input.value;
+  input.value = text;
+  send();
+  if (draft.trim()){ input.value = draft; autosize(); }
+}
 function paintHello(lines){
   const el = document.getElementById('panehello');
   if (!el) return;
@@ -4748,13 +4758,8 @@ function paintHello(lines){
       + `<div class="ph-meta">${esc(cwd || repo)}</div>`
       + `<div class="ph-list">${HELLO_STARTS.map((s, i) =>
           `<button type="button" data-i="${i}">${esc(s[1])}</button>`).join('')}</div></div>`;
-    el.querySelectorAll('.ph-list button').forEach(b => b.onclick = () => {
-      const input = document.getElementById('input');
-      input.value = HELLO_STARTS[+b.dataset.i][2];
-      input.dispatchEvent(new Event('input'));
-      input.focus();
-      input.setSelectionRange(input.value.length, input.value.length);
-    });
+    el.querySelectorAll('.ph-list button').forEach(b => b.onclick = () =>
+      sendSuggestion(HELLO_STARTS[+b.dataset.i][2]));
   }
   el.hidden = false;
 }
