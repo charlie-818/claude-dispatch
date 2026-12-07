@@ -850,7 +850,10 @@
      fill. The ❯ sits on the box's own text column (1px border + 9px padding +
      5px textarea inset) so the rows read as lines queued for the composer.
      A tap fills the composer; send is still one more tap. */
-  .nexts{display:flex;flex-direction:column;margin:0 0 6px;
+  /* Even air on both sides (~16px text-to-text, measured): the top margin
+     pulls the rows up into the pane's empty 28px bottom padding, which with
+     the composer's 9px top padding otherwise left ~41px above vs ~10px below. */
+  .nexts{display:flex;flex-direction:column;margin:-25px 0 12px;position:relative;
     animation:hello-in .24s cubic-bezier(.2,.7,.3,1)}
   .nexts[hidden]{display:none}
   .nexts button{display:flex;align-items:baseline;gap:8px;width:100%;min-width:0;
