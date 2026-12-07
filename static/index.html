@@ -1402,6 +1402,8 @@
      cycles Grok → Claude → Codex the same way tapping these does. */
   .usorts{flex:none;display:flex;gap:3px;height:40px;background:var(--panel);
     border:1px solid var(--line2);border-radius:var(--r3);padding:3px;margin:9px 12px 10px}
+  .acct-tabs{margin:0 0 10px;height:34px}
+  .acct-tabs .hs{text-transform:none;letter-spacing:.02em}
   #s-usage{touch-action:pan-y}
   #s-usage .tabbar{touch-action:manipulation}
   #s-usage.swiping{user-select:none}
@@ -8547,30 +8549,22 @@ async function loadUsage(p, force){
   }
 }
 
-/* One claude-swap managed account: email/plan + its own 5h/7d bars, reusing
-   the rate-limit meter markup. Shows the raw status text instead of bars
-   when cswap reports anything other than "ok" (e.g. a dead session). */
-function accountRow(a){
-  const rows = [['5-hour', a.five_hour, 5, false], ['7-day', a.seven_day, 24*7, true]];
-  return `
-    <div class="meter">
-      <div class="top"><span class="k">${esc(a.email || '')}${a.active ? ' · active' : ''}</span>
-        <b>${esc(a.plan || '')}</b></div>
-      ${a.usage_status !== 'ok' ? `<div class="rst">${esc(a.usage_status || 'unknown')}</div>` :
-        rows.map(([n, l, span, pd]) => {
-          const has = l && l.used_percentage != null;
-          const v = has ? (l.used_percentage || 0) : 0;
-          return `
-          <div class="meter" style="margin-top:4px">
-            <div class="top"><span class="k">${n}</span><b>${has ? pct(l.used_percentage) : '—'}</b></div>
-            <div class="track tall"><i style="width:${has ? Math.min(100, v) : 0}%;
-              background:${limitColor(v)}"></i></div>
-            <div class="mbot">
-              ${has && span != null ? paceLine(l.used_percentage, l.resets_at, span, pd) : ''}
-              ${has && resetIn(l.resets_at) ? `<div class="rst">${esc(resetIn(l.resets_at))}</div>` : ''}
-            </div>
-          </div>`;}).join('')}
-    </div>`;
+/* claude-swap accounts: the rate-limit block shows one account at a time,
+   picked with a segmented toggle. The active account reads the live limits
+   (fresher than cswap's 60s cache); any other shows its cswap figures. */
+let USAGE_ACCOUNT = null;
+try { USAGE_ACCOUNT = localStorage.getItem('usageAccount'); } catch(_){}
+function usageAccount(accts){
+  return accts.find(a => a.email && a.email === USAGE_ACCOUNT)
+      || accts.find(a => a.active) || accts[0];
+}
+function setUsageAccount(i){
+  const a = ((USAGE_D && USAGE_D.accounts) || [])[i];
+  const email = a && a.email;
+  if (!email || email === USAGE_ACCOUNT) return;
+  USAGE_ACCOUNT = email;
+  try { localStorage.setItem('usageAccount', email); } catch(_){}
+  buzz(8); renderUsage();
 }
 
 function renderUsage(){
@@ -8580,7 +8574,12 @@ function renderUsage(){
   const lim = USAGE_PROVIDER === 'claude'
     ? ((live.five_hour || live.seven_day) ? live : ((d && d.limits) || live))
     : ((d && d.limits) || {});
-  const fh = lim.five_hour || {}, sd = lim.seven_day || lim.weekly || {};
+  const accts = (USAGE_PROVIDER === 'claude' && d && d.accounts) || [];
+  const acct = accts.length ? usageAccount(accts) : null;
+  const acctLim = acct && !acct.active
+    ? {five_hour: acct.five_hour, seven_day: acct.seven_day} : null;
+  const fh = (acctLim ? acctLim.five_hour : lim.five_hour) || {};
+  const sd = (acctLim ? acctLim.seven_day : (lim.seven_day || lim.weekly)) || {};
   const sessLim = lim.session || {}, mo = lim.monthly || {};
   paintUsageAge();   // ticks off the client clock, not the frozen d.age snapshot
 
@@ -8616,7 +8615,7 @@ function renderUsage(){
   // and flickers, so only rebuild when something on THIS screen actually moved.
   const sig = JSON.stringify([USAGE_PROVIDER, hasCost, hasLimits,
     fh.used_percentage, sd.used_percentage, sessLim.used_percentage, mo.used_percentage,
-    fh.resets_at, sd.resets_at, d && d.accounts,
+    fh.resets_at, sd.resets_at, d && d.accounts, acct && acct.email,
     d && d.daily && d.daily.length && d.daily[d.daily.length-1],
     d && d.today, d && d.all_time, Math.round(liveCost * 100), idle.length,
     act.map(r => [r.uuid, r.state, r.ctx, !!r.prompt, bubbleText(r),
@@ -8629,8 +8628,13 @@ function renderUsage(){
 
   el.innerHTML = `
     ${hasLimits ? `<div class="usec">
-      <h3>rate limits</h3>
-      ${limitRows.map(([n, l, span, pd]) => {
+      <h3>rate limits${acct && acct.plan ? ` · ${esc(acct.plan)}` : ''}</h3>
+      ${accts.length > 1 ? `<div class="usorts acct-tabs">${accts.map((a, i) => `
+        <button class="hs${a === acct ? ' on' : ''}" onclick="setUsageAccount(${i})">${
+          esc((a.email || '#' + a.number).split('@')[0])}${a.active ? ' ●' : ''}</button>`).join('')}
+      </div>` : ''}
+      ${acct && !acct.active && acct.usage_status !== 'ok'
+        ? `<div class="rst">${esc(acct.usage_status || 'unknown')}</div>` : limitRows.map(([n, l, span, pd]) => {
         // No reading yet (nothing has ever run, or none was recorded): keep the
         // row and show an empty bar rather than a misleading 0%.
         const has = l && l.used_percentage != null;
@@ -8646,11 +8650,6 @@ function renderUsage(){
               : has && l.stale ? '<div class="rst">window reset · nothing run since</div>' : ''}
           </div>
         </div>`;}).join('')}
-    </div>` : ''}
-
-    ${(d && d.accounts && d.accounts.length) ? `<div class="usec">
-      <h3>accounts</h3>
-      ${d.accounts.map(a => accountRow(a)).join('')}
     </div>` : ''}
 
     <div class="usec">
