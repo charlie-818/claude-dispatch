@@ -5101,7 +5101,10 @@ function paint(force){
       // onto its own line, where the "·" would just be a stray leading dot
       + `${fmtTok(tt.out)} tokens</span>`;
     if (th) h += ` <span class="tkb">${th[1]} line${th[1] === 1 ? '' : 's'}${TKB_CHEV}</span>`;
-    return i >= liveFrom ? linkKeys(h) : h;
+    // ctrl+o (Claude's transcript toggle) is never stale: a collapsed
+    // "⏺ Called x (ctrl+o to expand)" in scrollback stays tappable
+    return i >= liveFrom ? linkKeys(h) : h.replace(/\bctrl\+o\b/gi,
+      m => `<span class="kbtn" role="button" data-k="^O">${m}</span>`);
   });
   // A running pane pushes a frame twice a second because its spinner glyph
   // moved — text the chrome stripper throws away. Rendering those frames is
