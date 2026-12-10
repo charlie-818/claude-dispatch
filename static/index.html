@@ -269,6 +269,7 @@
     -webkit-overflow-scrolling:touch;background:var(--bg);padding:10px 12px 18px;
     font:13px/1.45 var(--ui);color:var(--fg2);animation:hello-in .22s cubic-bezier(.2,.7,.3,1)}
   .tl[hidden]{display:none}
+  .tl.instant{animation:none}
   .tl-note{padding:28px 6px;color:var(--dimmer);font:12px/1.5 var(--mono);text-align:center}
   .tl-note.warn{color:var(--amber)}
   /* Totals stay pinned while the prompts scroll under them: top:-10px cancels
@@ -4262,8 +4263,8 @@ function openSession(uuid){
   if (!current) return;
   // The timeline belongs to one chat, but the view is sticky: left a chat in
   // its timeline → the next chat opens straight into its own timeline.
-  const keepTimeline = TL.open;
-  if (TL.open) closeTimeline();
+  // Swapped in place, before the pane paints, with no entry animation.
+  if (TL.open) openTimeline(true);
   setThemeColor('#14171b');
   pushNav({v: 'session', uuid});
   document.getElementById('st').textContent = current.name;
@@ -4331,7 +4332,6 @@ function openSession(uuid){
     pinBottom = true; pane.scrollTop = pane.scrollHeight;
   }
   connectPane(uuid);
-  if (keepTimeline) openTimeline();
 }
 
 /* The two-line brief under the chat header. Line 1 is a rolling summary of the
@@ -6466,12 +6466,17 @@ function applyTimelineBtn(){
   const hello = document.getElementById('panehello');
   if (hello && TL.open) hello.hidden = true;
 }
-function toggleTimeline(){ buzz(8); if (TL.open) closeTimeline(); else openTimeline(); }
-function openTimeline(){
+function toggleTimeline(){ buzz(8); if (TL.open) closeTimeline(); else openTimeline(false); }
+const TL_CACHE = new Map();   // uuid -> last timeline payload, for instant chat switches
+function openTimeline(instant){
   if (!current) return;
-  Object.assign(TL, {open: true, uuid: current.uuid, data: null, sig: '', arm: null});
+  const cached = TL_CACHE.get(current.uuid) || null;
+  Object.assign(TL, {open: true, uuid: current.uuid, data: cached,
+                     sig: cached ? JSON.stringify(cached) : '', arm: null});
   TL.expanded.clear();
-  document.getElementById('timeline').hidden = false;
+  const tel = document.getElementById('timeline');
+  tel.classList.toggle('instant', !!instant);
+  tel.hidden = false;
   renderTimeline(true);
   loadTimeline(true);
   clearInterval(TL.timer);
@@ -6500,7 +6505,7 @@ async function loadTimeline(first){
   if (!TL.open || TL.uuid !== uuid) return;
   const sig = JSON.stringify(d);
   if (!first && sig === TL.sig) return;     // nothing new: leave the scroll alone
-  TL.sig = sig; TL.data = d;
+  TL.sig = sig; TL.data = d; TL_CACHE.set(uuid, d);
   renderTimeline(first);
 }
 function renderTimeline(jump){
