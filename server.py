@@ -1680,7 +1680,8 @@ def _is_labeler(txt):
     """Our own status-bar labeling request (_provider_summary), past or present
     wording — saved as a session by `claude -p` and `grok --single`."""
     txt = (txt or "").lstrip()
-    return txt.startswith("You are labeling a") and "coding session" in txt[:80]
+    return ((txt.startswith("You are labeling a") and "coding session" in txt[:80])
+            or txt.startswith("Name this coding chat for a list"))
 
 
 def human_prompt(txt):
@@ -3993,7 +3994,8 @@ async def _provider_summary(provider, digest, running, cwd=None):
             cmd = [agent_bin("grok"), "--single", ask, "--permission-mode", "plan"]
         else:
             # --model haiku keeps Claude labels cheap and fast.
-            cmd = [_claude_bin(), "-p", "--model", "haiku", ask]
+            cmd = [_claude_bin(), "-p", "--no-session-persistence",
+                   "--model", "haiku", ask]
         proc = await asyncio.create_subprocess_exec(
             *cmd, cwd=cwd if cwd and os.path.isdir(cwd) else None,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
@@ -4430,7 +4432,8 @@ async def _name_chat(sid, text):
         name = ""
         try:
             proc = await asyncio.create_subprocess_exec(
-                _claude_bin(), "-p", "--model", MODELS["sonnet"], ask,
+                _claude_bin(), "-p", "--no-session-persistence",
+                "--model", MODELS["sonnet"], ask,
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
             out, _ = await asyncio.wait_for(proc.communicate(), timeout=45)
             name = _clip_name(out.decode(errors="replace"))
@@ -7605,6 +7608,7 @@ def _scan_history_file(path):
     itok = otok = cctok = crtok = 0; seen = set(); title = first_title = ""
     blurb = []; blurb_len = 0                # all user prompts, for search
     labeler = False
+    headless = False
     # Free summaries the client already wrote into the transcript — the idle
     # "※ recap" (system/away_summary) beats the slug-style ai-title. Never ask
     # a model for one here: history covers hundreds of chats.
@@ -7641,6 +7645,8 @@ def _scan_history_file(path):
             clean = human_prompt(content) if isinstance(content, str) else ""
             if isinstance(content, str) and _is_labeler(content):
                 labeler = True
+            if str(o.get("entrypoint") or "").startswith("sdk"):
+                headless = True          # `claude -p` / SDK run, not a chat you typed in
             if clean:
                 prompts += 1
                 clean = clean.replace("\n", " ")
@@ -7671,8 +7677,9 @@ def _scan_history_file(path):
                 pass
     if last is None:
         return None
-    # Skip our own headless summariser runs (claude -p labeler) — not fleet agents.
-    if labeler and not prompts:
+    # Skip our own headless summariser runs (claude -p labeler) — not fleet agents —
+    # and any other headless/SDK session: history lists only chats you typed in.
+    if (labeler and not prompts) or headless:
         return None
     cost = HIST.model_cost(model or "unknown", itok, otok, cctok, crtok) if model else 0.0
     summary = " ".join((recap or ai_title.replace("-", " ")).split())[:300]
