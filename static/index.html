@@ -772,7 +772,8 @@
   .dp-btn svg{width:18px;height:18px;flex:none}
   .dp-back{flex:none;padding:14px 20px;background:var(--panel3);color:var(--fg2)}
   .dp-back:active{background:var(--line2)}
-  .dp-start{flex:1;background:#d77757;border-color:#d77757;color:#2a1206}
+  .dp-start{flex:1;min-width:0;background:#d77757;border-color:#d77757;color:#2a1206}
+  .dp-start span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .dp-start:active{background:#c56b4a}
   .dp-start:disabled{opacity:.4}
   /* reaper sheet: one row per stale session — name truncates, age stays put —
@@ -7233,7 +7234,11 @@ function renderDirPicker(data){
     body.appendChild(ap);
   }
 
-  const recents = atRoot ? (data.recents || []) : [];
+  // Recents are picked by recency but shown A–Z. Sorted by recency they swapped
+  // places every time another pane wrote — claude-dispatch and tokenized-staking
+  // traded the top row — so a tap from muscle memory opened the wrong repo.
+  const recents = atRoot ? (data.recents || []).slice()
+    .sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, {sensitivity: 'base'})) : [];
   const rows = atRoot ? (data.roots || []) : (data.dirs || []);
 
   // filter box — only worth showing once the list is long enough to scan
@@ -7285,7 +7290,7 @@ function renderDirPicker(data){
       inp.type = 'text'; inp.placeholder = 'folder name'; inp.enterKeyHint = 'go';
       inp.autocapitalize = 'off'; inp.autocomplete = 'off'; inp.spellcheck = false;
       inp.onfocus = () => { syncSheetKb(); setTimeout(syncSheetKb, 150); setTimeout(syncSheetKb, 400); };
-      inp.oninput = () => { start.lastChild.textContent = inp.value.trim() ? 'Create & start' : 'Start here'; };
+      inp.oninput = () => { start.lastChild.textContent = inp.value.trim() ? 'Create & start' : startLabel; };
       newName = () => inp.value.trim();
       const mk = document.createElement('button');
       mk.type = 'submit'; mk.className = 'dp-mk'; mk.textContent = 'create';
@@ -7335,7 +7340,11 @@ function renderDirPicker(data){
   back.onclick = () => atRoot ? closeSheet() : openDirPicker(data.parent || '');
   start = document.createElement('button');
   start.className = 'dp-btn dp-start';
-  start.innerHTML = DP_ICONS.start + '<span>Start here</span>';
+  // name the target on the button itself, so the last tap says where it lands
+  const here = (data.path || '').replace(/\/+$/, '').split('/').pop();
+  const startLabel = here ? 'Start in ' + here : 'Start here';
+  start.innerHTML = DP_ICONS.start + '<span></span>';
+  start.lastChild.textContent = startLabel;
   start.disabled = atRoot;                    // no real dir chosen yet
   start.onmousedown = e => { if (newName) e.preventDefault(); };   // same keyboard trap
   start.onclick = async () => {
