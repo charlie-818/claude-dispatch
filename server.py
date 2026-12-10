@@ -7296,6 +7296,38 @@ def _compute_usage_grok():
     return _usage_from_packs(packs, limits=limits)
 
 
+def _cswap_bin():
+    b = shutil.which("cswap")
+    if b:
+        return b
+    fallback = os.path.expanduser("~/.local/bin/cswap")
+    return fallback if os.path.isfile(fallback) else None
+
+
+@writes("claude_account")
+async def api_claude_account(request):
+    """Manually switch the active claude-swap account (usage page)."""
+    d = await request.json()
+    num = d.get("number")
+    if not isinstance(num, int) or num < 1:
+        return web.json_response({"error": "bad account number"}, status=400)
+    cswap = _cswap_bin()
+    if not cswap:
+        return web.json_response({"error": "cswap not installed"}, status=404)
+    try:
+        out = await asyncio.to_thread(
+            subprocess.run, [cswap, "switch", str(num)],
+            capture_output=True, text=True, timeout=30)
+    except Exception as e:
+        return web.json_response({"error": f"{type(e).__name__}: {e}"}, status=500)
+    if out.returncode != 0:
+        msg = (out.stderr or out.stdout or "switch failed").strip()[-300:]
+        return web.json_response({"error": msg}, status=500)
+    _claude_accounts_cache["at"] = 0          # force fresh list on next poll
+    _usage_cache.pop(DEFAULT_PROVIDER, None)
+    return web.json_response({"ok": True})
+
+
 def _compute_usage(provider=DEFAULT_PROVIDER):
     if provider == "codex":
         return _compute_usage_codex()
@@ -9908,6 +9940,7 @@ async def main(connection):
     app.router.add_get("/api/browse", api_browse)
     app.router.add_post("/api/mkdir", api_mkdir)
     app.router.add_post("/api/kill", api_kill)
+    app.router.add_post("/api/claude-account", api_claude_account)
     app.router.add_post("/api/reap", api_reap)
     app.router.add_post("/api/effort", api_effort)
     app.router.add_post("/api/mode", api_mode)

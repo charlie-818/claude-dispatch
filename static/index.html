@@ -1481,6 +1481,7 @@
     border:1px solid var(--line2);border-radius:var(--r3);padding:3px;margin:9px 12px 10px}
   .acct-tabs{margin:0 0 10px;height:34px}
   .acct-tabs .hs{text-transform:none;letter-spacing:.02em}
+  .acct-switch{display:block;width:100%;margin:0 0 10px;padding:8px;text-transform:none}
   #s-usage{touch-action:pan-y}
   #s-usage .tabbar{touch-action:manipulation}
   #s-usage.swiping{user-select:none}
@@ -8898,6 +8899,16 @@ function setUsageAccount(i){
   try { localStorage.setItem('usageAccount', email); } catch(_){}
   buzz(8); renderUsage();
 }
+async function switchClaudeAccount(n){
+  const btn = document.getElementById('acct-switch');
+  if (btn){ btn.disabled = true; btn.textContent = 'switching…'; }
+  try {
+    await post('/api/claude-account', {number: n});
+    buzz(15); await loadUsage('claude', true);
+  } catch(e){
+    if (btn){ btn.disabled = false; btn.textContent = 'switch failed: ' + e.message; }
+  }
+}
 
 function renderUsage(){
   const el = document.getElementById('usage-body');
@@ -8965,6 +8976,9 @@ function renderUsage(){
         <button class="hs${a === acct ? ' on' : ''}" onclick="setUsageAccount(${i})">${
           esc((a.email || '#' + a.number).split('@')[0])}${a.active ? ' ●' : ''}</button>`).join('')}
       </div>` : ''}
+      ${acct && !acct.active && acct.number != null ? `<button id="acct-switch" class="hs acct-switch"
+        onclick="switchClaudeAccount(${Number(acct.number)})">make active — switch all panes to ${
+        esc((acct.email || '#' + acct.number).split('@')[0])}</button>` : ''}
       ${acct && !acct.active && acct.usage_status !== 'ok'
         ? `<div class="rst">${esc(acct.usage_status || 'unknown')}</div>` : limitRows.map(([n, l, span, pd]) => {
         // No reading yet (nothing has ever run, or none was recorded): keep the
