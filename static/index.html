@@ -1109,7 +1109,14 @@
   /* gist on the left, the background note right-aligned under icon + time */
   .yl-mid{display:flex;align-items:baseline;gap:10px;margin:2px 0 0 18px}
   .yl-mid .yl-sum{flex:1;min-width:0;margin:0}
-  .yl-mid:has(.yl-sum:empty):not(:has(.yl-bg.on)){display:none}
+  .yl-mid:has(.yl-sum:empty):not(:has(.yl-bg.on)):not(:has(.yl-x.on)){display:none}
+  /* quick kill: a small ✕ under the time, only on a chat with nothing still
+     running behind it. Same 32px hit circle trick as the deliverable icon. */
+  .yl-x{flex:none;display:none;align-items:center;justify-content:center;
+    width:32px;height:32px;margin:-9px -6px -9px auto;border-radius:50%;
+    font:600 12px var(--ui);color:var(--dimmer);align-self:center}
+  .yl-x.on{display:flex}
+  .yl-x:active{color:var(--red);background:var(--panel2)}
   /* deliverable: a small open-it button, tappable without disturbing the
      row's own tap target even though the icon itself stays tiny. */
   .yl-deliv{flex:none;display:none;align-items:center;justify-content:center;
@@ -2863,7 +2870,8 @@ function renderYardList(rows){
         + '<span class="yl-deliv" role="button" tabindex="0">'
         + '<span class="material-symbols-rounded" aria-hidden="true"></span></span>'
         + '<span class="yl-when"></span></div>'
-        + '<div class="yl-mid"><div class="yl-sum"></div><span class="yl-bg"></span></div>'
+        + '<div class="yl-mid"><div class="yl-sum"></div><span class="yl-bg"></span>'
+        + '<span class="yl-x" role="button" tabindex="0" aria-label="end session">✕</span></div>'
         + '<div class="yl-need"></div>'
         + '<div class="yl-act"></div>';
     }
@@ -2891,6 +2899,10 @@ function renderYardList(rows){
     const w = bgWait(r), bgTxt = bgWaitWords(w), bgEl = n.querySelector('.yl-bg');
     if (bgEl.textContent !== bgTxt) bgEl.textContent = bgTxt;
     bgEl.classList.toggle('on', !!bgTxt);
+    // Quick-kill ✕: only when nothing is running — no turn in flight, no
+    // background agent, shell or workflow — so it can't cut off live work.
+    n.querySelector('.yl-x').classList.toggle('on',
+      st !== 'working' && !w.agents && !w.shells && !wfRunning(r));
     // Deliverable icon: only touched when it actually changes, so a row that
     // never gets one never flickers on a fleet poll.
     const dv = r.deliv, dvEl = n.querySelector('.yl-deliv');
@@ -2944,14 +2956,16 @@ function toggleYardView(){ buzz(8); setYardView(!yardListing()); }
 document.getElementById('yard-list').addEventListener('click', e => {
   const dv = e.target.closest('.yl-deliv');
   if (dv){ e.stopPropagation(); openDeliverable(dv); return; }
+  const x = e.target.closest('.yl-x');
+  if (x){ e.stopPropagation(); askKillRow(x.closest('.yl').dataset.u); return; }
   const c = e.target.closest('.yl'); if (c) openSession(c.dataset.u);
 });
 document.getElementById('yard-list').addEventListener('keydown', e => {
   if (e.key !== 'Enter' && e.key !== ' ') return;
-  const dv = e.target.closest('.yl-deliv');
-  if (!dv) return;
+  const dv = e.target.closest('.yl-deliv'), x = e.target.closest('.yl-x');
+  if (!dv && !x) return;
   e.preventDefault(); e.stopPropagation();
-  openDeliverable(dv);
+  if (x) askKillRow(x.closest('.yl').dataset.u); else openDeliverable(dv);
 });
 try { if (localStorage.getItem('yardView') === 'list') setYardView(true); } catch(e){}
 
@@ -3775,6 +3789,18 @@ function attachDrag(c){
 }
 
 let killTarget = null;
+/* the list row's ✕ — same confirm sheet the trash drop opens */
+function askKillRow(uuid){
+  const r = (SESSIONS || []).find(x => x.uuid === uuid);
+  if (!r) return;
+  killTarget = r;
+  buzz(24);
+  openSheet('kill');
+}
+/* a dynamic workflow still going behind the chat (the server sends no count,
+   so read the pane footer, like the bg-agent fallback does) */
+const WF_RUN_RE = /\bworkflows?\b[^\n]*\b(?:running|in progress)\b|\brunning\b[^\n]*\bworkflows?\b/i;
+function wfRunning(r){ return WF_RUN_RE.test((r.tail || []).join('\n')); }
 function askKill(c){
   killTarget = c.s;
   buzz(24);
