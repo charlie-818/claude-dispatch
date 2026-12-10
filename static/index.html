@@ -1501,10 +1501,6 @@
   .hrow .hmeta .hm-prov.p-claude{color:var(--c-orange)}
   .hrow .hmeta .hm-prov.p-codex{color:var(--fg2)}
   .hrow .hmeta .hm-prov.p-grok{color:var(--cyan)}
-  .hrow .hmeta .hm-brand{display:inline-flex;align-items:center;justify-content:center;
-    width:19px;height:19px;flex:none;border-radius:50%;background:#fff;overflow:hidden}
-  .hrow .hmeta .hm-brand img{width:14px;height:14px;object-fit:contain}
-  .hrow .hmeta .hm-brand-fallback{font:700 9px var(--ui);color:#222}
   /* ── history ─────────────────────────────────────────────────────────
      Grouped by working directory. A COLLAPSED group is identity + recency +
      spend on one line and activity on the next — no session-preview text,
@@ -7141,19 +7137,6 @@ async function post(path, body){
    running that client; we arm PENDING_PANE with its UUID so the moment it lands
    in the fleet we drop straight into it — you answer its first-run prompt there. */
 const AGENT_LABEL = {claude:'Claude', codex:'Codex', grok:'Grok'};
-// Brand marks used in the history rows. Grok is xAI (the SpaceX-founded AI
-// company); these are the public, high-resolution marks hosted by Wikimedia.
-const AGENT_LOGO = {
-  claude: 'https://www.anthropic.com/favicon.ico',
-  codex: 'https://upload.wikimedia.org/wikipedia/commons/6/66/OpenAI_logo_2025_%28symbol%29.svg',
-  grok: 'https://upload.wikimedia.org/wikipedia/commons/9/93/XAI_Logo.svg',
-};
-function agentLogo(p){
-  const label = AGENT_LABEL[p] || p || 'agent';
-  const src = AGENT_LOGO[p];
-  return src ? `<span class="hm-brand p-${esc(p)}"><img src="${src}" alt="${esc(label)} logo" loading="lazy"></span>`
-             : `<span class="hm-brand hm-brand-fallback">${esc(label[0] || '?')}</span>`;
-}
 let SPAWN_AGENT = localStorage.getItem('spawnAgent') || 'claude';
 function spawnSession(){ buzz(14); openDirPicker(''); }
 
@@ -8802,7 +8785,6 @@ function renderHistory(){
         + '<span class="hwhen">'+esc(when)+'</span></div>'
         + (snip ? '<div class="hsnip">'+hlHtml(snip, toks)+'</div>' : '')
         + '<div class="hmeta">'
-        + (h.provider ? agentLogo(h.provider) : '')
         + '<span>'+h.prompts+' prompts · '+fmtTok(h.tokens||0)+'</span>'
         + '<span class="hm-cost">'+fmtUsd(h.cost||0)+'</span></div>';
       b.onclick = () => resumeSession(h, b);
@@ -8876,7 +8858,6 @@ function renderHistory(){
           + (h.summary ? '<div class="hsum">'+esc(h.summary)+'</div>' : '')
           + (h.last_cmd ? '<div class="hcmd"><span>$</span>'+esc(h.last_cmd)+'</div>' : '')
           + '<div class="hmeta">'
-          + (h.provider ? agentLogo(h.provider) : '')
           + '<span>'+h.prompts+' prompts · '+fmtTok(h.tokens||0)+'</span>'
           + '<span class="hm-cost">'+fmtUsd(h.cost||0)+'</span></div>';
         b.onclick = () => resumeSession(h, b);
