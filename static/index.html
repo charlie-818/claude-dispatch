@@ -168,6 +168,8 @@
   /* only a tap on the eye drops it in; reopening a chat shows it already there */
   .sessinfo.drop{animation:briefdrop .18s ease both}
   .sessinfo[hidden]{display:none}   /* beat the display:flex above */
+  /* Over the timeline the drop shadow smears onto its flat background — go flat. */
+  body:has(#timeline:not([hidden])) .sessinfo{box-shadow:none}
   @keyframes briefdrop{from{opacity:0;transform:translateY(-6px)}}
   /* Each brief block stacks an icon+label header above its text, so summary vs
      goal reads at a glance and the text wraps full-width (scales cleanly). */
