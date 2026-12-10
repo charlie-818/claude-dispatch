@@ -1480,7 +1480,8 @@
     border:1px solid var(--line2);border-radius:var(--r3);padding:3px;margin:9px 12px 10px}
   .acct-tabs{margin:0 0 10px;height:34px}
   .acct-tabs .hs{text-transform:none;letter-spacing:.02em}
-  .acct-switch{display:inline-block;margin:-4px 0 10px;padding:2px 0;background:none;border:0;color:var(--dim,#888);font-size:12px;text-transform:none;letter-spacing:0;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+  .rl-head{display:flex;justify-content:space-between;align-items:baseline}
+  .acct-switch{margin:0 0 0 auto;padding:0;background:none;border:0;color:var(--dim,#888);font-size:12px;text-transform:none;letter-spacing:0;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
   #s-usage{touch-action:pan-y}
   #s-usage .tabbar{touch-action:manipulation}
   #s-usage.swiping{user-select:none}
@@ -8973,13 +8974,13 @@ function renderUsage(){
 
   el.innerHTML = `
     ${hasLimits ? `<div class="usec">
-      <h3>rate limits${acct && acct.plan ? ` · ${esc(acct.plan)}` : ''}</h3>
+      <h3 class="rl-head"><span>rate limits${acct && acct.plan ? ` · ${esc(acct.plan)}` : ''}</span>${
+        acct && !acct.active && acct.number != null ? `<button id="acct-switch" class="acct-switch"
+        onclick="switchClaudeAccount(${Number(acct.number)})">use this account</button>` : ''}</h3>
       ${accts.length > 1 ? `<div class="usorts acct-tabs">${accts.map((a, i) => `
         <button class="hs${a === acct ? ' on' : ''}" onclick="setUsageAccount(${i})">${
           esc((a.email || '#' + a.number).split('@')[0])}${a.active ? ' ●' : ''}</button>`).join('')}
       </div>` : ''}
-      ${acct && !acct.active && acct.number != null ? `<button id="acct-switch" class="acct-switch"
-        onclick="switchClaudeAccount(${Number(acct.number)})">use this account</button>` : ''}
       ${acct && !acct.active && acct.usage_status !== 'ok'
         ? `<div class="rst">${esc(acct.usage_status || 'unknown')}</div>` : limitRows.map(([n, l, span, pd]) => {
         // No reading yet (nothing has ever run, or none was recorded): keep the
