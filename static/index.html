@@ -4344,16 +4344,6 @@ const summaryCache = new Map();   // uuid → last summary text this tab showed
    box is empty and no question card is up. Claude's own ghost suggestion is
    already the composer placeholder, so a duplicate of it is dropped. */
 const NEXTS = new Map();          // uuid → [prompt, …] for its last finished turn
-/* Panes opened from History carry an old transcript: no "New chat" card and
-   no next-prompt rows there until you send something in it. Kept in
-   sessionStorage so a reload doesn't bring them back. */
-const RESUMED_PANES = new Set((() => {
-  try { return JSON.parse(sessionStorage.getItem('resumedPanes') || '[]'); } catch(_){ return []; }
-})());
-function markResumed(uuid, on){
-  if (on) RESUMED_PANES.add(uuid); else if (!RESUMED_PANES.delete(uuid)) return;
-  try { sessionStorage.setItem('resumedPanes', JSON.stringify([...RESUMED_PANES])); } catch(_){}
-}
 let nextsKey = '';
 function renderNexts(){
   const el = document.getElementById('nexts');
@@ -4361,8 +4351,7 @@ function renderNexts(){
   const list = current ? (NEXTS.get(current.uuid) || []) : [];
   const ghost = (liveSuggest && liveSuggest.ghost && liveSuggest.text || '').trim().toLowerCase();
   const items = list.filter(t => t && t.trim().toLowerCase() !== ghost).slice(0, 3);
-  const show = items.length && current && !RESUMED_PANES.has(current.uuid)
-    && stateOf(current) === 'idle' && !livePrompt
+  const show = items.length && current && !TL.open && stateOf(current) === 'idle' && !livePrompt
     && !input.value.trim() && !pendingAttachments.length;
   if (!show){ el.hidden = true; nextsKey = ''; return; }
   const key = current.uuid + '|' + items.join('\n');
@@ -4815,7 +4804,7 @@ function paintHello(lines){
   const el = document.getElementById('panehello');
   if (!el) return;
   const empty = !!current && !lines.some(l => l && l.replace(/<[^>]*>/g, '').trim());
-  if (!empty || RESUMED_PANES.has(current.uuid)){ el.hidden = true; return; }
+  if (!empty || TL.open){ el.hidden = true; return; }   // timeline covers the pane
   const key = current.uuid + '|' + (current.cwd || '');
   if (helloFor !== key){
     helloFor = key;
@@ -6461,6 +6450,10 @@ function applyTimelineBtn(){
   if (!b) return;
   b.classList.toggle('on', TL.open);
   b.setAttribute('aria-pressed', TL.open ? 'true' : 'false');
+  // Suggestions belong to the live pane, not the timeline over it.
+  renderNexts();
+  const hello = document.getElementById('panehello');
+  if (hello && TL.open) hello.hidden = true;
 }
 function toggleTimeline(){ buzz(8); if (TL.open) closeTimeline(); else openTimeline(); }
 function openTimeline(){
@@ -7826,7 +7819,6 @@ async function send(){
   if (typed){ input.value = ''; autosize(); }
   if (sentAttachments.length){ pendingAttachments = []; renderAttachments(); }
   const echo = t ? addPendingEcho(t) : null;
-  markResumed(current.uuid, false);            // a new turn: suggestions are fair again
   NEXTS.delete(current.uuid); renderNexts();   // they answered the old turn
   if (t) recentSends.push({uuid: current.uuid, key: sendKey(t), until: Date.now() + 15000});
   sendbtn.classList.add('busy'); sendbtn.disabled = true;
@@ -8854,7 +8846,6 @@ async function resumeSession(h, btn){
   try {
     const r = await post('/api/resume', {session_id: h.session_id, provider: h.provider});
     PENDING_PANE = r.uuid;                  // drop into it once it lands in the fleet
-    if (r.uuid) markResumed(r.uuid, true);  // old chat: skip the new-chat welcome
     toast('resuming ' + (h.project || 'session') + '…');
     showFleet();
   } catch(e){ toast(String(e.message), true); btn.classList.remove('busy'); }
