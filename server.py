@@ -4195,6 +4195,47 @@ def _patch_counts(res):
     return add, rem
 
 
+_COMMIT_MSG = re.compile(
+    r"git\b[^\n]*?\bcommit\b[^\n]*?(?:-m\s*|--message[= ])(['\"])(.*?)(?:\1|\n)"
+    r"|git\b[^\n]*?\bcommit\b[^\n]*?-F\s*-[^\n]*<<\s*['\"]?(\w+)['\"]?[^\n]*\n([^\n]*)",
+    re.S)
+
+
+def _commit_subjects(cmd):
+    """Subject lines of the `git commit`s a Bash command makes."""
+    out = []
+    for m in _COMMIT_MSG.finditer(cmd or ""):
+        subj = (m.group(2) if m.group(2) is not None else m.group(4) or "")
+        subj = subj.split("\n", 1)[0].strip()
+        if subj:
+            out.append(subj)
+    return out
+
+
+def _commit_numstat(cwd, since):
+    """{subject: {abs_path: (add, del)}} for commits in cwd since `since`."""
+    try:
+        top = subprocess.run(["git", "-C", cwd, "rev-parse", "--show-toplevel"],
+                             capture_output=True, text=True, timeout=5).stdout.strip()
+        if not top:
+            return {}
+        log = subprocess.run(
+            ["git", "-C", top, "log", "--all", "-n", "2000", "--no-merges",
+             f"--since=@{int(since) - 3600}", "--format=%x00%s", "--numstat"],
+            capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    by = {}
+    for block in log.split("\0")[1:]:
+        lines = block.split("\n")
+        files = by.setdefault(lines[0].strip(), {})
+        for ln in lines[1:]:
+            parts = ln.split("\t")
+            if len(parts) == 3 and parts[0].isdigit() and parts[1].isdigit():
+                files[os.path.join(top, parts[2])] = (int(parts[0]), int(parts[1]))
+    return by
+
+
 _MD_NOISE = re.compile(r"[`*_#>|]+")
 
 
@@ -4259,9 +4300,11 @@ def _claude_timeline(path):
             if cur is not None and isinstance(res, dict) and res.get("filePath"):
                 a, r = _patch_counts(res)
                 if a or r:
-                    cur["files"].add(str(res["filePath"]))
-                    cur["add"] += a
-                    cur["del"] += r
+                    fp = str(res["filePath"])
+                    pa, pr = cur["files"].get(fp, (0, 0))
+                    cur["files"][fp] = (pa + a, pr + r)
+            if cur is not None and o.get("cwd"):
+                cur["cwd"] = o["cwd"]
             if o.get("isMeta"):
                 continue
             content = m.get("content")
@@ -4277,7 +4320,8 @@ def _claude_timeline(path):
             if clean:
                 cur = {"id": o["uuid"], "prompt": clean.strip()[:1200],
                        "at": ts, "end": ts, "out": 0, "total": 0, "tools": 0,
-                       "files": set(), "add": 0, "del": 0, "reply": ""}
+                       "files": {}, "add": 0, "del": 0, "reply": "",
+                       "commits": [], "cwd": o.get("cwd")}
                 rows.append(cur)
             continue
         if cur is None or o.get("type") != "assistant":
@@ -4291,6 +4335,9 @@ def _claude_timeline(path):
                 cur["reply"] = c["text"]
             elif c.get("type") == "tool_use":
                 cur["tools"] += 1
+                inp = c.get("input") if isinstance(c.get("input"), dict) else {}
+                if c.get("name") == "Bash" and "commit" in str(inp.get("command", "")):
+                    cur["commits"] += _commit_subjects(inp.get("command"))
         u = m.get("usage")
         if not isinstance(u, dict):
             continue
@@ -4310,7 +4357,24 @@ def _claude_timeline(path):
             cur["total"] += tot
             if mid:
                 seen[mid] = (cur, out, tot)
+    # Edits made through Bash (sed, scripts, heredocs) leave no patch, so a
+    # turn's own commits count too: per file, the commit's numstat replaces
+    # what the Edit/Write patches said.
+    numstat = {}
     for r in rows:
+        subs, cwd = r.pop("commits"), r.pop("cwd", None)
+        if not subs or not cwd or not r["at"]:
+            continue
+        key = (cwd, min(x["at"] for x in rows if x["at"]))
+        if key not in numstat:
+            numstat[key] = _commit_numstat(*key)
+        for subj in subs:
+            r["files"].update(numstat[key].get(subj, {}))
+    for r in rows:
+        r.pop("commits", None)
+        r.pop("cwd", None)
+        r["add"] = sum(a for a, _ in r["files"].values())
+        r["del"] = sum(d for _, d in r["files"].values())
         files = sorted(r.pop("files"))
         r["files"] = [os.path.basename(p) for p in files][:12]
         r["nfiles"] = len(files)
