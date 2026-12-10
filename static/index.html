@@ -262,6 +262,51 @@
      without becoming a child paint() has to diff — paint() only ever touches
      #pane's own .ln rows. */
   .panewrap{flex:1;min-height:0;display:flex;flex-direction:column;position:relative}
+  /* Per-chat timeline: one row per prompt, laid over the pane (the pane keeps
+     streaming underneath, so toggling back is instant). The rail's dot grows
+     with the edit: hollow = no edits, then filled and larger per size band. */
+  .tl{position:absolute;inset:0;z-index:5;overflow-y:auto;overscroll-behavior:contain;
+    -webkit-overflow-scrolling:touch;background:var(--bg);padding:10px 12px 18px;
+    font:13px/1.45 var(--ui);color:var(--fg2);animation:hello-in .22s cubic-bezier(.2,.7,.3,1)}
+  .tl[hidden]{display:none}
+  .tl-note{padding:28px 6px;color:var(--dimmer);font:12px/1.5 var(--mono);text-align:center}
+  .tl-note.warn{color:var(--amber)}
+  .tl-head{display:flex;gap:6px 12px;flex-wrap:wrap;padding:2px 2px 10px;margin-bottom:4px;
+    border-bottom:1px solid var(--line);font:11px/1.4 var(--mono);color:var(--dim)}
+  .tl-row{display:flex;gap:10px}
+  .tl-rail{flex:none;width:16px;position:relative;display:flex;justify-content:center}
+  .tl-rail::before{content:"";position:absolute;top:0;bottom:0;left:50%;width:1px;
+    background:var(--line2);transform:translateX(-50%)}
+  .tl-row.first .tl-rail::before{top:16px}
+  .tl-row.last .tl-rail::before{bottom:auto;height:16px}
+  .tl-row.first.last .tl-rail::before{display:none}
+  .tl-dot{position:relative;margin-top:11px;width:9px;height:9px;border-radius:50%;flex:none;
+    background:var(--bg);border:2px solid var(--dimmer)}
+  .tl-dot.sz-s{background:var(--blue);border-color:var(--blue)}
+  .tl-dot.sz-m{width:11px;height:11px;margin-top:10px;background:var(--blue);border-color:var(--blue)}
+  .tl-dot.sz-l{width:13px;height:13px;margin-top:9px;background:var(--violet);border-color:var(--violet)}
+  .tl-dot.sz-xl{width:15px;height:15px;margin-top:8px;background:var(--amber);border-color:var(--amber)}
+  .tl-row.live .tl-dot{border-color:var(--green);box-shadow:0 0 0 3px rgba(61,220,92,.18)}
+  .tl-body{flex:1;min-width:0;padding:6px 0 14px}
+  .tl-meta{display:flex;gap:8px;flex-wrap:wrap;font:10.5px/1.4 var(--mono);color:var(--dimmer)}
+  .tl-run{color:var(--green)}
+  .tl-prompt{margin-top:2px;color:var(--fg);font-weight:500;white-space:pre-wrap;
+    overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;
+    overflow:hidden;cursor:pointer}
+  .tl-reply{margin-top:4px;color:var(--dim);font-size:12.5px;overflow-wrap:anywhere;
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}
+  .tl-reply::before{content:"→ ";color:var(--dimmer)}
+  .tl-prompt.exp,.tl-reply.exp{display:block;-webkit-line-clamp:unset}
+  .tl-stats{display:flex;flex-wrap:wrap;gap:3px 12px;margin-top:6px;font:11px/1.4 var(--mono);color:var(--dim)}
+  .tl-add{color:var(--green);font-weight:500}
+  .tl-del{color:var(--red);font-weight:500}
+  .tl-dimmer{color:var(--dimmer)}
+  .tl-files{margin-top:4px;font:10.5px/1.45 var(--mono);color:var(--dimmer);overflow-wrap:anywhere}
+  .tl-rw{margin-top:8px;padding:3px 10px;border:1px solid var(--line2);border-radius:var(--r);
+    background:var(--panel2);color:var(--dim);font:11px/1.6 var(--mono);cursor:pointer}
+  .tl-rw:active{background:var(--line2)}
+  .tl-rw.armed{border-color:var(--amber);color:var(--amber)}
+  .tl-rw:disabled{opacity:.4;cursor:default}
   /* Fresh-chat welcome. bannerize() hides Claude's startup banner, which left a
      brand-new chat as a blank void; this fills it until the first row lands.
      Sits over the pane (not in it) so paint()'s row diff never sees it.
@@ -1788,6 +1833,16 @@
     </div>
     <div class="hdracts">
     <button class="hdrbtn bgabtn" id="bgabtn" hidden onclick="openBgAgents()" aria-label="background agents"><span class="n"></span></button>
+    <button class="hdrbtn ico" id="tlbtn" hidden onclick="toggleTimeline()"
+            aria-label="timeline" aria-pressed="false">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="6" cy="5" r="2"/><circle cx="6" cy="12" r="2"/><circle cx="6" cy="19" r="2"/>
+        <line x1="6" y1="7" x2="6" y2="10"/><line x1="6" y1="14" x2="6" y2="17"/>
+        <line x1="11" y1="5" x2="20" y2="5"/><line x1="11" y1="12" x2="18" y2="12"/>
+        <line x1="11" y1="19" x2="16" y2="19"/>
+      </svg>
+    </button>
     <button class="hdrbtn ico" id="briefbtn" onclick="toggleBrief()"
             aria-label="summary" aria-expanded="false">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -1883,6 +1938,7 @@
   <div class="panewrap">
     <pre class="pane" id="pane"><div class="paneecho" id="paneecho" aria-hidden="true"></div></pre>
     <div class="pane-hello" id="panehello" hidden></div>
+    <div class="tl" id="timeline" hidden></div>
   </div>
   <div class="actionbar" id="actionbar"></div>
   <div class="composer">
@@ -4200,6 +4256,7 @@ function setThemeColor(color){
 function openSession(uuid){
   current = SESSIONS.find(s => s.uuid === uuid);
   if (!current) return;
+  if (TL.open) closeTimeline();       // the timeline belongs to one chat
   setThemeColor('#14171b');
   pushNav({v: 'session', uuid});
   document.getElementById('st').textContent = current.name;
@@ -5508,6 +5565,8 @@ function applyProviderChrome(){
   }
   const rewindChip = document.getElementById('chip-rewind');
   if (rewindChip) rewindChip.style.display = provider === 'claude' ? '' : 'none';
+  const tlb = document.getElementById('tlbtn');
+  if (tlb) tlb.hidden = provider !== 'claude';
   const modeChip = document.getElementById('chip-mode');
   if (modeChip) modeChip.setAttribute('aria-label',
     provider === 'codex' ? 'permissions' : 'permission mode');
@@ -6374,6 +6433,173 @@ function renderActions(){
 function clearContext(){
   if (!current) return;
   runCmd('clear');
+}
+
+/* ── timeline ───────────────────────────────────────
+   One chat laid out prompt by prompt (/api/timeline): what was asked, what the
+   reply says it did, how big the edit was and what it cost in tokens. Any row
+   can rewind the chat to just before that prompt. That goes through Claude's
+   own /rewind picker (below), so code and conversation restore exactly as the
+   terminal would: the row is matched to its picker entry, picked, and Claude's
+   "what to restore" menu lands on the pane. */
+const TL = {open: false, uuid: null, data: null, sig: '', timer: null,
+            arm: null, busy: false, expanded: new Set()};
+const tlAgo = s => s < 86400 ? fmtAge(s) : `${Math.floor(s/86400)}d`;
+function applyTimelineBtn(){
+  const b = document.getElementById('tlbtn');
+  if (!b) return;
+  b.classList.toggle('on', TL.open);
+  b.setAttribute('aria-pressed', TL.open ? 'true' : 'false');
+}
+function toggleTimeline(){ buzz(8); if (TL.open) closeTimeline(); else openTimeline(); }
+function openTimeline(){
+  if (!current) return;
+  Object.assign(TL, {open: true, uuid: current.uuid, data: null, sig: '', arm: null});
+  TL.expanded.clear();
+  document.getElementById('timeline').hidden = false;
+  renderTimeline(true);
+  loadTimeline(true);
+  clearInterval(TL.timer);
+  TL.timer = setInterval(() => loadTimeline(false), 4000);
+  applyTimelineBtn();
+}
+function closeTimeline(){
+  TL.open = false; TL.arm = null;
+  clearInterval(TL.timer); TL.timer = null;
+  const el = document.getElementById('timeline');
+  if (el){ el.hidden = true; el.textContent = ''; }
+  applyTimelineBtn();
+}
+async function loadTimeline(first){
+  const uuid = TL.uuid;
+  if (!TL.open || !uuid || (!first && document.hidden)) return;
+  let d;
+  try {
+    const r = await fetch('/api/timeline?uuid=' + encodeURIComponent(uuid));
+    d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.status);
+  } catch(e){
+    if (first && TL.open && TL.uuid === uuid){ TL.data = {error: String(e.message)}; renderTimeline(true); }
+    return;
+  }
+  if (!TL.open || TL.uuid !== uuid) return;
+  const sig = JSON.stringify(d);
+  if (!first && sig === TL.sig) return;     // nothing new: leave the scroll alone
+  TL.sig = sig; TL.data = d;
+  renderTimeline(first);
+}
+function renderTimeline(jump){
+  const el = document.getElementById('timeline');
+  if (!el || !TL.open) return;
+  const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+  const d = TL.data;
+  let h = '';
+  if (!d) h = `<div class="tl-note">reading this chat${DOTS}</div>`;
+  else if (d.error) h = `<div class="tl-note warn">${esc(d.error)}</div>`;
+  else if (!d.supported) h = '<div class="tl-note">the timeline reads Claude chats</div>';
+  else if (!d.turns.length) h = '<div class="tl-note">no prompts in this chat yet</div>';
+  else {
+    const T = d.turns, now = Date.now() / 1000;
+    const can = !!(current && current.sendable) && !d.running && !TL.busy;
+    let add = 0, del = 0, tok = 0;
+    T.forEach(t => { add += t.add; del += t.del; tok += t.total; });
+    h += `<div class="tl-head"><span>${T.length} prompt${T.length === 1 ? '' : 's'}</span>`
+       + `<span><b class="tl-add">+${add}</b> <b class="tl-del">−${del}</b></span>`
+       + `<span>${fmtTok(tok)} tokens</span></div>`;
+    T.forEach((t, i) => {
+      const live = i === T.length - 1 && d.running;
+      const size = t.add + t.del;
+      const sz = !size ? 'none' : size < 20 ? 's' : size < 150 ? 'm' : size < 600 ? 'l' : 'xl';
+      const exp = TL.expanded.has(t.id), armed = TL.arm === t.id;
+      const cls = ['tl-row', i === 0 ? 'first' : '', i === T.length - 1 ? 'last' : '',
+                   live ? 'live' : ''].filter(Boolean).join(' ');
+      h += `<div class="${cls}" data-id="${esc(t.id)}">`
+        + `<div class="tl-rail"><span class="tl-dot sz-${sz}"></span></div><div class="tl-body">`
+        + `<div class="tl-meta"><span>#${i + 1}</span>`
+        + (t.at ? `<span>${esc(tlAgo(Math.max(0, Math.round(now - t.at))))} ago</span>` : '')
+        + (t.secs ? `<span>took ${esc(fmtAge(t.secs))}</span>` : '')
+        + (live ? '<span class="tl-run">working</span>' : '') + '</div>'
+        + `<div class="tl-prompt${exp ? ' exp' : ''}" data-act="expand">${esc(t.prompt)}</div>`
+        + (t.reply ? `<div class="tl-reply${exp ? ' exp' : ''}" data-act="expand">${esc(t.reply)}</div>` : '')
+        + '<div class="tl-stats">'
+        + (size ? `<span><b class="tl-add">+${t.add}</b> <b class="tl-del">−${t.del}</b>`
+                  + ` · ${t.nfiles} file${t.nfiles === 1 ? '' : 's'}</span>`
+                : '<span class="tl-dimmer">no edits</span>')
+        + `<span title="${t.total} tokens in all, ${t.out} written">${fmtTok(t.total)} tok · ${fmtTok(t.out)} out</span>`
+        + (t.tools ? `<span>${t.tools} tool${t.tools === 1 ? '' : 's'}</span>` : '')
+        + '</div>'
+        + (exp && t.files.length
+            ? `<div class="tl-files">${t.files.map(esc).join(' · ')}${t.nfiles > t.files.length ? ' …' : ''}</div>` : '')
+        + `<button class="tl-rw${armed ? ' armed' : ''}" data-act="rewind"${can ? '' : ' disabled'}>`
+        + (TL.busy === t.id ? 'rewinding…' : armed ? 'tap again: rewind to before this prompt' : '↺ rewind here')
+        + '</button></div></div>';
+    });
+    if (d.running) h += '<div class="tl-note">rewind is off while the chat is working</div>';
+  }
+  el.innerHTML = h;
+  if (jump || nearBottom) el.scrollTop = el.scrollHeight;
+}
+document.getElementById('timeline').addEventListener('click', e => {
+  const act = e.target.closest('[data-act]'), row = e.target.closest('.tl-row');
+  if (!act || !row) return;
+  const id = row.dataset.id;
+  if (act.dataset.act === 'expand'){
+    if (TL.expanded.has(id)) TL.expanded.delete(id); else TL.expanded.add(id);
+    TL.arm = null; renderTimeline(false);
+  } else if (act.dataset.act === 'rewind') timelineRewind(id);
+});
+/* Which picker row is this prompt? Claude lists one checkpoint per prompt, by
+   its text. When the counts agree, position decides (text only confirms it);
+   otherwise count same-text prompts back from the newest. -1: can't tell. */
+const rwNorm = s => String(s || '').replace(/…|\.\.\.$/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+function matchRewind(items, turns, idx){
+  const rows = items.filter(it => !it.current);
+  const want = rwNorm(turns[idx].prompt);
+  const same = label => {
+    const l = rwNorm(label), n = Math.min(l.length, want.length, 40);
+    return n >= 4 && l.slice(0, n) === want.slice(0, n);
+  };
+  if (rows.length === turns.length && same(rows[idx].label)) return rows[idx].i;
+  let k = 0;
+  for (let j = idx + 1; j < turns.length; j++)
+    if (rwNorm(turns[j].prompt).slice(0, 40) === want.slice(0, 40)) k++;
+  for (let r = rows.length - 1; r >= 0; r--)
+    if (same(rows[r].label) && k-- === 0) return rows[r].i;
+  return -1;
+}
+async function timelineRewind(id){
+  if (!current || TL.busy || !TL.data || TL.data.running) return;
+  const turns = TL.data.turns || [], idx = turns.findIndex(t => t.id === id);
+  if (idx < 0) return;
+  if (TL.arm !== id){ TL.arm = id; buzz(8); renderTimeline(false); return; }
+  const uuid = current.uuid;
+  TL.arm = null; TL.busy = id; buzz(12); renderTimeline(false);
+  let opened = false;
+  try {
+    const open = await post('/api/rewind', {uuid, action: 'open'});
+    opened = true;
+    if (!current || current.uuid !== uuid) return;
+    const box = document.getElementById('input');   // /rewind cleared the pane's box
+    if (open.draft && !box.value.trim()){
+      box.value = open.draft; box.dispatchEvent(new Event('input'));
+    }
+    const at = matchRewind(open.items || [], turns, idx);
+    if (at < 0){
+      // can't tell which checkpoint it is: hand over Claude's full list instead
+      TL.busy = false; closeTimeline(); openSheet('rewind');
+      toast('pick that prompt from the list');
+      return;
+    }
+    await post('/api/rewind', {uuid, action: 'pick', index: at});
+    opened = false;
+    TL.busy = false; closeTimeline();
+    toast('pick what to restore');
+  } catch(e){
+    if (opened) post('/api/rewind', {uuid, action: 'cancel'}).catch(() => {});
+    toast(String(e.message), true);
+  } finally {
+    if (TL.busy){ TL.busy = false; renderTimeline(false); }
+  }
 }
 
 /* ── rewind ─────────────────────────────────────────
