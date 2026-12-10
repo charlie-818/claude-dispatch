@@ -6549,7 +6549,6 @@ function renderTimeline(jump){
         + (TL.busy === t.id ? 'rewinding…' : armed ? 'tap again: rewind to before this prompt' : '↺ rewind here')
         + '</button></div></div>';
     });
-    if (d.running) h += '<div class="tl-note">rewind is off while the chat is working</div>';
   }
   el.innerHTML = h;
   if (jump || nearBottom) el.scrollTop = el.scrollHeight;
