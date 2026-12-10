@@ -4260,7 +4260,10 @@ function setThemeColor(color){
 function openSession(uuid){
   current = SESSIONS.find(s => s.uuid === uuid);
   if (!current) return;
-  if (TL.open) closeTimeline();       // the timeline belongs to one chat
+  // The timeline belongs to one chat, but the view is sticky: left a chat in
+  // its timeline → the next chat opens straight into its own timeline.
+  const keepTimeline = TL.open;
+  if (TL.open) closeTimeline();
   setThemeColor('#14171b');
   pushNav({v: 'session', uuid});
   document.getElementById('st').textContent = current.name;
@@ -4328,6 +4331,7 @@ function openSession(uuid){
     pinBottom = true; pane.scrollTop = pane.scrollHeight;
   }
   connectPane(uuid);
+  if (keepTimeline) openTimeline();
 }
 
 /* The two-line brief under the chat header. Line 1 is a rolling summary of the
