@@ -4790,6 +4790,9 @@ const HELLO_STARTS = [
   ['◎', 'Find something worth fixing', 'Look for one small, high-value fix in this repo and propose it before changing anything.'],
 ];
 let helloFor = null;
+/* Panes opened from History carry an old transcript: no "New chat" card or
+   suggestions there, even while the resumed transcript is still loading. */
+const RESUMED_PANES = new Set();
 /* A tapped suggestion goes straight out. send() reads the box, so put the
    suggestion there, fire it (send clears the box before its first await),
    then hand back anything that was already typed. */
@@ -4804,7 +4807,7 @@ function paintHello(lines){
   const el = document.getElementById('panehello');
   if (!el) return;
   const empty = !!current && !lines.some(l => l && l.replace(/<[^>]*>/g, '').trim());
-  if (!empty){ el.hidden = true; return; }
+  if (!empty || RESUMED_PANES.has(current.uuid)){ el.hidden = true; return; }
   const key = current.uuid + '|' + (current.cwd || '');
   if (helloFor !== key){
     helloFor = key;
@@ -8842,6 +8845,7 @@ async function resumeSession(h, btn){
   try {
     const r = await post('/api/resume', {session_id: h.session_id, provider: h.provider});
     PENDING_PANE = r.uuid;                  // drop into it once it lands in the fleet
+    if (r.uuid) RESUMED_PANES.add(r.uuid);  // old chat: skip the new-chat welcome
     toast('resuming ' + (h.project || 'session') + '…');
     showFleet();
   } catch(e){ toast(String(e.message), true); btn.classList.remove('busy'); }
