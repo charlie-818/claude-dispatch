@@ -4403,6 +4403,72 @@ async def api_timeline(request):
                               "running": f.get("state") == "working"})
 
 
+# ── chat names: a few-word label for each past chat in the history list, so
+# the row reads "Fix login redirect loop" instead of the raw first prompt.
+# Named once per session by a cheap headless call, cached on disk.
+_NAMES_FILE = HERE / ".chat_names.json"
+try:
+    _chat_names = json.loads(_NAMES_FILE.read_text())
+except Exception:
+    _chat_names = {}
+_names_pending = set()
+_names_sem = asyncio.Semaphore(2)
+
+
+def _clip_name(text):
+    line = next((l for l in (text or "").splitlines() if l.strip()), "")
+    line = re.sub(r"^\W*(?:name|title)\s*:\s*", "", line.strip(), flags=re.I)
+    line = line.strip(" \"'`*.#")
+    return " ".join(line.split()[:7])[:60]
+
+
+async def _name_chat(sid, text):
+    async with _names_sem:
+        ask = ("Name this coding chat for a list view. Reply with ONLY the name: "
+               "2-7 words, no quotes, no trailing period, e.g. 'Fix login "
+               "redirect loop'.\n\nWhat the user asked:\n" + text[:1500])
+        name = ""
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                _claude_bin(), "-p", "--model", MODELS["sonnet"], ask,
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+            out, _ = await asyncio.wait_for(proc.communicate(), timeout=45)
+            name = _clip_name(out.decode(errors="replace"))
+        except Exception as e:
+            print(f"  [names] {sid[:8]} failed: {type(e).__name__}: {e}", flush=True)
+        finally:
+            _names_pending.discard(sid)
+        name = _real_summary(name) or ""
+        if name:
+            _chat_names[sid] = name
+            try:
+                _NAMES_FILE.write_text(json.dumps(_chat_names))
+                _NAMES_FILE.chmod(0o600)
+            except Exception:
+                pass
+
+
+async def api_hist_names(request):
+    if not authed(request):
+        return web.json_response({"error": "locked"}, status=401)
+    try:
+        items = (await request.json()).get("items") or []
+    except Exception:
+        items = []
+    names, queued = {}, 0
+    for it in items[:200]:
+        sid = str(it.get("sid") or "")
+        if not sid:
+            continue
+        if sid in _chat_names:
+            names[sid] = _chat_names[sid]
+        elif sid not in _names_pending and queued < 8 and (it.get("text") or "").strip():
+            _names_pending.add(sid); queued += 1
+            asyncio.create_task(_name_chat(sid, str(it["text"])))
+    return web.json_response({"names": names,
+                              "pending": sum(1 for it in items if str(it.get("sid")) in _names_pending)})
+
+
 async def api_summary(request):
     if not authed(request):
         return web.json_response({"error": "locked"}, status=401)
@@ -9991,6 +10057,7 @@ async def main(connection):
     app.router.add_get("/", index)
     app.router.add_get("/api/fleet", api_fleet)
     app.router.add_get("/api/summary", api_summary)
+    app.router.add_post("/api/hist_names", api_hist_names)
     app.router.add_get("/api/bga", api_bga)
     app.router.add_get("/api/bga/log", api_bga_log)
     app.router.add_post("/api/key", api_key)

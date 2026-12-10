@@ -8636,6 +8636,35 @@ function showHistory(){
   loadHistory();                           // refresh in the background
 }
 
+/* Short chat names (≤7 words) instead of the raw first prompt. Server names
+   each chat once via a cheap headless call and caches it; we ask for the rows
+   on screen and re-render as names land. */
+const CHAT_NAMES = new Map(); let namesTimer = 0;
+function histName(h){
+  const n = CHAT_NAMES.get(h.session_id);
+  if (n) return n;
+  return (h.title || 'untitled').split(/\s+/).slice(0, 7).join(' ');
+}
+function fetchHistNames(rows){
+  const want = rows.filter(h => h.session_id && !CHAT_NAMES.has(h.session_id));
+  if (!want.length) return;
+  clearTimeout(namesTimer);
+  namesTimer = setTimeout(async () => {
+    try {
+      const r = await fetch('/api/hist_names', {method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({items: want.slice(0, 200).map(h => ({sid: h.session_id,
+          text: ((h.title || '') + '\n' + (h.search || '')).slice(0, 1500)}))})});
+      if (!r.ok) return;
+      const d = await r.json();
+      let got = 0;
+      for (const [k, v] of Object.entries(d.names || {})) if (!CHAT_NAMES.has(k)){ CHAT_NAMES.set(k, v); got++; }
+      if (got) renderHistory();
+      else if (d.pending) namesTimer = setTimeout(() => fetchHistNames(want), 6000);
+    } catch(e){}
+  }, 300);
+}
+
 async function loadHistory(){
   const body = document.getElementById('hist-body');
   if (!HISTORY.length) body.innerHTML = skelList(6);
@@ -8751,6 +8780,7 @@ function renderHistory(){
     body.innerHTML = '';
     if (!hits.length){ body.innerHTML = '<div class="empty">no matches</div>'; return; }
     const toks = histTokens();
+    fetchHistNames(hits.slice(0, 60));
     hits.forEach(h => {
       const b = document.createElement('button');
       b.className = 'hrow';
@@ -8758,7 +8788,7 @@ function renderHistory(){
       const snip = histSnippet(h, toks);
       b.innerHTML =
         '<div class="htop"><span class="hrepo">'+esc(h.project||'—')+'</span>'
-        + '<span class="htitle">'+hlHtml(h.title||'', toks)+'</span>'
+        + '<span class="htitle">'+hlHtml(histName(h), toks)+'</span>'
         + '<span class="hwhen">'+esc(when)+'</span></div>'
         + (snip ? '<div class="hsnip">'+hlHtml(snip, toks)+'</div>' : '')
         + '<div class="hmeta">'
@@ -8825,12 +8855,13 @@ function renderHistory(){
     if (open){
       const items = document.createElement('div');
       items.className = 'hg-items';
+      fetchHistNames(g.items);
       g.items.forEach(h => {
         const b = document.createElement('button');
         b.className = 'hrow';
         const when = fmtAge(Math.max(0, Math.round(now - (h.last||now)))) || 'now';
         b.innerHTML =
-          '<div class="htop"><span class="htitle">'+esc(h.title||'untitled')+'</span>'
+          '<div class="htop"><span class="htitle">'+esc(histName(h))+'</span>'
           + '<span class="hwhen">'+esc(when)+'</span></div>'
           + (h.summary ? '<div class="hsum">'+esc(h.summary)+'</div>' : '')
           + (h.last_cmd ? '<div class="hcmd"><span>$</span>'+esc(h.last_cmd)+'</div>' : '')
