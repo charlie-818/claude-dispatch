@@ -271,8 +271,11 @@
   .tl[hidden]{display:none}
   .tl-note{padding:28px 6px;color:var(--dimmer);font:12px/1.5 var(--mono);text-align:center}
   .tl-note.warn{color:var(--amber)}
-  .tl-head{display:flex;gap:6px 12px;flex-wrap:wrap;padding:2px 2px 10px;margin-bottom:4px;
-    border-bottom:1px solid var(--line);font:11px/1.4 var(--mono);color:var(--dim)}
+  /* Totals stay pinned while the prompts scroll under them: top:-10px cancels
+     .tl's top padding so the row sits flush with the pane edge. */
+  .tl-head{display:flex;gap:6px 12px;flex-wrap:wrap;padding:12px 2px 10px;margin:-10px 0 4px;
+    border-bottom:1px solid var(--line);font:11px/1.4 var(--mono);color:var(--dim);
+    position:sticky;top:-10px;z-index:2;background:var(--bg)}
   .tl-row{display:flex;gap:10px}
   .tl-rail{flex:none;width:16px;position:relative;display:flex;justify-content:center}
   .tl-rail::before{content:"";position:absolute;top:0;bottom:0;left:50%;width:1px;
