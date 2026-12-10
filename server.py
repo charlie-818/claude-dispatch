@@ -22,6 +22,7 @@ import asyncio
 import datetime
 import errno
 import glob
+import bisect
 import gzip
 import json
 import math
@@ -4166,6 +4167,176 @@ async def api_turns(request):
         return web.json_response({"turns": []})
     turns = await asyncio.to_thread(_claude_turns, real)
     return web.json_response({"turns": turns[-300:]})
+
+
+# ── per-chat timeline ───────────────────────────────────────────────────────
+# One row per genuine prompt on the chat's LIVE branch: what was asked, what the
+# reply said it did, how much it edited and what it cost in tokens. A /rewind
+# leaves the abandoned turns in the jsonl (the file is append-only, the branch
+# is a parentUuid chain), so walk the chain back from the newest entry instead
+# of reading the file top to bottom — otherwise rewound-away turns come back.
+_timeline_cache = {}  # path -> (mtime, size, rows)
+
+
+def _patch_counts(res):
+    """(+added, -removed) lines from a file tool's toolUseResult."""
+    add = rem = 0
+    patch = res.get("structuredPatch")
+    if isinstance(patch, list) and patch:
+        for h in patch:
+            for ln in (h.get("lines") or []) if isinstance(h, dict) else []:
+                if isinstance(ln, str):
+                    if ln.startswith("+"):
+                        add += 1
+                    elif ln.startswith("-"):
+                        rem += 1
+    elif res.get("type") == "create" and isinstance(res.get("content"), str):
+        add = len(res["content"].splitlines())
+    return add, rem
+
+
+_MD_NOISE = re.compile(r"[`*_#>|]+")
+
+
+def _reply_gist(txt, n=280):
+    """The reply's opening, flattened: first non-empty paragraph, no markdown."""
+    txt = (txt or "").strip()
+    if not txt:
+        return ""
+    para = next((p for p in re.split(r"\n\s*\n", txt) if p.strip()), txt)
+    flat = " ".join(_MD_NOISE.sub("", para).split())
+    return flat if len(flat) <= n else flat[:n - 1].rstrip() + "…"
+
+
+def _claude_timeline(path):
+    try:
+        st = os.stat(path)
+    except OSError:
+        return []
+    hit = _timeline_cache.get(path)
+    if hit and hit[0] == st.st_mtime and hit[1] == st.st_size:
+        return hit[2]
+    recs = []
+    try:
+        with open(path, errors="replace") as fh:
+            for ln in fh:
+                try:
+                    o = json.loads(ln)
+                except Exception:
+                    continue
+                if isinstance(o, dict) and not o.get("isSidechain") and o.get("uuid"):
+                    recs.append(o)
+    except OSError:
+        return []
+    # the live branch: newest chained entry back to the root (a compaction
+    # boundary links on through logicalParentUuid). Walk by POSITION: Claude
+    # re-writes some entries after a compaction under the same uuid, so a
+    # parent is the latest copy that sits before its child in the file.
+    at = {}
+    for i, o in enumerate(recs):
+        at.setdefault(o["uuid"], []).append(i)
+    live, i = set(), None
+    for j in range(len(recs) - 1, -1, -1):
+        if recs[j].get("type") in ("user", "assistant"):
+            i = j
+            break
+    while i is not None and i not in live:
+        live.add(i)
+        o = recs[i]
+        p = o.get("parentUuid") or o.get("logicalParentUuid")
+        k = bisect.bisect_left(at.get(p, []), i) - 1 if p else -1
+        i = at[p][k] if k >= 0 else None
+    if not live:
+        live = set(range(len(recs)))
+    rows, cur, seen = [], None, {}
+    for i, o in enumerate(recs):
+        if i not in live:
+            continue
+        m = o.get("message") if isinstance(o.get("message"), dict) else {}
+        ts = _parse_ts(o.get("timestamp"))
+        if o.get("type") == "user":
+            res = o.get("toolUseResult")
+            if cur is not None and isinstance(res, dict) and res.get("filePath"):
+                a, r = _patch_counts(res)
+                if a or r:
+                    cur["files"].add(str(res["filePath"]))
+                    cur["add"] += a
+                    cur["del"] += r
+            if o.get("isMeta"):
+                continue
+            content = m.get("content")
+            if isinstance(content, list):
+                if any(isinstance(c, dict) and c.get("type") == "tool_result"
+                       for c in content):
+                    if cur is not None and ts:
+                        cur["end"] = ts
+                    continue
+                content = " ".join(c.get("text", "") for c in content
+                                   if isinstance(c, dict) and c.get("type") == "text")
+            clean = human_prompt(content) if isinstance(content, str) else ""
+            if clean:
+                cur = {"id": o["uuid"], "prompt": clean.strip()[:1200],
+                       "at": ts, "end": ts, "out": 0, "total": 0, "tools": 0,
+                       "files": set(), "add": 0, "del": 0, "reply": ""}
+                rows.append(cur)
+            continue
+        if cur is None or o.get("type") != "assistant":
+            continue
+        if ts:
+            cur["end"] = ts
+        for c in m.get("content") or []:
+            if not isinstance(c, dict):
+                continue
+            if c.get("type") == "text" and (c.get("text") or "").strip():
+                cur["reply"] = c["text"]
+            elif c.get("type") == "tool_use":
+                cur["tools"] += 1
+        u = m.get("usage")
+        if not isinstance(u, dict):
+            continue
+        out = u.get("output_tokens") or 0
+        tot = (out + (u.get("input_tokens") or 0)
+               + (u.get("cache_creation_input_tokens") or 0)
+               + (u.get("cache_read_input_tokens") or 0))
+        mid = m.get("id")
+        prev = seen.get(mid) if mid else None
+        if prev:                      # a streamed message repeats its id
+            t, po, pt = prev
+            t["out"] += out - po
+            t["total"] += tot - pt
+            seen[mid] = (t, out, tot)
+        else:
+            cur["out"] += out
+            cur["total"] += tot
+            if mid:
+                seen[mid] = (cur, out, tot)
+    for r in rows:
+        files = sorted(r.pop("files"))
+        r["files"] = [os.path.basename(p) for p in files][:12]
+        r["nfiles"] = len(files)
+        r["reply"] = _reply_gist(r["reply"])
+        r["secs"] = max(0, round((r["end"] or 0) - (r["at"] or 0))) if r["at"] else 0
+        r.pop("end", None)
+    if len(_timeline_cache) > 32:
+        _timeline_cache.clear()
+    _timeline_cache[path] = (st.st_mtime, st.st_size, rows)
+    return rows
+
+
+async def api_timeline(request):
+    if not authed(request):
+        return web.json_response({"error": "locked"}, status=401)
+    uuid = (request.query.get("uuid") or "").upper()
+    f = read_fleet_files().get(uuid) or {}
+    path = f.get("transcript")
+    if (f.get("provider") or DEFAULT_PROVIDER) != DEFAULT_PROVIDER or not path:
+        return web.json_response({"turns": [], "supported": False})
+    real = os.path.realpath(path)
+    if not real.startswith(os.path.realpath(_PROJECTS_DIR) + os.sep):
+        return web.json_response({"turns": [], "supported": False})
+    rows = await asyncio.to_thread(_claude_timeline, real)
+    return web.json_response({"turns": rows[-300:], "supported": True,
+                              "running": f.get("state") == "working"})
 
 
 async def api_summary(request):
@@ -9746,6 +9917,7 @@ async def main(connection):
     app.router.add_get("/api/commands", api_commands)
     app.router.add_get("/api/frequent_prompts", api_frequent_prompts)
     app.router.add_get("/api/turns", api_turns)
+    app.router.add_get("/api/timeline", api_timeline)
     app.router.add_get("/api/codex/models", api_codex_models)
     app.router.add_get("/api/grok/models", api_grok_models)
     app.router.add_get("/api/usage", api_usage)
