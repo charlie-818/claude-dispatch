@@ -23,6 +23,7 @@ import datetime
 import errno
 import glob
 import bisect
+import collections
 import gzip
 import json
 import math
@@ -3398,27 +3399,114 @@ def _is_scratch(p):
     return bool(p) and ("cc-scratch" in p or "/var/folders/" in p
                         or p.startswith("/tmp") or p.startswith("/private/tmp"))
 
-def chat_name(project, live_cwd):
+def _is_real_dir(p, home):
+    # a dir worth naming a session after: not home, not scratch, not Claude's own memory dir
+    p = (p or "").rstrip("/")
+    return bool(p) and p != home and not _is_scratch(p) \
+        and not (p + "/").startswith(home + "/.claude/")
+
+def chat_name(project, live_cwd, work=None):
     """A chat is named after its project: the dir it was launched in. A session
     that cds elsewhere — into Claude's own memory dir to edit a memory, say —
     kept getting renamed to that dir. The live dir only names it when the launch
-    dir says nothing (home, a scratch dir), and Claude's ~/.claude never does."""
+    dir says nothing (home, a scratch dir), and Claude's ~/.claude never does.
+    One exception: `work`, the repo the session's own tool calls overwhelmingly
+    target (work_repo). A chat opened in the wrong folder — a tokenized-staking
+    chat started in claude-dispatch — is named after the repo it actually works in."""
     home = os.path.expanduser("~").rstrip("/")
-    def telling(p):
-        p = (p or "").rstrip("/")
-        return bool(p) and p != home and not _is_scratch(p) \
-            and not (p + "/").startswith(home + "/.claude/")
-    base = next((p for p in (project, live_cwd) if telling(p)), live_cwd or project or "")
+    if work and _is_real_dir(work, home):
+        return os.path.basename(work.rstrip("/")) or "?"
+    base = next((p for p in (project, live_cwd) if _is_real_dir(p, home)), live_cwd or project or "")
     return os.path.basename(base.rstrip("/")) or "?"
 
 
+_CD_RE = re.compile(r'(?:^|[;&|]|&&)\s*cd\s+("([^"]+)"|\'([^\']+)\'|([^\s;&|]+))')
+
+def _cd_targets(cmd):
+    # every absolute `cd <dir>` destination in a (possibly compound) command
+    out = []
+    for m in _CD_RE.finditer(cmd):
+        t = m.group(2) or m.group(3) or m.group(4)
+        if t and t.startswith("/"): out.append(t.rstrip("/"))
+    return out
+
 def _cd_target(cmd):
     # destination of the last absolute `cd <dir>` in a (possibly compound) command
-    best = None
-    for m in re.finditer(r'(?:^|[;&|]|&&)\s*cd\s+("([^"]+)"|\'([^\']+)\'|([^\s;&|]+))', cmd):
-        t = m.group(2) or m.group(3) or m.group(4)
-        if t and t.startswith("/"): best = t.rstrip("/")
-    return best
+    t = _cd_targets(cmd)
+    return t[-1] if t else None
+
+
+_REPO_ROOT = {}   # dir -> nearest ancestor holding .git (or None)
+def _repo_root(d, home):
+    d = d.rstrip("/")
+    if d in _REPO_ROOT: return _REPO_ROOT[d]
+    if len(_REPO_ROOT) > 4096: _REPO_ROOT.clear()
+    q, top = d, None
+    while q and q not in ("/", home):
+        if os.path.exists(os.path.join(q, ".git")):   # a worktree's .git file counts
+            top = q; break
+        q = os.path.dirname(q)
+    _REPO_ROOT[d] = top
+    return top
+
+_WORK = {}          # transcript path -> [bytes scanned, Counter(repo -> hits)]
+_WORK_SEED = 4 << 20   # first look at a transcript reads only its last 4 MiB
+def work_repo(path, project):
+    """The repo a session's own tool calls overwhelmingly target, when that is NOT
+    its launch dir; else None. Counts every absolute `cd` and file path (Read, Edit,
+    Write, Grep, Glob…) by its git root, scanning the transcript incrementally.
+    Takes over the name only on a clear majority — 3+ hits and over twice the launch
+    repo's own — so a quick look into another repo never renames a chat."""
+    if not path or not project:
+        return None
+    home = os.path.expanduser("~").rstrip("/")
+    if not _is_real_dir(project, home):
+        return None                     # scratch/home launches already follow live_cwd
+    try: sz = os.path.getsize(path)
+    except OSError: return None
+    ent = _WORK.get(path)
+    if not ent or sz < ent[0]:
+        ent = _WORK[path] = [max(0, sz - _WORK_SEED), collections.Counter()]
+        if ent[0]:                      # mid-file seed: drop the partial first line
+            try:
+                with open(path, "rb") as f:
+                    f.seek(ent[0]); ent[0] += len(f.readline())
+            except OSError: return None
+    if sz > ent[0]:
+        try:
+            with open(path, "rb") as f:
+                f.seek(ent[0]); data = f.read(sz - ent[0])
+        except OSError: return None
+        end = data.rfind(b"\n") + 1     # whole lines only; a half-written tail waits
+        for line in data[:end].splitlines():
+            if b'"tool_use"' not in line: continue
+            try: o = json.loads(line)
+            except Exception: continue
+            content = (o.get("message") or {}).get("content")
+            if not isinstance(content, list): continue
+            for b in content:
+                if not (isinstance(b, dict) and b.get("type") == "tool_use"): continue
+                inp = b.get("input") or {}
+                dirs = _cd_targets(inp["command"]) if isinstance(inp.get("command"), str) else []
+                fp = inp.get("file_path") or inp.get("path") or inp.get("notebook_path")
+                if isinstance(fp, str) and fp.startswith("/"):
+                    dirs.append(fp if os.path.isdir(fp) else os.path.dirname(fp.rstrip("/")))
+                for d in dirs:
+                    if _is_real_dir(d, home):
+                        r = _repo_root(d, home)
+                        if r: ent[1][r] += 1
+        ent[0] += end
+    if not ent[1]:
+        return None
+    own = _repo_root(project, home) or project.rstrip("/")
+    # a worktree under the launch repo (…/.claude/worktrees/x) is still the launch repo
+    tally = collections.Counter()
+    for r, n in ent[1].items():
+        tally[own if (r + "/").startswith(own + "/") else r] += n
+    top, n = tally.most_common(1)[0]
+    if top == own or n < 3 or n <= 2 * tally.get(own, 0):
+        return None
+    return top
 
 _cwd_cache = {}   # transcript path -> ((mtime,size), cwd)
 def latest_cwd(path):
@@ -3744,7 +3832,8 @@ async def _fleet_row(uuid, s, files):
             "job": job,
             "provider": provider,          # claude | codex | grok — picks the sprite
             "cwd": live_cwd,
-            "name": chat_name((f or {}).get("project"), live_cwd),
+            "name": chat_name((f or {}).get("project"), live_cwd,
+                              work_repo((f or {}).get("transcript"), (f or {}).get("project"))),
             "state": state,
             "model": (f or {}).get("model", "") or grok_st.get("model", ""),
             "ctx": (f or {}).get("ctx"),
