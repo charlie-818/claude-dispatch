@@ -1954,7 +1954,7 @@
   <div class="actionbar" id="actionbar"></div>
   <div class="composer">
     <input type="file" id="fileinput" accept="image/*,video/*" multiple hidden
-           onchange="uploadFiles(this.files)">
+           onchange="uploadFiles(this.files, 'docbtn')">
     <!-- Long-press on the picker button: `capture` asks the phone for its camera
          directly instead of a chooser. Same upload path. -->
     <input type="file" id="caminput" accept="image/*" capture="environment" hidden
@@ -1962,7 +1962,7 @@
     <!-- Any file at all (PDFs, code, docs…): no accept filter, so the OS
          picker opens on its Files/Finder view rather than the photo library. -->
     <input type="file" id="docinput" multiple hidden
-           onchange="uploadFiles(this.files, 'docbtn')">
+           onchange="uploadFiles(this.files, 'attachbtn')">
     <div class="nexts" id="nexts" hidden></div>
     <div class="cbox">
       <div class="attachments" id="attachments"></div>
@@ -1973,10 +1973,10 @@
           <span class="material-symbols-rounded i-mic" aria-hidden="true">mic</span>
           <span class="material-symbols-rounded i-stop" aria-hidden="true">stop</span>
         </button>
-        <button class="mic" id="attachbtn" onclick="document.getElementById('fileinput').click()" aria-label="attach">
+        <button class="mic" id="attachbtn" onclick="document.getElementById('docinput').click()" aria-label="attach file">
           <span class="material-symbols-rounded" aria-hidden="true">attach_file</span>
         </button>
-        <button class="mic" id="docbtn" aria-label="attach file (hold for camera)">
+        <button class="mic" id="docbtn" aria-label="attach photo (hold for camera)">
           <span class="material-symbols-rounded" aria-hidden="true">photo_camera</span>
         </button>
         <button class="send" id="sendbtn" onclick="send()" disabled aria-label="send">
@@ -7718,7 +7718,7 @@ async function uploadFiles(files, btnId){
   }
 }
 
-/* The picker button: tap = any file, hold = straight to the camera. A page
+/* The camera button: tap = photo library, hold = straight to the camera. A page
    may only open a picker from a gesture the browser counts as user activation,
    and for touch that's the finger lifting — not a timer mid-hold. So the hold
    arms at 450ms (with a buzz) and the camera opens on release. */
@@ -7736,7 +7736,7 @@ async function uploadFiles(files, btnId){
   });
   b.addEventListener('click', e => {
     if (eatClick){ eatClick = false; e.preventDefault(); return; }
-    document.getElementById('docinput').click();
+    document.getElementById('fileinput').click();
   });
   b.addEventListener('contextmenu', e => e.preventDefault());
 })();
