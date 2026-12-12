@@ -757,6 +757,11 @@
     padding:8px 12px;font:700 13px var(--ui);cursor:pointer}
   .dp-mk:disabled{opacity:.5}
   .dp-empty{font:12px var(--ui);color:var(--dim);text-align:center;padding:16px 0}
+  .dp-tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:2px}
+  .dp-tile{flex-direction:column;align-items:flex-start;justify-content:space-between;
+    gap:14px;min-height:96px;padding:14px;font-size:15px}
+  .dp-tile .dp-ico{width:26px;height:26px}
+  .dp-tile .dp-name{flex:none;width:100%}
   .dp-lab{font:600 10px var(--ui);letter-spacing:.08em;text-transform:uppercase;
     color:var(--dim);padding:10px 4px 3px}
   /* zero the sheet's own bottom padding while the picker is up so the bar can
@@ -7260,16 +7265,20 @@ function renderDirPicker(data){
     body.appendChild(ap);
   }
 
-  // Recents are picked by recency but shown A–Z. Sorted by recency they swapped
-  // places every time another pane wrote — claude-dispatch and tokenized-staking
-  // traded the top row — so a tap from muscle memory opened the wrong repo.
-  const recents = atRoot ? (data.recents || []).slice()
-    .sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, {sensitivity: 'base'})) : [];
+  // The two most recent folders get big side-by-side tiles; the rest of the
+  // recents list below. Both are shown A–Z, not by recency: sorted by recency
+  // they swapped places every time another pane wrote — claude-dispatch and
+  // tokenized-staking traded spots — so a tap from muscle memory opened the
+  // wrong repo.
+  const byName = (a, b) => (a.name || '').localeCompare(b.name || '', undefined, {sensitivity: 'base'});
+  const allRecents = atRoot ? (data.recents || []) : [];
+  const tiles = allRecents.slice(0, 2).sort(byName);
+  const recents = allRecents.slice(2).sort(byName);
   const rows = atRoot ? (data.roots || []) : (data.dirs || []);
 
   // filter box — only worth showing once the list is long enough to scan
   let search;
-  if (rows.length + recents.length > 6){
+  if (rows.length + allRecents.length > 6){
     search = document.createElement('div');
     search.className = 'dp-search';
     const inp = document.createElement('input');
@@ -7338,11 +7347,24 @@ function renderDirPicker(data){
     };
     list.appendChild(nf);
   }
-  if (atRoot && recents.length){
+  if (tiles.length){
+    const g = document.createElement('div');
+    g.className = 'dp-tiles';
+    tiles.forEach(d => {
+      const t = document.createElement('button');
+      t.className = 'dp-row dp-tile';
+      t.dataset.name = (d.name || '').toLowerCase();
+      t.innerHTML = DP_ICONS.folder + '<span class="dp-name">' + esc(d.name) + '</span>';
+      t.onclick = () => openDirPicker(d.path);
+      g.appendChild(t);
+    });
+    list.appendChild(g);
+  }
+  if (recents.length){
     addLab('recent');
     recents.forEach(d => addRow(d, DP_ICONS.folder));
-    addLab('browse');
   }
+  if (allRecents.length) addLab('browse');
   rows.forEach((d, i) => {
     const ico = atRoot ? (i === 0 ? DP_ICONS.home : DP_ICONS.drive) : DP_ICONS.folder;
     addRow(d, ico);
