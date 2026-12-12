@@ -7348,6 +7348,7 @@ function renderDirPicker(data){
     list.appendChild(nf);
   }
   if (tiles.length){
+    addLab('recent');
     const g = document.createElement('div');
     g.className = 'dp-tiles';
     tiles.forEach(d => {
@@ -7360,10 +7361,7 @@ function renderDirPicker(data){
     });
     list.appendChild(g);
   }
-  if (recents.length){
-    addLab('recent');
-    recents.forEach(d => addRow(d, DP_ICONS.folder));
-  }
+  recents.forEach(d => addRow(d, DP_ICONS.folder));
   if (allRecents.length) addLab('browse');
   rows.forEach((d, i) => {
     const ico = atRoot ? (i === 0 ? DP_ICONS.home : DP_ICONS.drive) : DP_ICONS.folder;
