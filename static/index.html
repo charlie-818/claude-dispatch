@@ -9555,6 +9555,21 @@ async function checkBuild(){
   } catch {}
   location.reload();
 }
+// Pin MY_BUILD to the build this page was actually served as, at load. Taking
+// it from the first periodic ping instead broke when a phone loaded the page,
+// slept before that ping, and woke after a deploy: the first ping returned the
+// NEW build, the stale tab marked it as "us" and never reloaded. The shell's
+// ETag is that same build hash; force-cache hands back the copy this page came
+// from (no revalidation), so its ETag names our build. No ETag → ping now.
+(async () => {
+  try {
+    const r = await fetch('/', {cache: 'force-cache', credentials: 'same-origin'});
+    const tag = (r.headers.get('ETag') || '').replace(/^W\//, '').replace(/"/g, '');
+    try { r.body && r.body.cancel(); } catch {}
+    if (tag && MY_BUILD === null) MY_BUILD = tag;
+  } catch {}
+  if (MY_BUILD === null) checkBuild();
+})();
 setInterval(() => { if (document.visibilityState === 'visible') checkBuild(); }, 60000);
 window.addEventListener('online', checkBuild);
 document.addEventListener('visibilitychange', () => {
