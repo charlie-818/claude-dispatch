@@ -49,6 +49,7 @@ from aiohttp import web
 
 import auth
 import frequent_prompts
+import usage_suggest
 import vault
 
 HERE = pathlib.Path(__file__).parent
@@ -5504,8 +5505,7 @@ async def _deliver_initial_prompt(sess, prompt, provider=DEFAULT_PROVIDER,
     return False
 
 
-@writes("spawn")
-async def api_spawn(request):
+async def _spawn_impl(request):
     """Open a brand-new agent pane in the iTerm window and hand back its UUID.
 
     `provider` picks which CLI the pane boots into — claude, codex or grok. It
@@ -5602,6 +5602,9 @@ async def api_spawn(request):
         asyncio.create_task(_deliver_initial_prompt(sess, initial_prompt, provider))
     print(f"  [spawn] new {provider} pane {uuid} in {scratch}", flush=True)
     return web.json_response({"uuid": uuid, "dir": scratch, "provider": provider})
+
+
+api_spawn = writes("spawn")(_spawn_impl)
 
 
 _AGENT_NOTE = """\
@@ -10196,6 +10199,9 @@ async def main(connection):
     app.router.add_post("/api/push/subscribe", api_push_subscribe)
     app.router.add_post("/api/push/unsubscribe", api_push_unsubscribe)
     app.router.add_post("/api/push/test", api_push_test)
+    usage_suggest.setup(app, spawn=_spawn_impl, guard=guard, writes=writes,
+                         fleet=lambda: _fleet_last, accounts=_claude_accounts,
+                         push=_push_all)
     app.router.add_get("/sw.js", serve_sw)
     # agent auth broker — phone side (passkey-gated)
     app.router.add_get("/api/integrations", api_integrations)
@@ -10259,6 +10265,7 @@ async def main(connection):
     _kick_history()                            # warm the history cache so first open is instant
     asyncio.create_task(_load_sampler())       # background CPU/GPU/thermal snapshot for /api/sysinfo
     asyncio.create_task(_bg_sampler())         # which chats still have a background shell alive
+    asyncio.create_task(usage_suggest.notify_loop())  # spare-usage push, at most once per 6h
 
     async def _normalize_once():
         await asyncio.sleep(2)                 # let APP settle after (re-)connect

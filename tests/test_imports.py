@@ -14,6 +14,7 @@ MODULES = [
     "icon",
     "import_auths",
     "export_auths",
+    "usage_suggest",
 ]
 
 
