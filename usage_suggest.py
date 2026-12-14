@@ -92,7 +92,9 @@ def _fleet_pane_state(uuid, fleet_rows):
 
 def visible_items(items, fleet_rows, limit=MAX_ITEMS):
     """status new|spawned items, spawned ones joined with live pane state,
-    sorted by score desc, capped at `limit`."""
+    sorted by score desc, capped at `limit`. A spawned item whose pane is
+    gone can't be run again or opened, so it's dropped — freeing its slot
+    for a new idea."""
     out = []
     for it in items or []:
         status = it.get("status")
@@ -101,6 +103,8 @@ def visible_items(items, fleet_rows, limit=MAX_ITEMS):
         row = dict(it)
         if status == "spawned":
             row["pane_state"] = _fleet_pane_state(it.get("pane_uuid"), fleet_rows)
+            if row["pane_state"] == "gone":
+                continue
         out.append(row)
     out.sort(key=lambda i: -(i.get("score") or 0))
     return out[:limit]
@@ -294,7 +298,7 @@ async def api_suggestions_scan(request):
     if _scan_proc is None or _scan_proc.poll() is not None:
         try:
             _scan_proc = subprocess.Popen(
-                [exe, "scan"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                [exe, "scan", "--more"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except Exception as e:
             return web.json_response(
                 {"error": f"{type(e).__name__}: {e}"}, status=500)

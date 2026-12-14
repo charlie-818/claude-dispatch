@@ -53,6 +53,15 @@ def test_visible_items_filters_and_sorts():
     assert spawned["pane_state"] == "working"
 
 
+def test_visible_items_drops_spawned_with_gone_pane():
+    items = [
+        {"id": "a", "status": "new", "score": 10, "title": "fresh"},
+        {"id": "b", "status": "spawned", "score": 90, "pane_uuid": "DEAD"},
+        {"id": "c", "status": "spawned", "score": 80, "pane_uuid": None},
+    ]
+    assert [i["id"] for i in us.visible_items(items, [])] == ["a"]
+
+
 def test_visible_items_caps_at_limit():
     items = [{"id": str(i), "status": "new", "score": i} for i in range(20)]
     out = us.visible_items(items, [])
