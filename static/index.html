@@ -787,6 +787,15 @@
   .dp-sug-needs-input{color:var(--amber)}
   .dp-sug-rescan{align-self:flex-end;background:transparent;border:none;
     color:var(--dim);font:600 12px var(--ui);cursor:pointer;padding:4px 6px}
+  /* per-repo grouping inside the expanded panel: name + thesis + next + ideas */
+  .dp-sug-group{display:flex;flex-direction:column;gap:4px;margin-top:6px}
+  .dp-sug-group:first-of-type{margin-top:0}
+  .dp-sug-repo-name{font:600 14px var(--ui);color:var(--fg)}
+  .dp-sug-thesis{font:12px var(--ui);color:var(--dim);cursor:pointer}
+  .dp-sug-clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
+    overflow:hidden}
+  .dp-sug-progress{font:12px var(--ui);color:var(--dim)}
+  .dp-sug-next{font:12px var(--ui);color:var(--dim)}
   /* zero the sheet's own bottom padding while the picker is up so the bar can
      sit flush against the very bottom of the screen */
   #sheet.dp{padding-bottom:0}
@@ -7481,7 +7490,7 @@ async function loadSuggestions(box){
   };
   panel.appendChild(rescan);
 
-  items.forEach(it => {
+  function buildItemRow(it){
     const row = document.createElement('div');
     row.className = 'dp-row dp-sug-item';
     const main = document.createElement('div');
@@ -7522,7 +7531,46 @@ async function loadSuggestions(box){
       };
       row.append(run, dismiss);
     }
-    panel.appendChild(row);
+    return row;
+  }
+
+  (data.repos || []).forEach(repo => {
+    const group = document.createElement('div');
+    group.className = 'dp-sug-group';
+    if (repo.repo_name && repo.repo_name !== 'other'){
+      const name = document.createElement('div');
+      name.className = 'dp-sug-repo-name';
+      name.textContent = repo.repo_name;
+      group.appendChild(name);
+    }
+    let progressEl = null;
+    if (repo.thesis){
+      const thesis = document.createElement('div');
+      thesis.className = 'dp-sug-thesis dp-sug-clamp';
+      thesis.textContent = repo.thesis;
+      if (repo.progress){
+        progressEl = document.createElement('div');
+        progressEl.className = 'dp-sug-progress';
+        progressEl.textContent = repo.progress;
+        progressEl.style.display = 'none';
+      }
+      thesis.onclick = e => {
+        e.stopPropagation();
+        const open = thesis.classList.toggle('dp-sug-clamp-open');
+        thesis.classList.toggle('dp-sug-clamp', !open);
+        if (progressEl) progressEl.style.display = open ? '' : 'none';
+      };
+      group.appendChild(thesis);
+      if (progressEl) group.appendChild(progressEl);
+    }
+    if (repo.next){
+      const next = document.createElement('div');
+      next.className = 'dp-sug-next';
+      next.textContent = 'next → ' + repo.next;
+      group.appendChild(next);
+    }
+    (repo.items || []).forEach(it => group.appendChild(buildItemRow(it)));
+    panel.appendChild(group);
   });
 
   head.onclick = () => {

@@ -142,3 +142,87 @@ def test_cli_installed_false_when_missing(monkeypatch):
     monkeypatch.setattr(us.shutil, "which", lambda name: None)
     monkeypatch.setattr(us.os.path, "isfile", lambda path: False)
     assert us.cli_installed() is False
+
+
+def test_grouped_repos_nests_items_by_rank():
+    data = {
+        "repos": [
+            {"key": "r1", "repo_name": "repo-one", "thesis": "do the thing",
+             "next": "ship it"},
+            {"key": "r2", "repo_name": "repo-two", "thesis": None, "next": None},
+        ],
+        "items": [
+            {"id": "a", "status": "new", "score": 50, "repo_key": "r1"},
+            {"id": "b", "status": "new", "score": 10, "repo_key": "r2"},
+        ],
+    }
+    groups = us.grouped_repos(data, [])
+    assert [g["repo_name"] for g in groups] == ["repo-one", "repo-two"]
+    assert [i["id"] for i in groups[0]["items"]] == ["a"]
+    assert [i["id"] for i in groups[1]["items"]] == ["b"]
+
+
+def test_grouped_repos_drops_empty_thesisless_repo():
+    data = {
+        "repos": [{"key": "r1", "repo_name": "empty", "thesis": None}],
+        "items": [],
+    }
+    assert us.grouped_repos(data, []) == []
+
+
+def test_grouped_repos_keeps_repo_with_thesis_but_no_items():
+    data = {
+        "repos": [{"key": "r1", "repo_name": "quiet", "thesis": "steady state"}],
+        "items": [],
+    }
+    groups = us.grouped_repos(data, [])
+    assert len(groups) == 1
+    assert groups[0]["items"] == []
+
+
+def test_grouped_repos_caps_at_limit():
+    data = {
+        "repos": [{"key": f"r{i}", "repo_name": f"repo{i}", "thesis": "x"}
+                  for i in range(8)],
+        "items": [],
+    }
+    groups = us.grouped_repos(data, [], limit=6)
+    assert len(groups) == 6
+
+
+def test_grouped_repos_other_group_for_unknown_repo_key():
+    data = {
+        "repos": [{"key": "r1", "repo_name": "known", "thesis": "x"}],
+        "items": [
+            {"id": "a", "status": "new", "score": 10, "repo_key": "r1"},
+            {"id": "b", "status": "new", "score": 20, "repo_key": "unknown"},
+            {"id": "c", "status": "new", "score": 30},   # no repo_key at all
+        ],
+    }
+    groups = us.grouped_repos(data, [])
+    other = next(g for g in groups if g["repo_name"] == "other")
+    assert other["thesis"] is None
+    assert {i["id"] for i in other["items"]} == {"b", "c"}
+
+
+def test_grouped_repos_no_repos_key_falls_back_to_other():
+    groups = us.grouped_repos({"items": [{"id": "a", "status": "new"}]}, [])
+    assert len(groups) == 1
+    assert groups[0]["repo_name"] == "other"
+
+
+def test_notify_body_leads_with_top_repo_next():
+    usage = {"spare_pct": 50}
+    items = [{"id": "a", "title": "x"}, {"id": "b", "title": "y"},
+              {"id": "c", "title": "z"}]
+    repos = [{"repo_name": "tokenized-staking", "next": "wire up slashing"}]
+    body = us.notify_body(usage, items, repos)
+    assert body == "tokenized-staking: wire up slashing · 3 ideas"
+
+
+def test_notify_body_falls_back_when_no_next():
+    usage = {"best_account": 1, "spare_pct": 69.6}
+    items = [{"id": "a", "title": "Fix failing CI on vaulto-app#41"}]
+    repos = [{"repo_name": "tokenized-staking", "next": None}]
+    body = us.notify_body(usage, items, repos)
+    assert body.startswith("acct 1: ~70% of week unused")

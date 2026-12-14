@@ -130,7 +130,38 @@ def notify_decision(usage, items, notified_ids, last_notify_at, now):
     return True, eligible
 
 
-def notify_body(usage, eligible_items):
+def grouped_repos(data, fleet_rows, limit=6):
+    """Nest `visible_items` under their repo (data["repos"], ordered by
+    rank), capped at `limit` repos; unmatched items trail in an "other"
+    group. Repos with no visible items and no thesis are dropped."""
+    repos_meta = data.get("repos") or []
+    all_items = visible_items(data.get("items") or [], fleet_rows)
+    known_keys = {r.get("key") for r in repos_meta}
+    by_key = {}
+    for it in all_items:
+        by_key.setdefault(it.get("repo_key"), []).append(it)
+    groups = []
+    for r in repos_meta:
+        items = by_key.get(r.get("key"), [])
+        if not items and r.get("thesis") is None:
+            continue
+        g = dict(r)
+        g["items"] = items
+        groups.append(g)
+        if len(groups) >= limit:
+            break
+    other_items = [it for it in all_items if it.get("repo_key") not in known_keys]
+    if other_items:
+        groups.append({"repo_name": "other", "thesis": None, "items": other_items})
+    return groups
+
+
+def notify_body(usage, eligible_items, repos=None):
+    top_repo = repos[0] if repos else None
+    if top_repo and top_repo.get("next"):
+        n = len(eligible_items)
+        return (f"{top_repo.get('repo_name')}: {top_repo.get('next')}"
+                f" · {n} idea{'' if n == 1 else 's'}")
     top = eligible_items[0]
     rest = len(eligible_items) - 1
     acct = usage.get("best_account")
@@ -185,9 +216,11 @@ async def api_suggestions(request):
     usage = data.get("usage") or {}
     fleet_rows = ((FLEET() if FLEET else None) or {}).get("rows") or []
     items = visible_items(data.get("items") or [], fleet_rows)
+    repos = grouped_repos(data, fleet_rows)
     return web.json_response({
         "usage": usage,
         "items": items,
+        "repos": repos,
         "generated_at": data.get("generated_at"),
         "cli_installed": cli_installed(),
         "scanning": _scan_proc is not None and _scan_proc.poll() is None,
@@ -289,10 +322,11 @@ async def notify_loop():
             data, _ = read_suggestions()
             usage = data.get("usage") or {}
             items = data.get("items") or []
+            repos = data.get("repos") or []
             should, eligible = notify_decision(
                 usage, items, _notified_ids, _last_notify_at, time.time())
             if should and PUSH:
-                body = notify_body(usage, eligible)
+                body = notify_body(usage, eligible, repos)
                 await PUSH({"title": "Spare Claude usage", "body": body[:180],
                             "tag": "usage-suggest"})
                 _last_notify_at = time.time()
