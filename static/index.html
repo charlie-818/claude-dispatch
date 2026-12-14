@@ -827,24 +827,6 @@
   .rp-go{flex:1;white-space:nowrap;background:rgba(255,107,97,.18);
     border-color:var(--red);color:var(--red)}
   .rp-go:active{background:rgba(255,107,97,.28)}
-  /* Agent picker — which client the new pane boots into. It lives in the same
-     sheet as the folder choice so starting an agent stays one decision, one tap:
-     pick who, click through to where, Start here. The tiles wear the same block
-     sprites the yard uses, so the pane you get looks like the tile you picked. */
-  .ap{display:flex;gap:7px;margin-bottom:10px}
-  .ap-opt{flex:1;display:flex;flex-direction:column;align-items:center;gap:5px;
-    background:var(--panel3);border:1px solid var(--line2);border-radius:var(--r);
-    padding:9px 4px 8px;cursor:pointer;color:var(--fg2);font:600 12px var(--ui)}
-  .ap-opt .clawd{position:static;transform:none;width:30px;height:27px}
-  .ap-opt.p-codex .clawd{--skin:#f3f1ec;--skin-dark:#cac6bd}
-  .ap-opt.p-grok  .clawd{--skin:#7f8a9c;--skin-dark:#59626f}
-  /* the sprite's face is cut out in the page background, so the tile must sit on
-     that same ground for the mark to read — hence the swap on select, not a tint */
-  .ap-opt .clawd .eye{fill:var(--panel3)}
-  .ap-opt[aria-pressed="true"]{border-color:#d77757;color:var(--fg);
-    background:rgba(215,119,87,.14)}
-  .ap-opt[aria-pressed="true"] .clawd .eye{fill:#2e1b13}
-  .ap-opt:active{background:var(--line2)}
   .c-dim{color:var(--dim)} .c-green{color:var(--green)} .c-red{color:var(--red)}
   .c-amber{color:var(--amber)} .c-blue{color:var(--blue)} .c-violet{color:var(--violet)}
   .c-cyan{color:var(--cyan)} .c-sel{color:var(--fg);font-weight:600}
@@ -7288,34 +7270,11 @@ function renderDirPicker(data){
   body.innerHTML = '';
   const atRoot = !data.path;
 
-  // who runs — only the clients this host actually has
+  // who runs — the Settings choice, if this host still has that client
   const agents = data.agents || ['claude'];
   if (!agents.includes(SPAWN_AGENT)) SPAWN_AGENT = agents[0] || 'claude';
 
-  // One agent installed is no choice at all, so the row is dropped rather than
-  // shown as a single dead tile.
-  if (agents.length > 1){
-    const ap = document.createElement('div');
-    ap.className = 'ap';
-    agents.forEach(a => {
-      const b = document.createElement('button');
-      b.className = 'ap-opt p-' + a;
-      b.setAttribute('aria-pressed', String(a === SPAWN_AGENT));
-      b.innerHTML = (SPRITES[a] || SPRITES.claude)
-                  + '<span>' + esc(AGENT_LABEL[a] || a) + '</span>';
-      b.onclick = () => {
-        buzz(8);
-        SPAWN_AGENT = a;
-        try { localStorage.setItem('spawnAgent', a); } catch(_){}
-        // re-flag in place: re-rendering the sheet would throw away the folder
-        // you have already clicked down into
-        ap.querySelectorAll('.ap-opt').forEach((o, i) =>
-          o.setAttribute('aria-pressed', String(agents[i] === a)));
-      };
-      ap.appendChild(b);
-    });
-    body.appendChild(ap);
-  }
+  // Which agent to launch is picked in Settings (Default agent), not here.
 
   // The two most recent folders get big side-by-side tiles; the rest of the
   // recents list below. Both are shown A–Z, not by recency: sorted by recency
