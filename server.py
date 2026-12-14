@@ -68,6 +68,10 @@ STALE = 90                       # Claude fleet json older than this is dropped
 STALE_GENERIC = 4 * 3600
 STALE_ENDED = 15 * 60            # keep a finished row long enough to review it
 _FLEET_BY_TTY = {}               # /dev/ttysNNN -> record, for panes with no session id
+_FLEET_BY_SID = {}               # Claude session id -> its freshest record
+_TTY_SID = {}                    # /dev/ttysNNN -> session id of the claude running on it
+_PANE_TTY = {}                   # iTerm pane uuid -> its /dev/ttysNNN, seen by _fleet_row
+CLAUDE_SESSIONS_DIR = os.path.expanduser("~/.claude/sessions")
 _STARTED = time.time()           # process start, for /api/sysinfo uptime
 
 # The interactive agent CLIs this fleet tracks. All three write the same shape of
@@ -2735,6 +2739,44 @@ def session_start(transcript, fallback):
     return fallback
 
 
+def read_claude_ttys():
+    """Which Claude session each terminal is running, straight from the process.
+
+    Claude registers every live CLI in ~/.claude/sessions/<pid>.json with its
+    session id; ps gives that pid's tty. A fleet record only knows its pane from
+    the ITERM_SESSION_ID the process inherited at launch, and that goes stale
+    the moment iTerm restores its windows (a crash, a force-quit): the panes
+    come back with new ids while the claude inside keeps the old one, so the
+    record names a pane that no longer exists and the live pane shows no state,
+    model or agents. The tty survives the restore, so it is the ground truth."""
+    _TTY_SID.clear()
+    try:
+        names = os.listdir(CLAUDE_SESSIONS_DIR)
+    except OSError:
+        return
+    sids = {}
+    for n in names:
+        if not (n.endswith(".json") and n[:-5].isdigit()):
+            continue
+        try:
+            sid = json.load(open(os.path.join(CLAUDE_SESSIONS_DIR, n))).get("sessionId")
+        except Exception:
+            continue
+        if sid:
+            sids[n[:-5]] = sid
+    if not sids:
+        return
+    try:
+        ps = subprocess.run(["ps", "-o", "pid=,tty=", "-p", ",".join(sids)],
+                            capture_output=True, text=True, timeout=3).stdout
+    except Exception:
+        return
+    for line in ps.splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[1].startswith("ttys") and parts[0] in sids:
+            _TTY_SID["/dev/" + parts[1]] = sids[parts[0]]
+
+
 def read_fleet_files():
     """Status dumps written by ~/.claude/statusline.sh + cc-active.sh.
 
@@ -2742,6 +2784,8 @@ def read_fleet_files():
     """
     now, out = time.time(), {}
     _FLEET_BY_TTY.clear()
+    _FLEET_BY_SID.clear()
+    read_claude_ttys()
     for p in glob.glob(os.path.join(FLEET_DIR, "*.json")):
         try:
             mt = os.path.getmtime(p)
@@ -2770,6 +2814,13 @@ def read_fleet_files():
             STALE_ENDED if state == "ended" else STALE_GENERIC)
         if now - max(mt, state_mt or mt) > limit:
             continue
+        # SessionEnd stamps "ended", but a chat can carry on in the same session
+        # (resumed in place, or iTerm killed under a claude that lived on). Its
+        # statusline still rendering well after the stamp means it is alive —
+        # otherwise the row stays "ended" forever and is never re-checked.
+        if (state == "ended" and provider == DEFAULT_PROVIDER and state_mt
+                and mt - state_mt > 10):
+            state = "idle"
         pane = d.get("iterm_pane") or ""
         uuid = pane.split(":")[-1].upper() if ":" in pane else ""
         cw = d.get("context_window") or {}
@@ -2868,6 +2919,11 @@ def read_fleet_files():
         # glob happened to yield last would win — often the dead one, so the pane
         # showed a finished chat's prompts, lines and cost. The live chat is the
         # one whose record was written most recently, so freshest wins.
+        if provider == DEFAULT_PROVIDER:
+            sid = d.get("session_id") or key
+            prev = _FLEET_BY_SID.get(sid)
+            if prev is None or mt >= prev["mtime"]:
+                _FLEET_BY_SID[sid] = row
         if uuid:
             prev = out.get(uuid)
             if prev is None or mt >= prev["mtime"]:
@@ -2877,7 +2933,24 @@ def read_fleet_files():
             prev = _FLEET_BY_TTY.get(key)
             if prev is None or mt >= prev["mtime"]:
                 _FLEET_BY_TTY[key] = row
+    # The claude process on a pane's tty outranks the pane id a record carries
+    # (see read_claude_ttys) — re-key every pane we know the tty of.
+    for uuid, tty in _PANE_TTY.items():
+        rec = _FLEET_BY_SID.get(_TTY_SID.get(tty) or "")
+        if rec:
+            out[uuid] = rec
     return out
+
+
+def fleet_record_for(uuid, tty, files):
+    """This pane's record: by the claude on its tty first, then by pane id,
+    then by a tty-only record (a hook child that lost ITERM_SESSION_ID)."""
+    if tty:
+        _PANE_TTY[uuid] = tty
+        rec = _FLEET_BY_SID.get(_TTY_SID.get(tty) or "")
+        if rec:
+            return rec
+    return files.get(uuid) or _FLEET_BY_TTY.get(tty)
 
 
 # A subagent (Task/Agent tool call) gets its own transcript under
@@ -3771,7 +3844,7 @@ async def _fleet_row(uuid, s, files):
             job, cwd, tty = "", "", ""
         else:
             job, cwd, tty = job_r or "", cwd_r or "", tty_r or ""
-        f = files.get(uuid) or _FLEET_BY_TTY.get(tty)
+        f = fleet_record_for(uuid, tty, files)
         provider = (f or {}).get("provider") or pane_provider(uuid, job, txt)
         if not provider:
             return None                   # hide scratch shells entirely
