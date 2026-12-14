@@ -765,8 +765,6 @@
   .dp-lab{font:600 10px var(--ui);letter-spacing:.08em;text-transform:uppercase;
     color:var(--dim);padding:10px 4px 3px}
   /* compact "N ideas · headline" row — opens the dedicated ideas sheet */
-  .dp-ideas-row{margin-bottom:2px;justify-content:space-between}
-  .dp-ideas-row .dp-name{white-space:normal}
 
   /* ── ideas sheet — full-text usage suggestions, opened over the same
      #sheet/#sheet-body the picker uses, via openIdeasSheet() ───────── */
@@ -7401,14 +7399,6 @@ function renderDirPicker(data){
     };
     list.appendChild(nf);
   }
-  if (atRoot){
-    const sugRow = document.createElement('button');
-    sugRow.type = 'button';
-    sugRow.className = 'dp-row dp-ideas-row';
-    sugRow.style.display = 'none';          // hidden until the fetch says otherwise
-    list.appendChild(sugRow);
-    loadIdeasRow(sugRow);
-  }
   if (tiles.length){
     const g = document.createElement('div');
     g.className = 'dp-tiles';
@@ -7493,21 +7483,6 @@ function updateIdeasFab(){
   const n = any ? (d.items || []).filter(i => i.status === 'new').length : 0;
   const badge = document.getElementById('ideasbadge');
   if (badge){ badge.textContent = n; badge.style.display = n ? '' : 'none'; }
-}
-
-// Compact row inside the folder picker — replaces the old cramped expandable
-// block. Tapping it opens the full ideas sheet instead of unfolding in place.
-async function loadIdeasRow(row){
-  const d = await loadSuggestionsData();
-  if (openKind !== 'dir' || !ideasAny(d)) return;    // sheet moved on, or nothing to show
-  const n = (d.items || []).filter(i => i.status === 'new').length;
-  const headline = (d.usage && d.usage.headline) || '';
-  row.innerHTML = '<span class="dp-name"><span class="material-symbols-rounded" aria-hidden="true" style="font-size:18px;vertical-align:-4px;margin-right:4px">lightbulb</span>' + n
-                 + ' idea' + (n === 1 ? '' : 's')
-                 + (headline ? ' · ' + esc(headline) : '') + '</span>'
-                 + DP_ICONS.chev;
-  row.style.display = '';
-  row.onclick = () => openIdeasSheet();
 }
 
 /* Dedicated ideas sheet. Rendered into the SAME #sheet/#sheet-body the
