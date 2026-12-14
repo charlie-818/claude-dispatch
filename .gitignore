@@ -64,3 +64,6 @@ ensure.out
 # Files uploaded from a phone into a pane's working dir
 .dispatch-uploads/
 uploads/
+conn.log
+conn.log.1
+.conn_alive
