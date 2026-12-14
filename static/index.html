@@ -7728,13 +7728,48 @@ function autosize(){
   // Write the height only when it actually changes. An unchanged assignment is
   // still a style write, and on iOS it is enough to re-run the browser's
   // scroll-to-caret while the keyboard is up.
-  if (h !== lastH){ input.style.height = h + 'px'; lastH = h; }
+  if (h !== lastH){ input.style.height = h + 'px'; lastH = h; syncComposerKb(); }
   // A scrollbar only ever belongs on a box that has hit its cap. Below the cap
   // an overflowing box also means the browser owns the scroll position, which
   // is what made it lurch after every pause.
   const ov = need > 132 ? 'auto' : 'hidden';
   if (ov !== lastOv){ input.style.overflowY = ov; lastOv = ov; }
 }
+/* Keep the composer riding on top of the soft keyboard. The keyboard shrinks
+   only the VISUAL viewport; the page stays full height and iOS pans the whole
+   document up to show the focused box. That pan is recomputed whenever the box
+   changes height — growing to a second line re-ran it, and sometimes it landed
+   short (or reset to 0), dropping the bar behind the keyboard mid-sentence.
+   Instead, while the box has focus and a keyboard is up, size the page to the
+   visible slice and undo the pan: the bar then sits at the visible bottom by
+   layout alone, and growing it just shrinks the pane above. */
+let syncComposerKb = () => {};
+(function composerKeyboard(){
+  const vv = window.visualViewport;
+  if (!vv) return;
+  const body = document.body;
+  let raf = 0, on = false;
+  const apply = () => {
+    raf = 0;
+    const kb = window.innerHeight - vv.height;
+    const want = kb > 40 && document.activeElement === input;
+    if (want){
+      body.style.boxSizing = 'border-box';
+      body.style.paddingBottom = '0px';      // the keyboard covers the home-indicator inset
+      body.style.height = vv.height + 'px';
+      if (window.scrollY || vv.offsetTop) window.scrollTo(0, 0);
+      on = true;
+    } else if (on){
+      body.style.boxSizing = body.style.paddingBottom = body.style.height = '';
+      on = false;
+    }
+  };
+  syncComposerKb = () => { if (!raf) raf = requestAnimationFrame(apply); };
+  vv.addEventListener('resize', syncComposerKb);
+  vv.addEventListener('scroll', syncComposerKb);
+  input.addEventListener('focus', syncComposerKb);
+  input.addEventListener('blur', () => setTimeout(syncComposerKb, 50));
+})();
 input.addEventListener('input', () => {
   // Enabled whenever the pane can take input — an empty box still submits
   // whatever Claude has pre-filled in the pane (see send()).
