@@ -764,6 +764,29 @@
   .dp-tile .dp-name{flex:none;width:100%}
   .dp-lab{font:600 10px var(--ui);letter-spacing:.08em;text-transform:uppercase;
     color:var(--dim);padding:10px 4px 3px}
+  /* usage-suggestion block — collapsible, sits above the recent-folder tiles */
+  .dp-sug{margin-bottom:2px}
+  .dp-sug-head{justify-content:space-between}
+  .dp-sug-head .dp-chev{transition:transform .15s}
+  .dp-sug-head.dp-sug-open .dp-chev{transform:rotate(90deg)}
+  .dp-sug-panel{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+  .dp-sug-item{align-items:flex-start;cursor:default}
+  .dp-sug-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+  .dp-sug-title{font:600 14px var(--ui);color:var(--fg);overflow:hidden;
+    text-overflow:ellipsis;white-space:nowrap}
+  .dp-sug-sub{font:12px var(--ui);color:var(--dim);overflow:hidden;
+    text-overflow:ellipsis;white-space:nowrap}
+  .dp-sug-run{flex:none;background:var(--blue);color:#06172e;border:none;
+    border-radius:var(--r);padding:8px 12px;font:700 12px var(--ui);cursor:pointer}
+  .dp-sug-run:disabled{opacity:.5}
+  .dp-sug-x{flex:none;background:transparent;border:none;color:var(--dim);
+    font:16px var(--ui);cursor:pointer;padding:4px 6px;line-height:1}
+  .dp-sug-dot{flex:none;font:600 11px var(--ui);color:var(--dim);padding:4px 8px;
+    border-radius:999px;background:var(--panel3);border:1px solid var(--line2)}
+  .dp-sug-working{color:var(--blue)}
+  .dp-sug-needs-input{color:var(--amber)}
+  .dp-sug-rescan{align-self:flex-end;background:transparent;border:none;
+    color:var(--dim);font:600 12px var(--ui);cursor:pointer;padding:4px 6px}
   /* zero the sheet's own bottom padding while the picker is up so the bar can
      sit flush against the very bottom of the screen */
   #sheet.dp{padding-bottom:0}
@@ -7347,6 +7370,13 @@ function renderDirPicker(data){
     };
     list.appendChild(nf);
   }
+  if (atRoot){
+    const sugBox = document.createElement('div');
+    sugBox.className = 'dp-sug';
+    sugBox.style.display = 'none';          // hidden until the fetch says otherwise
+    list.appendChild(sugBox);
+    loadSuggestions(sugBox);
+  }
   if (tiles.length){
     addLab('recent');
     const g = document.createElement('div');
@@ -7404,6 +7434,103 @@ function renderDirPicker(data){
   };
   foot.append(back, start);
   body.appendChild(foot);
+}
+
+// "spare Claude usage" ideas, fetched lazily when the folder picker opens.
+// A no-op if the backing `manage-usage` CLI isn't installed and there's
+// nothing cached to show.
+async function loadSuggestions(box){
+  let data;
+  try {
+    const r = await fetch('/api/suggestions');
+    if (!r.ok) return;
+    data = await r.json();
+  } catch(_){ return; }
+  const items = data.items || [];
+  if (!items.length && !data.cli_installed) return;   // nothing to offer at all
+  const newCount = items.filter(i => i.status === 'new').length;
+  box.innerHTML = '';
+  box.style.display = '';
+
+  const head = document.createElement('button');
+  head.type = 'button';
+  head.className = 'dp-row dp-sug-head';
+  const headline = (data.usage && data.usage.headline) || '';
+  head.innerHTML = '<span class="dp-name">\u{1F4A1} ' + newCount
+                  + ' idea' + (newCount === 1 ? '' : 's')
+                  + (headline ? ' · ' + esc(headline) : '') + '</span>'
+                  + DP_ICONS.chev;
+  box.appendChild(head);
+
+  const panel = document.createElement('div');
+  panel.className = 'dp-sug-panel';
+  panel.style.display = 'none';
+  box.appendChild(panel);
+
+  const dotLabel = {working: 'running', 'needs-input': 'needs you',
+                    idle: 'idle', gone: 'done'};
+  const rescan = document.createElement('button');
+  rescan.type = 'button';
+  rescan.className = 'dp-sug-rescan';
+  rescan.textContent = data.scanning ? 'scanning…' : '↻ rescan';
+  rescan.disabled = !data.cli_installed || data.scanning;
+  rescan.onclick = async e => {
+    e.stopPropagation();
+    rescan.disabled = true; rescan.textContent = 'scanning…';
+    try { await post('/api/suggestions/scan', {}); toast('scanning for ideas…'); }
+    catch(err){ toast(String(err.message || err), true); }
+  };
+  panel.appendChild(rescan);
+
+  items.forEach(it => {
+    const row = document.createElement('div');
+    row.className = 'dp-row dp-sug-item';
+    const main = document.createElement('div');
+    main.className = 'dp-sug-main';
+    const sub = [it.repo_name, it.why].filter(Boolean).join(' · ');
+    main.innerHTML = '<span class="dp-sug-title">' + esc(it.title || '') + '</span>'
+                    + '<span class="dp-sug-sub">' + esc(sub) + '</span>';
+    row.appendChild(main);
+    if (it.status === 'spawned'){
+      const st = it.pane_state || 'gone';
+      const dot = document.createElement('span');
+      dot.className = 'dp-sug-dot dp-sug-' + st;
+      dot.textContent = dotLabel[st] || st;
+      row.appendChild(dot);
+    } else {
+      const run = document.createElement('button');
+      run.type = 'button'; run.className = 'dp-sug-run'; run.textContent = 'Run';
+      run.onclick = async e => {
+        e.stopPropagation();
+        run.disabled = true;
+        buzz(18);
+        try {
+          const r = await post('/api/suggestions/spawn', {id: it.id, provider: SPAWN_AGENT});
+          // same post-spawn path the picker itself uses after /api/spawn
+          PENDING_PANE = r.uuid;
+          toast('starting ' + (AGENT_LABEL[r.provider] || 'agent') + '…');
+          closeSheet();
+        } catch(err){ run.disabled = false; toast(String(err.message || err), true); }
+      };
+      const dismiss = document.createElement('button');
+      dismiss.type = 'button'; dismiss.className = 'dp-sug-x';
+      dismiss.textContent = '✕';
+      dismiss.onclick = async e => {
+        e.stopPropagation();
+        row.remove();
+        try { await post('/api/suggestions/dismiss', {id: it.id}); }
+        catch(err){ toast(String(err.message || err), true); }
+      };
+      row.append(run, dismiss);
+    }
+    panel.appendChild(row);
+  });
+
+  head.onclick = () => {
+    const open = panel.style.display === 'none';
+    panel.style.display = open ? '' : 'none';
+    head.classList.toggle('dp-sug-open', open);
+  };
 }
 
 /* Client-side filter of the current folder view. Substring match on lowercased

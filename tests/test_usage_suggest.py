@@ -1,0 +1,144 @@
+"""Usage suggestions: file read + filtering/sorting, fleet join, and the
+notify loop's pure decision logic."""
+import json
+import time
+
+import usage_suggest as us
+
+
+def _write(path, data):
+    path.write_text(json.dumps(data))
+
+
+def test_read_suggestions_missing_file(tmp_path):
+    data, mtime = us.read_suggestions(str(tmp_path / "nope.json"))
+    assert data == {}
+    assert mtime is None
+
+
+def test_read_suggestions_bad_json(tmp_path):
+    p = tmp_path / "suggestions.json"
+    p.write_text("not json")
+    data, mtime = us.read_suggestions(str(p))
+    assert data == {}
+    assert mtime is None
+
+
+def test_read_suggestions_caches_on_mtime(tmp_path):
+    p = tmp_path / "suggestions.json"
+    _write(p, {"usage": {"spare_pct": 1}})
+    data, mtime = us.read_suggestions(str(p))
+    assert data["usage"]["spare_pct"] == 1
+    # even if we rewrite with the same mtime second-resolution, cache key is
+    # (path, mtime_ns) so a real change is always picked up
+    _write(p, {"usage": {"spare_pct": 2}})
+    data2, mtime2 = us.read_suggestions(str(p))
+    assert data2["usage"]["spare_pct"] == 2
+
+
+def test_visible_items_filters_and_sorts():
+    items = [
+        {"id": "a", "status": "new", "score": 10, "title": "low"},
+        {"id": "b", "status": "new", "score": 90, "title": "high"},
+        {"id": "c", "status": "dismissed", "score": 99, "title": "hidden"},
+        {"id": "d", "status": "done", "score": 99, "title": "hidden2"},
+        {"id": "e", "status": "spawned", "score": 50, "title": "mid",
+         "pane_uuid": "UUID-1"},
+    ]
+    fleet_rows = [{"uuid": "UUID-1", "state": "working", "prompt": None}]
+    out = us.visible_items(items, fleet_rows)
+    ids = [i["id"] for i in out]
+    assert ids == ["b", "e", "a"]            # dismissed/done excluded, score desc
+    spawned = next(i for i in out if i["id"] == "e")
+    assert spawned["pane_state"] == "working"
+
+
+def test_visible_items_caps_at_limit():
+    items = [{"id": str(i), "status": "new", "score": i} for i in range(20)]
+    out = us.visible_items(items, [])
+    assert len(out) == us.MAX_ITEMS
+    assert out[0]["id"] == "19"              # highest score first
+
+
+def test_fleet_pane_state_needs_input():
+    rows = [{"uuid": "U1", "state": "idle", "prompt": {"text": "approve?"}}]
+    assert us._fleet_pane_state("U1", rows) == "needs-input"
+
+
+def test_fleet_pane_state_idle_working_gone():
+    rows = [{"uuid": "U1", "state": "working", "prompt": None},
+             {"uuid": "U2", "state": "idle", "prompt": None},
+             {"uuid": "U3", "state": "ended", "prompt": None}]
+    assert us._fleet_pane_state("U1", rows) == "working"
+    assert us._fleet_pane_state("U2", rows) == "idle"
+    assert us._fleet_pane_state("U3", rows) == "gone"      # pane closed
+    assert us._fleet_pane_state("U-missing", rows) == "gone"
+    assert us._fleet_pane_state(None, rows) == "gone"
+
+
+def test_eligible_for_notify_requires_spare_capacity():
+    usage = {"spare_pct": 10, "recommend_spawn": 2}
+    items = [{"id": "a", "status": "new", "score": 80}]
+    assert us.eligible_for_notify(usage, items, set()) == []
+
+
+def test_eligible_for_notify_requires_recommend_spawn():
+    usage = {"spare_pct": 50, "recommend_spawn": 0}
+    items = [{"id": "a", "status": "new", "score": 80}]
+    assert us.eligible_for_notify(usage, items, set()) == []
+
+
+def test_eligible_for_notify_filters_status_score_and_dedupe():
+    usage = {"spare_pct": 50, "recommend_spawn": 1}
+    items = [
+        {"id": "a", "status": "new", "score": 80},
+        {"id": "b", "status": "new", "score": 40},      # below threshold
+        {"id": "c", "status": "spawned", "score": 90},  # wrong status
+        {"id": "d", "status": "new", "score": 70},       # already notified
+    ]
+    out = us.eligible_for_notify(usage, items, {"d"})
+    assert [i["id"] for i in out] == ["a"]
+
+
+def test_notify_decision_cooldown():
+    usage = {"spare_pct": 50, "recommend_spawn": 1}
+    items = [{"id": "a", "status": "new", "score": 80, "title": "fix CI"}]
+    now = time.time()
+    should, eligible = us.notify_decision(usage, items, set(), now - 3600, now)
+    assert should is False                   # within 6h cooldown
+    assert eligible == []
+
+    should2, eligible2 = us.notify_decision(usage, items, set(), now - 7 * 3600, now)
+    assert should2 is True
+    assert [i["id"] for i in eligible2] == ["a"]
+
+
+def test_notify_decision_nothing_eligible():
+    usage = {"spare_pct": 50, "recommend_spawn": 1}
+    should, eligible = us.notify_decision(usage, [], set(), 0, time.time())
+    assert should is False
+    assert eligible == []
+
+
+def test_notify_body_with_account_and_more():
+    usage = {"best_account": 1, "spare_pct": 69.6}
+    items = [{"id": "a", "title": "Fix failing CI on vaulto-app#41"},
+             {"id": "b", "title": "other"},
+             {"id": "c", "title": "other2"}]
+    body = us.notify_body(usage, items)
+    assert body.startswith("acct 1: ~70% of week unused")
+    assert "Fix failing CI on vaulto-app#41" in body
+    assert "(+2 more)" in body
+
+
+def test_notify_body_falls_back_to_headline_without_account():
+    usage = {"headline": "Plenty of headroom this week"}
+    items = [{"id": "a", "title": "only one"}]
+    body = us.notify_body(usage, items)
+    assert body == "Plenty of headroom this week · only one"
+
+
+def test_cli_installed_false_when_missing(monkeypatch):
+    monkeypatch.setattr(us.shutil, "which", lambda name: None)
+    monkeypatch.setattr(us.os.path, "isfile", lambda path: False)
+    assert us.cli_installed() is False

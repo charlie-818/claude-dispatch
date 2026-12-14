@@ -22,6 +22,8 @@ vapid_public.txt
 .scan_cache.pkl
 .scan_cache.tmp
 .churn.json
+# Usage-suggestion push-notify dedupe state
+.usage_notified.json
 # Audit + runtime logs
 audit.log
 *.log
