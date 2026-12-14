@@ -1732,6 +1732,22 @@
   /* ── lock screen ───────────────────────────────────
      Covers everything until the passkey says otherwise. It is a cover, not a
      route: the fleet keeps its state underneath, so unlocking is instant. */
+  /* Connection pill: says which of the three it is when the app looks frozen —
+     the phone can't reach the server, a dropped socket is being redialled, or
+     the link is fine and the agent is just busy with what you sent. */
+  #conn{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 54px);z-index:80;
+    transform:translate(-50%,-8px);display:flex;align-items:center;gap:7px;
+    padding:6px 12px;border-radius:999px;border:1px solid var(--line2);
+    background:rgba(26,29,35,.92);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);
+    color:var(--fg2);font:600 12px var(--ui);letter-spacing:.02em;white-space:nowrap;
+    opacity:0;pointer-events:none;transition:opacity .2s,transform .2s}
+  #conn.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+  #conn .cd{width:8px;height:8px;border-radius:50%;background:var(--dim);flex:none}
+  #conn.c-re .cd,#conn.c-stuck .cd{background:var(--amber);animation:connpulse 1.2s ease-in-out infinite}
+  #conn.c-unreach .cd,#conn.c-off .cd{background:var(--red)}
+  #conn.c-busy .cd{background:var(--blue);animation:connpulse 1.2s ease-in-out infinite}
+  @keyframes connpulse{50%{opacity:.3}}
+  @media (prefers-reduced-motion: reduce){#conn .cd{animation:none!important}}
   #lock{position:fixed;inset:0;z-index:90;display:none;flex-direction:column;
     align-items:center;justify-content:center;gap:16px;padding:32px;
     background:var(--bg);text-align:center}
@@ -2126,7 +2142,7 @@ function reconcileCodexSettings(rows){
 }
 // which pane the session screen wants connected; survives socket drops so we can
 // auto-reconnect. null when we're not on a session (fleet/usage screen).
-let paneWantUuid = null, paneReconnectT = null;
+let paneWantUuid = null, paneReconnectT = null, paneTries = 0;
 
 const esc = s => String(s ?? '').replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
 
@@ -3044,6 +3060,197 @@ function status(msg){
   st.textContent = msg;
   st.style.display = 'flex';
 }
+
+/* ── connection state ─────────────────────────────────
+   "Doesn't seem like it's responding" has three different causes and they need
+   three different answers, so the pill names which one it is:
+     No network / Server unreachable — the phone can't get an HTTP ping through;
+     Reconnecting…                   — a socket dropped and is being redialled;
+     Server not updating             — socket fine, but the fleet build is stuck;
+     Agent busy                      — the link is fine, your message is queued
+                                       behind work the agent is still doing.
+   Liveness: both sockets push only on change, so the server also sends a small
+   {hb} frame every 10s. A socket that has carried one and then goes 30s silent
+   is dead even if readyState still says OPEN (a network switch or a Tailscale
+   re-path leaves exactly that zombie behind), and gets redialled.
+   Every outage the user could have seen is reported to /api/connlog once the
+   link is back, so conn.log can pin it on the server, Tailscale or the network. */
+const HB_STALE_MS = 30000, STUCK_AGE_S = 20;
+const CONN = { fleet: {at: 0, hb: false, age: 0}, pane: {at: 0, hb: false},
+               outage: null, unreach: false, offline: false, downSince: 0,
+               probeT: null, paintT: null, shown: '' };
+const sockOpen = w => !!(w && w.readyState === 1);
+function connTouch(ch, d){
+  const c = CONN[ch];
+  c.at = Date.now();
+  if (d && d.hb != null){ c.hb = true; if ('age' in d) c.age = +d.age || 0; }
+}
+// Only a socket that has proved it speaks {hb} can be judged by silence — an
+// older server never sends one, and a quiet pane on it is just quiet.
+function connStale(c, now, open){
+  return !!(open && c.hb && c.at && now - c.at > HB_STALE_MS);
+}
+function connView(s){
+  if (s.offline) return {k: 'off', t: 'No network'};
+  if (s.down && s.unreach) return {k: 'unreach', t: 'Server unreachable · tap to retry'};
+  if (s.down) return {k: 're', t: 'Reconnecting…'};
+  if (s.stuck) return {k: 'stuck', t: 'Server not updating'};
+  if (s.busy) return {k: 'busy', t: 'Agent busy · message queued'};
+  return null;
+}
+function connSnapshot(){
+  const uuid = current && current.uuid;
+  const onChat = document.getElementById('s-session').classList.contains('on');
+  return {
+    offline: CONN.offline,
+    down: (started && !sockOpen(fleetWS)) || (!!paneWantUuid && !sockOpen(paneWS)),
+    unreach: CONN.unreach,
+    stuck: sockOpen(fleetWS) && CONN.fleet.age > STUCK_AGE_S,
+    busy: !!uuid && onChat && stateOf(current) === 'working'
+          && pendingEchoes.some(e => e.uuid === uuid && !e.landed),
+  };
+}
+function connPaint(){
+  const el = document.getElementById('conn');
+  if (!el) return;
+  const s = connSnapshot();
+  if (s.down){ if (!CONN.downSince) CONN.downSince = Date.now(); }
+  else CONN.downSince = 0;
+  let v = connView(s);
+  // Every wake redials both sockets; one that lands within a beat is not news.
+  if (v && v.k === 're' && Date.now() - CONN.downSince < 1200){
+    clearTimeout(CONN.paintT);
+    CONN.paintT = setTimeout(connPaint, 1250);
+    v = null;
+  }
+  const key = v ? v.k + v.t : '';
+  if (key === CONN.shown) return;
+  CONN.shown = key;
+  el.className = v ? 'on c-' + v.k : '';
+  el.querySelector('.ct').textContent = v ? v.t : '';
+  el.setAttribute('aria-hidden', v ? 'false' : 'true');
+}
+function connLost(ch, cause, code){
+  // A page in the background is meant to lose its sockets; the resume redial
+  // (onResume) handles that and it is no outage.
+  if (document.visibilityState === 'hidden'){ connPaint(); return; }
+  let o = CONN.outage;
+  if (!o){
+    let build = '';
+    try { build = MY_BUILD || ''; } catch(e){}
+    o = CONN.outage = {ch, cause, code: code || null, lost_at: Date.now(), attempts: 0,
+                       ping_ok: 0, ping_fail: 0, offline: CONN.offline, hidden_ms: 0,
+                       hidAt: 0, build};
+    connProbe();
+  } else o.attempts++;
+  connPaint();
+}
+function connMaybeBack(){
+  const o = CONN.outage;
+  if (!o) return;
+  if (!sockOpen(fleetWS) || (paneWantUuid && !sockOpen(paneWS))) return;
+  const now = Date.now();
+  if (o.hidAt) o.hidden_ms += now - o.hidAt;
+  delete o.hidAt;
+  o.back_at = now;
+  CONN.outage = null; CONN.unreach = false;
+  clearTimeout(CONN.probeT);
+  // sub-2s blips are the normal cost of a redial, and an outage the user spent
+  // mostly in another app says nothing about the link
+  if (o.back_at - o.lost_at >= 2000 && o.hidden_ms < (o.back_at - o.lost_at) / 2) connReport(o);
+  connPaint();
+}
+/* While a socket is down, keep asking /api/ping (plain HTTP, no auth, no
+   iTerm2) whether the server is reachable at all. That splits "unreachable"
+   from "reconnecting" on screen, goes into the outage report, and — when HTTP
+   gets through but the socket hasn't — redials right away instead of waiting
+   out the backoff. */
+async function connProbe(){
+  clearTimeout(CONN.probeT);
+  const o = CONN.outage;
+  if (!o) return;
+  if (document.visibilityState === 'hidden'){ CONN.probeT = setTimeout(connProbe, 5000); return; }
+  const ac = new AbortController();
+  const t = setTimeout(() => ac.abort(), 4000);
+  let ok = false;
+  try { ok = (await fetch('/api/ping', {cache: 'no-store', signal: ac.signal})).ok; } catch(e){}
+  clearTimeout(t);
+  if (CONN.outage !== o) return;
+  if (ok){
+    o.ping_ok++; CONN.unreach = false;
+    ensureFleetLive(); ensurePaneLive();
+  } else {
+    o.ping_fail++; CONN.unreach = true;
+    if (CONN.offline) o.offline = true;
+  }
+  connPaint();
+  CONN.probeT = setTimeout(connProbe, ok ? 3000 : 5000);
+}
+function connReport(o){
+  let q = [];
+  try { q = JSON.parse(localStorage.getItem('connOutages') || '[]'); } catch(e){}
+  q.push(o);
+  try { localStorage.setItem('connOutages', JSON.stringify(q.slice(-20))); } catch(e){}
+  connFlush();
+}
+function connFlush(){
+  let q = [];
+  try { q = JSON.parse(localStorage.getItem('connOutages') || '[]'); } catch(e){}
+  if (!q.length) return;
+  fetch('/api/connlog', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                         body: JSON.stringify({outages: q})})
+    .then(r => {
+      if (!r.ok) return;
+      // drop only what was sent — an outage queued meanwhile stays for next time
+      try {
+        const now = JSON.parse(localStorage.getItem('connOutages') || '[]');
+        localStorage.setItem('connOutages', JSON.stringify(now.slice(q.length)));
+      } catch(e){}
+    }).catch(() => {});
+}
+function connRetry(){
+  if (!started) return;
+  tries = 0; connectFleet();
+  if (paneWantUuid) connectPane(paneWantUuid);
+  connProbe();
+}
+/* The watchdog. Runs only while the page is visible — hidden, the OS is
+   allowed to freeze everything, and onResume redials on the way back. */
+function connWatch(){
+  if (!started || document.visibilityState !== 'visible') return;
+  const now = Date.now();
+  if (connStale(CONN.fleet, now, sockOpen(fleetWS))){
+    connLost('fleet', 'stale');
+    tries = 0; connectFleet();
+  }
+  if (paneWantUuid && connStale(CONN.pane, now, sockOpen(paneWS))){
+    connLost('pane', 'stale');
+    connectPane(paneWantUuid);
+  }
+  connPaint();
+}
+setInterval(connWatch, 2000);
+window.addEventListener('offline', () => {
+  CONN.offline = true;
+  if (CONN.outage) CONN.outage.offline = true;
+  connPaint();
+});
+// Back on a network — very likely a DIFFERENT one (Wi-Fi ↔ cellular), and a
+// socket opened on the old one is dead whatever readyState says. Redial now.
+window.addEventListener('online', () => {
+  CONN.offline = false;
+  if (started){
+    tries = 0; connectFleet();
+    if (paneWantUuid) connectPane(paneWantUuid);
+  }
+  connPaint();
+});
+document.addEventListener('visibilitychange', () => {
+  const o = CONN.outage;
+  if (!o) return;
+  if (document.visibilityState === 'hidden') o.hidAt = Date.now();
+  else if (o.hidAt){ o.hidden_ms += Date.now() - o.hidAt; o.hidAt = 0; }
+});
 
 /* ── clawd sprite + engine ─────────────────────────────
    Vector clawd: the eyes are the black gaps of the block-guy, kept as bg-coloured
@@ -4187,11 +4394,13 @@ function connectFleet(){
   let opened = false;
   ws.onopen  = () => { opened = true; tries = 0; lastContact = Date.now();
                        unlockUI(); document.getElementById('brand').classList.add('live');
-                       loadDevices(); status('connected, waiting for data…'); };
+                       loadDevices(); status('connected, waiting for data…');
+                       connTouch('fleet'); connMaybeBack(); connFlush(); connPaint(); };
   ws.onerror = () => { if (tries > 3) status(`socket error — cannot reach ${location.host}`); };
   ws.onclose = ev => {
     if (fleetWS === ws) fleetWS = null;
     document.getElementById('brand').classList.remove('live');
+    connLost('fleet', opened ? 'close' : 'connect', ev.code);
     // a drop the client is about to redial through is not worth a close code
     status(opened || tries < 4 ? 'connecting…'
                               : `disconnected (code ${ev.code}${ev.reason ? ' ' + ev.reason : ''})`);
@@ -4205,10 +4414,12 @@ function connectFleet(){
   };
   ws.onmessage = e => {
     lastContact = Date.now();
-    document.dispatchEvent(new Event('fleet-first-message'));
     let d;
     try { d = JSON.parse(e.data); }
     catch(err){ status('bad JSON from server: ' + err.message); return; }
+    connTouch('fleet', d);
+    if (d.hb != null && !d.sessions){ connPaint(); return; }   // heartbeat only
+    document.dispatchEvent(new Event('fleet-first-message'));
     try { if (d.sessions) renderFleet(d.sessions); }
     catch(err){ status('render failed: ' + err.message); return; }
     if (d.limits && (d.limits.five_hour || d.limits.seven_day || d.limits.weekly || d.limits.monthly || d.limits.session)) LIMITS = d.limits;
@@ -4232,6 +4443,7 @@ function connectFleet(){
         && document.getElementById('s-auth').classList.contains('on'))
       loadAuth();
     if ('pending' in d) lastPending = d.pending;
+    connPaint();
   };
 }
 
@@ -4255,9 +4467,13 @@ function connectPane(uuid){
   clearTimeout(paneReconnectT);
   if (paneWS) { try { paneWS.onclose = null; paneWS.close(); } catch(e){} }
   paneWS = new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}/ws/pane/${uuid}${Q}`);
+  paneWS.onopen = () => { paneTries = 0; connTouch('pane'); connMaybeBack(); connPaint(); };
   paneWS.onmessage = e => {
+    let d;
+    try { d = JSON.parse(e.data); } catch(err){ return; }
+    connTouch('pane', d);
+    if (d.hb != null && Object.keys(d).length === 1) return;   // heartbeat only
     if (!current || current.uuid !== uuid) return;
-    const d = JSON.parse(e.data);
     if (d.gone) { toast('pane closed', true); showFleet(); return; }
     if (d.history) history = d.history;
     // rows that scrolled off the live screen since the last frame — appended,
@@ -4289,13 +4505,16 @@ function connectPane(uuid){
       pinBottom = true; p.scrollTop = p.scrollHeight;   // land at bottom post-reveal
     }
   };
-  paneWS.onclose = () => {
+  paneWS.onclose = ev => {
     // only chase a reconnect if this pane is still the one on screen
     if (paneWantUuid !== uuid) return;
+    connLost('pane', 'close', ev.code);
     clearTimeout(paneReconnectT);
+    // 700ms first (a wake blip), backing off to 5s: a server that is down
+    // shouldn't be dialled ~90 times a minute by a phone left on the chat
     paneReconnectT = setTimeout(() => {
       if (paneWantUuid === uuid) connectPane(uuid);
-    }, 700);
+    }, Math.min(700 * Math.pow(2, paneTries++), 5000));
   };
 }
 
@@ -5638,6 +5857,7 @@ function onResume(){
     return;
   }
   ensureFleetLive(); ensurePaneLive();
+  connWatch();          // open-but-silent sockets: the zombie a quick switch leaves
 }
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden'){ hiddenAt = Date.now(); return; }
@@ -9854,7 +10074,19 @@ async function checkBuild(){
 // NEW build, the stale tab marked it as "us" and never reloaded. The shell's
 // ETag is that same build hash; force-cache hands back the copy this page came
 // from (no revalidation), so its ETag names our build. No ETag → ping now.
+// Preferred source: the server stamps the build into the shell itself
+// (<meta name="dispatch-build">), which is exact for THIS document whatever URL
+// it was opened at. The force-cache read below is only the fallback for a
+// server that predates the stamp: "/"'s cache entry is not this page when it
+// was opened at /?pane=… or restored from an older visit, and pinning that
+// stale entry made the tab "see" a deploy and reload over and over.
+function pageBuild(doc){
+  const m = doc && doc.querySelector && doc.querySelector('meta[name="dispatch-build"]');
+  return (m && m.getAttribute('content')) || null;
+}
+MY_BUILD = pageBuild(document);
 (async () => {
+  if (MY_BUILD !== null) return;
   try {
     const r = await fetch('/', {cache: 'force-cache', credentials: 'same-origin'});
     const tag = (r.headers.get('ETag') || '').replace(/^W\//, '').replace(/"/g, '');
@@ -9869,6 +10101,8 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') checkBuild();
 });
 </script>
+
+<button id="conn" type="button" aria-live="polite" aria-hidden="true" onclick="connRetry()"><span class="cd"></span><span class="ct"></span></button>
 
 <div id="lock">
   <div class="mark"><svg viewBox="0 0 24 24" aria-hidden="true"><rect class="body" x="2.5" y="6.5" width="19" height="14" rx="4.5"/><rect class="body" x="5" y="2" width="2.6" height="5" rx="1.3"/><rect class="body" x="16.4" y="2" width="2.6" height="5" rx="1.3"/><rect class="eye" x="7.4" y="11" width="3.6" height="5" rx="1.4"/><rect class="eye" x="13" y="11" width="3.6" height="5" rx="1.4"/></svg></div>

@@ -48,6 +48,7 @@ import iterm2
 from aiohttp import web
 
 import auth
+import connlog
 import frequent_prompts
 import usage_suggest
 import vault
@@ -4829,6 +4830,23 @@ async def api_deliverable(request):
 _INDEX_CACHE = {"mtime": None, "raw": None, "gz": None}
 
 
+def _stamp_build(raw):
+    """Write the shell's own build id into the shell, as
+    <meta name="dispatch-build">, so the page knows which build it IS without
+    guessing. The id is the hash of the file on disk (what /api/ping and the
+    ETag report), computed from these exact bytes so the three always agree.
+
+    The page used to recover it from a force-cache fetch of "/". That cache
+    entry is whatever "/" last returned — not this page when it was opened at
+    /?pane=… (a notification tap) or restored from an older visit — and a
+    stale entry pinned the wrong build: the tab saw a "deploy" that never
+    happened and reloaded every time the 30s loop guard lapsed."""
+    import hashlib
+    digest = hashlib.sha256(raw).hexdigest()[:12]
+    tag = f'<meta name="dispatch-build" content="{digest}">'.encode()
+    return raw.replace(b"<head>", b"<head>\n" + tag, 1)
+
+
 def _index_bytes():
     """index.html's bytes, raw and pre-gzipped, recomputed only when its
     mtime moves — so a hot deploy is picked up but every other request
@@ -4836,7 +4854,7 @@ def _index_bytes():
     path = HERE / "static" / "index.html"
     mtime = path.stat().st_mtime
     if _INDEX_CACHE["mtime"] != mtime:
-        raw = path.read_bytes()
+        raw = _stamp_build(path.read_bytes())
         _INDEX_CACHE["mtime"] = mtime
         _INDEX_CACHE["raw"] = raw
         _INDEX_CACHE["gz"] = gzip.compress(raw, 6)
@@ -8821,7 +8839,14 @@ async def ws_pane(request):
     uuid = request.match_info["uuid"].upper()
     ws = web.WebSocketResponse(heartbeat=25)
     await ws.prepare(request)
+    peer = auth.client_ip(request)
+    _ws_log_open("pane", ws, peer, pane=uuid[:8])
+    # Nothing is read from this socket, but its close frame still has to be:
+    # unread, a phone that closed the chat looked like a dropped path ("reset")
+    # in conn.log, and the loop only noticed on its next failed send.
+    drain = asyncio.create_task(_ws_drain(ws))
     t_open, opening = time.time(), True
+    t_sent = t_open                # last frame of any kind — drives the app heartbeat
     _OPENING += 1
     _OPEN_CLEAR.clear()
 
@@ -8894,8 +8919,14 @@ async def ws_pane(request):
                 payload.update({"text": txt, "cols": await pane_cols(s),
                                 "prompt": prm,
                                 "suggest": detect_input(txt, provider)})
+            if not payload and time.time() - t_sent >= WS_HB_EVERY:
+                # A quiet pane sends nothing, so the phone could not tell
+                # "nothing new" from "this socket died on a network switch".
+                # The heartbeat is its proof of life (see paneWatch in the page).
+                payload = {"hb": round(time.time(), 3)}
             if payload:
                 await ws.send_json(payload)
+                t_sent = time.time()
                 if opening:
                     print(f"  [ws/pane] {uuid[:8]} first frame after "
                           f"{time.time() - t_open:.2f}s", flush=True)
@@ -8908,6 +8939,8 @@ async def ws_pane(request):
         await ungrow_pane(uuid)
         if not ws.closed:
             await ws.close()
+        drain.cancel()
+        _ws_log_close("pane", ws, peer, t_open, pane=uuid[:8])
     return ws
 
 
@@ -8986,9 +9019,12 @@ async def ws_fleet(request):
     print(f"  [ws/fleet] {peer} connected", flush=True)
     ws = web.WebSocketResponse(heartbeat=25)
     await ws.prepare(request)
+    t_open = time.time()
+    _ws_log_open("fleet", ws, peer)
     _FLEET_SINCE[ws] = (peer, time.time())
     _FLEET_SENT[ws] = None
     _WS_FLEET.add(ws)
+    hb = asyncio.create_task(_fleet_heartbeat(ws))
     try:
         if _fleet_last["msg"]:        # any frame beats none, however stale
             await _fleet_send(ws, _fleet_last["blob"], _fleet_last["msg"])
@@ -9001,6 +9037,7 @@ async def ws_fleet(request):
     except Exception as e:
         print(f"  [ws/fleet] {peer} ERROR {type(e).__name__}: {e}", flush=True)
     finally:
+        hb.cancel()
         _WS_FLEET.discard(ws)
         _FLEET_SENT.pop(ws, None)
         since = _FLEET_SINCE.pop(ws, None)
@@ -9009,7 +9046,176 @@ async def ws_fleet(request):
                   f"({time.time() - since[1]:.2f}s)", flush=True)
         if not ws.closed:
             await ws.close()
+        _ws_log_close("fleet", ws, peer, t_open)
     return ws
+
+
+# ── connection liveness + outage evidence ────────────────────────────────────
+# Both sockets push only on change, and a socket that died on a network switch
+# (Wi-Fi → cellular, a Tailscale re-path, a NAT rebinding) keeps reporting OPEN
+# on the phone until the OS gives up on it, many minutes later. aiohttp's own
+# protocol pings are answered by the browser invisibly, so the page can't use
+# them. A small app-level heartbeat on each socket gives the page a clock to
+# watch: no frame for 3 beats → the socket is dead, redial.
+WS_HB_EVERY = 10.0
+_WS_SEQ = [0]
+
+
+async def _fleet_heartbeat(ws):
+    """Proof of life on /ws/fleet, independent of the pump. `age` is how old the
+    last fleet build is, so the page can tell 'socket fine, server stuck in
+    build_fleet (iTerm2 API stall)' from 'socket dead'."""
+    try:
+        while not ws.closed:
+            await asyncio.sleep(WS_HB_EVERY)
+            now = time.time()
+            at = _fleet_last.get("at") or now
+            await ws.send_str(json.dumps({"hb": round(now, 3),
+                                          "age": round(now - at, 1)}))
+    except (asyncio.CancelledError, ConnectionResetError):
+        pass
+    except Exception:
+        pass
+
+
+async def _ws_drain(ws):
+    try:
+        async for _ in ws:
+            pass
+    except (asyncio.CancelledError, ConnectionResetError):
+        pass
+    except Exception:
+        pass
+
+
+def _ws_log_open(ch, ws, peer, **extra):
+    _WS_SEQ[0] += 1
+    ws._conn_id = _WS_SEQ[0]
+    connlog.log_event("ws_open", ch=ch, peer=peer, id=ws._conn_id, **extra)
+
+
+def _ws_close_why(ws):
+    """Why a socket ended, in words an outage report can be sorted by."""
+    exc = ws.exception()
+    if isinstance(exc, asyncio.TimeoutError):
+        return "pong_timeout"           # aiohttp heartbeat: the phone stopped answering
+    if exc is not None:
+        return "error"
+    code = ws.close_code
+    if code in (1000, 1001):
+        return "client_closed"          # the page closed it (navigate, redial, sleep)
+    if code is None or code == 1006:
+        return "reset"                  # no close frame: the path dropped
+    return "closed"
+
+
+def _ws_log_close(ch, ws, peer, t_open, **extra):
+    exc = ws.exception()
+    connlog.log_event("ws_close", ch=ch, peer=peer, id=getattr(ws, "_conn_id", None),
+                      dur_s=round(time.time() - t_open, 1), code=ws.close_code,
+                      why=_ws_close_why(ws),
+                      exc=(f"{type(exc).__name__}: {exc}"[:200] if exc else None),
+                      **extra)
+
+
+def _ts_sample():
+    """(BackendState, Self.Online) straight from the CLI, uncached and with a
+    hard timeout — the cached _ts_json would hide a flap, and a CLI that hangs
+    is itself evidence that Tailscale is in trouble. Runs in a thread."""
+    try:
+        out = subprocess.run([_TAILSCALE, "status", "--json"], capture_output=True,
+                             timeout=8, text=True)
+        d = json.loads(out.stdout or "{}")
+    except subprocess.TimeoutExpired:
+        return None, None, "timeout"
+    except Exception as e:
+        return None, None, f"{type(e).__name__}"
+    if not d:
+        return None, None, f"exit {out.returncode}"
+    return d.get("BackendState"), (d.get("Self") or {}).get("Online"), None
+
+
+async def _conn_watch(tick=10.0, ts_every=30.0):
+    """Server-side half of outage attribution, all timestamped into conn.log:
+      * server_start — with the gap since the last alive stamp, so a host that
+        slept, panicked or lost its process shows as 'down N s';
+      * loop_stall   — the event loop missed a tick by > 2s (nothing could be sent);
+      * ts_state / ts_cli — Tailscale's backend state or Online flag changed, or
+        the CLI stopped answering."""
+    prev = connlog.read_alive()
+    connlog.log_event("server_start", pid=os.getpid(), prev_alive=prev,
+                      gap_s=(round(time.time() - prev, 1) if prev else None))
+    print(f"  [conn] server_start; last alive "
+          f"{'%.0fs ago' % (time.time() - prev) if prev else 'unknown'}", flush=True)
+    last_ts = 0.0
+    ts_prev = (None, None, None)          # state, online, cli error
+    while True:
+        t0 = time.monotonic()
+        connlog.stamp_alive()
+        if time.monotonic() - last_ts >= ts_every and _TAILSCALE:
+            last_ts = time.monotonic()
+            state, online, err = await asyncio.to_thread(_ts_sample)
+            cur = (state, online, err)
+            if err and err != ts_prev[2]:
+                connlog.log_event("ts_cli", ok=False, err=err)
+                print(f"  [conn] tailscale CLI failed: {err}", flush=True)
+            elif not err and ts_prev[2]:
+                connlog.log_event("ts_cli", ok=True)
+            if not err and (state, online) != ts_prev[:2]:
+                connlog.log_event("ts_state", state=state, online=online,
+                                  prev_state=ts_prev[0], prev_online=ts_prev[1])
+                if ts_prev[0] is not None:
+                    print(f"  [conn] tailscale {ts_prev[0]}/{ts_prev[1]} → "
+                          f"{state}/{online}", flush=True)
+            ts_prev = cur if not err else (ts_prev[0], ts_prev[1], err)
+        await asyncio.sleep(tick)
+        lag = time.monotonic() - t0 - tick
+        if lag > 2.0:
+            connlog.log_event("loop_stall", lag_s=round(lag, 1))
+            print(f"  [conn] event loop stalled {lag:.1f}s", flush=True)
+
+
+async def api_connlog(request):
+    """The phone's side of an outage: when it lost a socket, when it got it
+    back, whether it saw itself offline and whether a plain HTTP ping got
+    through meanwhile. Stored beside the server's own events so `python
+    connlog.py` can attribute each one."""
+    if not authed(request):
+        return web.json_response({"error": "locked"}, status=401)
+    try:
+        d = await request.json()
+    except Exception:
+        return web.json_response({"error": "bad json"}, status=400)
+    items = d.get("outages") if isinstance(d, dict) else None
+    if not isinstance(items, list):
+        items = [d]
+    peer = auth.client_ip(request)
+    kept = 0
+    now = time.time()
+    for o in items[:20]:
+        if not isinstance(o, dict):
+            continue
+        try:
+            lost, back = float(o["lost_at"]) / 1000, float(o["back_at"]) / 1000
+        except (KeyError, TypeError, ValueError):
+            continue
+        # a phone clock can drift; a window from the far past or future is junk
+        if not (now - 7 * 86400 < lost <= back < now + 300):
+            continue
+        nums = {k: int(o[k]) if isinstance(o.get(k), (int, float)) else None
+                for k in ("code", "attempts", "ping_ok", "ping_fail", "hidden_ms")}
+        rec = connlog.log_event(
+            "client_outage", peer=peer, ch=str(o.get("ch", ""))[:8],
+            cause=str(o.get("cause", ""))[:24], lost_at=round(lost, 3),
+            back_at=round(back, 3), dur_s=round(back - lost, 1),
+            offline=bool(o.get("offline")), build=str(o.get("build", ""))[:16],
+            **nums)
+        verdict, why = connlog.attribute(connlog.read_events(since=lost - 600),
+                                         lost, back, rec)
+        print(f"  [conn] {peer} {rec['ch']} outage {back - lost:.0f}s "
+              f"({rec['cause']}) → {verdict}: {why}", flush=True)
+        kept += 1
+    return web.json_response({"ok": True, "kept": kept})
 
 
 # ── agent auth broker ────────────────────────────────────────────────────────
@@ -10307,6 +10513,7 @@ async def main(connection):
     app.router.add_get("/manifest.webmanifest", manifest)
     app.router.add_get("/icons/{name}", icon)
     app.router.add_post("/api/clientlog", client_log)
+    app.router.add_post("/api/connlog", api_connlog)
     app.router.add_post("/auth/bootstrap", auth.bootstrap)
     app.router.add_get("/auth/whoami", auth.whoami)
     app.router.add_post("/auth/register/begin", auth.register_begin)
@@ -10343,6 +10550,7 @@ async def main(connection):
     _write_pidfile()
     _install_hot_reload(runner)                 # `kill -HUP` re-execs in place (deploy)
 
+    asyncio.create_task(_conn_watch())         # conn.log: restarts, loop stalls, Tailscale flaps
     asyncio.create_task(_notify_watcher())     # push when sessions finish / need input
     asyncio.create_task(_grow_janitor())       # never leave a pane maximized with nobody watching
     asyncio.create_task(_geometry_janitor())   # re-pin window width if pane cols drift off PANE_COLS
