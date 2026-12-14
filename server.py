@@ -9202,14 +9202,14 @@ async def api_connlog(request):
         # a phone clock can drift; a window from the far past or future is junk
         if not (now - 7 * 86400 < lost <= back < now + 300):
             continue
-        num = lambda k: (int(o[k]) if isinstance(o.get(k), (int, float)) else None)
+        nums = {k: int(o[k]) if isinstance(o.get(k), (int, float)) else None
+                for k in ("code", "attempts", "ping_ok", "ping_fail", "hidden_ms")}
         rec = connlog.log_event(
             "client_outage", peer=peer, ch=str(o.get("ch", ""))[:8],
             cause=str(o.get("cause", ""))[:24], lost_at=round(lost, 3),
             back_at=round(back, 3), dur_s=round(back - lost, 1),
-            code=num("code"), attempts=num("attempts"), ping_ok=num("ping_ok"),
-            ping_fail=num("ping_fail"), offline=bool(o.get("offline")),
-            hidden_ms=num("hidden_ms"), build=str(o.get("build", ""))[:16])
+            offline=bool(o.get("offline")), build=str(o.get("build", ""))[:16],
+            **nums)
         verdict, why = connlog.attribute(connlog.read_events(since=lost - 600),
                                          lost, back, rec)
         print(f"  [conn] {peer} {rec['ch']} outage {back - lost:.0f}s "
