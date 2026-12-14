@@ -764,38 +764,47 @@
   .dp-tile .dp-name{flex:none;width:100%}
   .dp-lab{font:600 10px var(--ui);letter-spacing:.08em;text-transform:uppercase;
     color:var(--dim);padding:10px 4px 3px}
-  /* usage-suggestion block — collapsible, sits above the recent-folder tiles */
-  .dp-sug{margin-bottom:2px}
-  .dp-sug-head{justify-content:space-between}
-  .dp-sug-head .dp-chev{transition:transform .15s}
-  .dp-sug-head.dp-sug-open .dp-chev{transform:rotate(90deg)}
-  .dp-sug-panel{display:flex;flex-direction:column;gap:6px;margin-top:6px}
-  .dp-sug-item{align-items:flex-start;cursor:default}
-  .dp-sug-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
-  .dp-sug-title{font:600 14px var(--ui);color:var(--fg);overflow:hidden;
-    text-overflow:ellipsis;white-space:nowrap}
-  .dp-sug-sub{font:12px var(--ui);color:var(--dim);overflow:hidden;
-    text-overflow:ellipsis;white-space:nowrap}
-  .dp-sug-run{flex:none;background:var(--blue);color:#06172e;border:none;
-    border-radius:var(--r);padding:8px 12px;font:700 12px var(--ui);cursor:pointer}
-  .dp-sug-run:disabled{opacity:.5}
-  .dp-sug-x{flex:none;background:transparent;border:none;color:var(--dim);
-    font:16px var(--ui);cursor:pointer;padding:4px 6px;line-height:1}
-  .dp-sug-dot{flex:none;font:600 11px var(--ui);color:var(--dim);padding:4px 8px;
-    border-radius:999px;background:var(--panel3);border:1px solid var(--line2)}
-  .dp-sug-working{color:var(--blue)}
-  .dp-sug-needs-input{color:var(--amber)}
-  .dp-sug-rescan{align-self:flex-end;background:transparent;border:none;
-    color:var(--dim);font:600 12px var(--ui);cursor:pointer;padding:4px 6px}
-  /* per-repo grouping inside the expanded panel: name + thesis + next + ideas */
-  .dp-sug-group{display:flex;flex-direction:column;gap:4px;margin-top:6px}
-  .dp-sug-group:first-of-type{margin-top:0}
-  .dp-sug-repo-name{font:600 14px var(--ui);color:var(--fg)}
-  .dp-sug-thesis{font:12px var(--ui);color:var(--dim);cursor:pointer}
-  .dp-sug-clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
-    overflow:hidden}
-  .dp-sug-progress{font:12px var(--ui);color:var(--dim)}
-  .dp-sug-next{font:12px var(--ui);color:var(--dim)}
+  /* compact "N ideas · headline" row — opens the dedicated ideas sheet */
+  .dp-ideas-row{margin-bottom:2px;justify-content:space-between}
+  .dp-ideas-row .dp-name{white-space:normal}
+
+  /* ── ideas sheet — full-text usage suggestions, opened over the same
+     #sheet/#sheet-body the picker uses, via openIdeasSheet() ───────── */
+  .isc-head{display:flex;align-items:center;justify-content:space-between;
+    gap:10px;margin-bottom:14px}
+  .isc-headline{font:600 13px/1.4 var(--ui);color:var(--fg2);flex:1;min-width:0}
+  .isc-rescan{flex:none;background:var(--panel3);border:1px solid var(--line2);
+    border-radius:var(--r);color:var(--fg2);font:600 12px var(--ui);
+    padding:8px 11px;cursor:pointer}
+  .isc-rescan:disabled{opacity:.5}
+  .isc-repo{display:flex;flex-direction:column;gap:8px;padding:14px 0;
+    border-top:1px solid var(--line)}
+  .isc-repo:first-of-type{border-top:none;padding-top:0}
+  .isc-repo-name{font:700 15px var(--ui);color:var(--fg)}
+  .isc-thesis{font:13px/1.55 var(--ui);color:var(--fg2)}
+  .isc-meta{font:12px/1.55 var(--ui);color:var(--dim)}
+  .isc-meta b{color:var(--fg2);font-weight:600}
+  .isc-card{background:var(--panel3);border:1px solid var(--line2);
+    border-radius:var(--r);padding:12px 13px;margin-top:6px}
+  .isc-card-row{display:flex;align-items:flex-start;gap:10px;cursor:pointer}
+  .isc-card-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+  .isc-card-title{font:600 14px/1.4 var(--ui);color:var(--fg);
+    white-space:normal;overflow-wrap:anywhere}
+  .isc-card-why{font:12px/1.5 var(--ui);color:var(--dim)}
+  .isc-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:2px}
+  .isc-chip{font:600 10px var(--ui);color:var(--dim);background:var(--panel2);
+    border:1px solid var(--line2);border-radius:999px;padding:3px 8px}
+  .isc-dot{flex:none;font:600 11px var(--ui);color:var(--dim);padding:4px 8px;
+    border-radius:999px;background:var(--panel2);border:1px solid var(--line2)}
+  .isc-dot-working{color:var(--blue)}
+  .isc-dot-needs-input{color:var(--amber)}
+  .isc-detail{margin-top:10px;padding-top:10px;border-top:1px solid var(--line2)}
+  .isc-prompt{font:12px/1.5 var(--mono);color:var(--fg2);white-space:pre-wrap;
+    overflow-wrap:anywhere;max-height:220px;overflow-y:auto;margin:0 0 10px;
+    background:var(--panel2);border-radius:var(--r);padding:10px}
+  .isc-actions{display:flex;gap:9px}
+  .isc-run{flex:1;padding:12px}
+  .isc-dismiss{flex:none;padding:12px 18px}
   /* zero the sheet's own bottom padding while the picker is up so the bar can
      sit flush against the very bottom of the screen */
   #sheet.dp{padding-bottom:0}
@@ -1090,8 +1099,16 @@
   .fab svg{width:26px;height:26px;display:block}
   .fab:active{background:#c56b4a;transform:scale(.94)}
   .fab:disabled{opacity:.5}
-
-
+  /* secondary FAB — ideas entry point, smaller + muted so the primary spawn
+     action still reads as the main one; stacked just above it */
+  .fab2{width:40px;height:40px;bottom:82px;right:19px;
+    background:var(--panel3);color:var(--fg2);font-size:18px;line-height:1;
+    box-shadow:0 3px 10px rgba(0,0,0,.4)}
+  .fab2:active{background:var(--line2);transform:scale(.94)}
+  .fabbadge{position:absolute;top:-4px;right:-4px;min-width:16px;height:16px;
+    border-radius:8px;background:var(--red);color:#2a0606;
+    font:700 10px var(--ui);display:flex;align-items:center;justify-content:center;
+    padding:0 4px}
 
   /* drop zone for the drag-to-kill gesture — mirrors the spawn FAB on the left,
      red instead of terracotta. Only appears mid-drag. */
@@ -1776,6 +1793,10 @@
     <div id="yard-status" class="quiet"><span class="dots"><i></i><i></i><i></i></span></div>
     <div class="trash" id="trash" aria-hidden="true">✕</div>
     <button class="fab" id="fab" onclick="spawnSession()" title="new session"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg></button>
+    <button class="fab fab2" id="ideasfab" onclick="openIdeasSheet()" title="ideas" style="display:none">
+      <span aria-hidden="true">&#x1F4A1;</span>
+      <span class="fabbadge" id="ideasbadge" style="display:none">0</span>
+    </button>
   </div>
   <div class="tabbar">
     <button class="cur" onclick="showFleet()" aria-label="yard"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9.5 12 3l9 6.5"/><path d="M5 10.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-9.5"/><path d="M9.5 21v-6h5v6"/></svg></button>
@@ -7380,11 +7401,12 @@ function renderDirPicker(data){
     list.appendChild(nf);
   }
   if (atRoot){
-    const sugBox = document.createElement('div');
-    sugBox.className = 'dp-sug';
-    sugBox.style.display = 'none';          // hidden until the fetch says otherwise
-    list.appendChild(sugBox);
-    loadSuggestions(sugBox);
+    const sugRow = document.createElement('button');
+    sugRow.type = 'button';
+    sugRow.className = 'dp-row dp-ideas-row';
+    sugRow.style.display = 'none';          // hidden until the fetch says otherwise
+    list.appendChild(sugRow);
+    loadIdeasRow(sugRow);
   }
   if (tiles.length){
     const g = document.createElement('div');
@@ -7444,140 +7466,236 @@ function renderDirPicker(data){
   body.appendChild(foot);
 }
 
-// "spare Claude usage" ideas, fetched lazily when the folder picker opens.
-// A no-op if the backing `manage-usage` CLI isn't installed and there's
-// nothing cached to show.
-async function loadSuggestions(box){
-  let data;
+// "spare Claude usage" ideas. A single cache shared by the main-page FAB
+// badge, the folder picker's compact row, and the ideas sheet itself — all
+// hit the same cheap, file-backed /api/suggestions, so there's no reason for
+// each to keep its own copy.
+let SUGGESTIONS = null;
+async function loadSuggestionsData(){
   try {
     const r = await fetch('/api/suggestions');
-    if (!r.ok) return;
-    data = await r.json();
-  } catch(_){ return; }
-  const items = data.items || [];
-  if (!items.length && !data.cli_installed) return;   // nothing to offer at all
-  const newCount = items.filter(i => i.status === 'new').length;
-  box.innerHTML = '';
-  box.style.display = '';
+    if (!r.ok) return SUGGESTIONS;
+    SUGGESTIONS = await r.json();
+  } catch(_){ return SUGGESTIONS; }
+  updateIdeasFab();
+  return SUGGESTIONS;
+}
+function ideasAny(d){
+  return !!(d && (d.cli_installed || (d.repos && d.repos.length) || (d.items && d.items.length)));
+}
+function updateIdeasFab(){
+  const btn = document.getElementById('ideasfab');
+  if (!btn) return;
+  const d = SUGGESTIONS;
+  const any = ideasAny(d);
+  btn.style.display = any ? '' : 'none';
+  const n = any ? (d.items || []).filter(i => i.status === 'new').length : 0;
+  const badge = document.getElementById('ideasbadge');
+  if (badge){ badge.textContent = n; badge.style.display = n ? '' : 'none'; }
+}
 
-  const head = document.createElement('button');
-  head.type = 'button';
-  head.className = 'dp-row dp-sug-head';
-  const headline = (data.usage && data.usage.headline) || '';
-  head.innerHTML = '<span class="dp-name">\u{1F4A1} ' + newCount
-                  + ' idea' + (newCount === 1 ? '' : 's')
-                  + (headline ? ' · ' + esc(headline) : '') + '</span>'
-                  + DP_ICONS.chev;
-  box.appendChild(head);
+// Compact row inside the folder picker — replaces the old cramped expandable
+// block. Tapping it opens the full ideas sheet instead of unfolding in place.
+async function loadIdeasRow(row){
+  const d = await loadSuggestionsData();
+  if (openKind !== 'dir' || !ideasAny(d)) return;    // sheet moved on, or nothing to show
+  const n = (d.items || []).filter(i => i.status === 'new').length;
+  const headline = (d.usage && d.usage.headline) || '';
+  row.innerHTML = '<span class="dp-name">\u{1F4A1} ' + n
+                 + ' idea' + (n === 1 ? '' : 's')
+                 + (headline ? ' · ' + esc(headline) : '') + '</span>'
+                 + DP_ICONS.chev;
+  row.style.display = '';
+  row.onclick = () => openIdeasSheet();
+}
 
-  const panel = document.createElement('div');
-  panel.className = 'dp-sug-panel';
-  panel.style.display = 'none';
-  box.appendChild(panel);
+/* Dedicated ideas sheet. Rendered into the SAME #sheet/#sheet-body the
+   folder picker uses, with the same open/close/keyboard/swipe handling —
+   just its own content, built straight (not through renderSheet()'s
+   per-openKind dispatch), mirroring openDirPicker's own pattern. */
+async function openIdeasSheet(){
+  buzz(14);
+  openKind = 'ideas';
+  const body = document.getElementById('sheet-body');
+  document.getElementById('sheet-title').textContent = 'ideas';
+  const sheet = document.getElementById('sheet');
+  sheet.classList.remove('dp');
+  const firstOpen = !sheet.classList.contains('on');
+  if (firstOpen){
+    body.innerHTML = '';
+    const note = document.createElement('div');
+    note.className = 'sheet-note'; note.innerHTML = 'loading' + DOTS;
+    body.appendChild(note);
+    sheet.classList.add('on');
+    document.getElementById('sheet-bg').classList.add('on');
+    pushNav({v: 'sheet'});
+  } else {
+    body.classList.add('dp-busy');
+  }
+  await loadSuggestionsData();
+  if (openKind !== 'ideas'){ body.classList.remove('dp-busy'); return; }  // sheet moved on while this was in flight
+  renderIdeasSheet();
+  body.classList.remove('dp-busy');
+}
 
-  const dotLabel = {working: 'running', 'needs-input': 'needs you',
-                    idle: 'idle', gone: 'done'};
-  const rescan = document.createElement('button');
-  rescan.type = 'button';
-  rescan.className = 'dp-sug-rescan';
-  rescan.textContent = data.scanning ? 'scanning…' : '↻ rescan';
-  rescan.disabled = !data.cli_installed || data.scanning;
-  rescan.onclick = async e => {
-    e.stopPropagation();
-    rescan.disabled = true; rescan.textContent = 'scanning…';
-    try { await post('/api/suggestions/scan', {}); toast('scanning for ideas…'); }
-    catch(err){ toast(String(err.message || err), true); }
-  };
-  panel.appendChild(rescan);
-
-  function buildItemRow(it){
-    const row = document.createElement('div');
-    row.className = 'dp-row dp-sug-item';
-    const main = document.createElement('div');
-    main.className = 'dp-sug-main';
-    const sub = [it.repo_name, it.why].filter(Boolean).join(' · ');
-    main.innerHTML = '<span class="dp-sug-title">' + esc(it.title || '') + '</span>'
-                    + '<span class="dp-sug-sub">' + esc(sub) + '</span>';
-    row.appendChild(main);
-    if (it.status === 'spawned'){
-      const st = it.pane_state || 'gone';
-      const dot = document.createElement('span');
-      dot.className = 'dp-sug-dot dp-sug-' + st;
-      dot.textContent = dotLabel[st] || st;
-      row.appendChild(dot);
-    } else {
-      const run = document.createElement('button');
-      run.type = 'button'; run.className = 'dp-sug-run'; run.textContent = 'Run';
-      run.onclick = async e => {
-        e.stopPropagation();
-        run.disabled = true;
-        buzz(18);
-        try {
-          const r = await post('/api/suggestions/spawn', {id: it.id, provider: SPAWN_AGENT});
-          // same post-spawn path the picker itself uses after /api/spawn
-          PENDING_PANE = r.uuid;
-          toast('starting ' + (AGENT_LABEL[r.provider] || 'agent') + '…');
-          closeSheet();
-        } catch(err){ run.disabled = false; toast(String(err.message || err), true); }
-      };
-      const dismiss = document.createElement('button');
-      dismiss.type = 'button'; dismiss.className = 'dp-sug-x';
-      dismiss.textContent = '✕';
-      dismiss.onclick = async e => {
-        e.stopPropagation();
-        row.remove();
-        try { await post('/api/suggestions/dismiss', {id: it.id}); }
-        catch(err){ toast(String(err.message || err), true); }
-      };
-      row.append(run, dismiss);
-    }
-    return row;
+function renderIdeasSheet(){
+  const body = document.getElementById('sheet-body');
+  body.innerHTML = '';
+  const d = SUGGESTIONS;
+  if (!ideasAny(d)){
+    const n = document.createElement('div');
+    n.className = 'sheet-note';
+    n.textContent = d && !d.cli_installed
+      ? 'idea scanning isn’t set up on this host.'
+      : 'no ideas right now — check back later.';
+    body.appendChild(n);
+    return;
   }
 
-  (data.repos || []).forEach(repo => {
-    const group = document.createElement('div');
-    group.className = 'dp-sug-group';
-    if (repo.repo_name && repo.repo_name !== 'other'){
-      const name = document.createElement('div');
-      name.className = 'dp-sug-repo-name';
-      name.textContent = repo.repo_name;
-      group.appendChild(name);
-    }
-    let progressEl = null;
-    if (repo.thesis){
-      const thesis = document.createElement('div');
-      thesis.className = 'dp-sug-thesis dp-sug-clamp';
-      thesis.textContent = repo.thesis;
-      if (repo.progress){
-        progressEl = document.createElement('div');
-        progressEl.className = 'dp-sug-progress';
-        progressEl.textContent = repo.progress;
-        progressEl.style.display = 'none';
-      }
-      thesis.onclick = e => {
-        e.stopPropagation();
-        const open = thesis.classList.toggle('dp-sug-clamp-open');
-        thesis.classList.toggle('dp-sug-clamp', !open);
-        if (progressEl) progressEl.style.display = open ? '' : 'none';
-      };
-      group.appendChild(thesis);
-      if (progressEl) group.appendChild(progressEl);
-    }
-    if (repo.next){
-      const next = document.createElement('div');
-      next.className = 'dp-sug-next';
-      next.textContent = 'next → ' + repo.next;
-      group.appendChild(next);
-    }
-    (repo.items || []).forEach(it => group.appendChild(buildItemRow(it)));
-    panel.appendChild(group);
-  });
-
-  head.onclick = () => {
-    const open = panel.style.display === 'none';
-    panel.style.display = open ? '' : 'none';
-    head.classList.toggle('dp-sug-open', open);
+  const head = document.createElement('div');
+  head.className = 'isc-head';
+  const headline = document.createElement('div');
+  headline.className = 'isc-headline';
+  headline.textContent = (d.usage && d.usage.headline) || '';
+  const rescan = document.createElement('button');
+  rescan.type = 'button';
+  rescan.className = 'isc-rescan';
+  rescan.textContent = d.scanning ? 'scanning…' : '↻ rescan';
+  rescan.disabled = !d.cli_installed || d.scanning;
+  rescan.onclick = async () => {
+    rescan.disabled = true; rescan.textContent = 'scanning…';
+    try { await post('/api/suggestions/scan', {}); toast('scanning for ideas…'); }
+    catch(err){ rescan.disabled = false; rescan.textContent = '↻ rescan'; toast(String(err.message || err), true); }
   };
+  head.append(headline, rescan);
+  body.appendChild(head);
+
+  const repos = d.repos || [];
+  if (repos.length){
+    repos.forEach(repo => body.appendChild(buildIdeaRepoSection(repo)));
+  } else if (d.items && d.items.length){
+    const sec = document.createElement('div');
+    sec.className = 'isc-repo';
+    d.items.forEach(it => sec.appendChild(buildIdeaCard(it)));
+    body.appendChild(sec);
+  }
+}
+
+function buildIdeaRepoSection(repo){
+  const sec = document.createElement('div');
+  sec.className = 'isc-repo';
+  if (repo.repo_name && repo.repo_name !== 'other'){
+    const name = document.createElement('div');
+    name.className = 'isc-repo-name';
+    name.textContent = repo.repo_name;
+    sec.appendChild(name);
+  }
+  if (repo.thesis){
+    const thesis = document.createElement('div');
+    thesis.className = 'isc-thesis';
+    thesis.textContent = repo.thesis;
+    sec.appendChild(thesis);
+  }
+  if (repo.progress){
+    const p = document.createElement('div');
+    p.className = 'isc-meta';
+    p.innerHTML = '<b>Progress:</b> ' + esc(repo.progress);
+    sec.appendChild(p);
+  }
+  if (repo.next){
+    const n = document.createElement('div');
+    n.className = 'isc-meta';
+    n.innerHTML = '<b>Next →</b> ' + esc(repo.next);
+    sec.appendChild(n);
+  }
+  (repo.items || []).forEach(it => sec.appendChild(buildIdeaCard(it)));
+  return sec;
+}
+
+const IDEA_DOT_LABEL = {working: 'working', 'needs-input': 'needs you', idle: 'idle', gone: 'gone'};
+function buildIdeaCard(it){
+  const card = document.createElement('div');
+  card.className = 'isc-card';
+
+  const row = document.createElement('div');
+  row.className = 'isc-card-row';
+  const main = document.createElement('div');
+  main.className = 'isc-card-main';
+  const title = document.createElement('div');
+  title.className = 'isc-card-title';
+  title.textContent = it.title || '';
+  main.appendChild(title);
+  if (it.why){
+    const why = document.createElement('div');
+    why.className = 'isc-card-why';
+    why.textContent = it.why;
+    main.appendChild(why);
+  }
+  const chips = document.createElement('div');
+  chips.className = 'isc-chips';
+  [it.effort, it.est].filter(Boolean).forEach(v => {
+    const c = document.createElement('span'); c.className = 'isc-chip'; c.textContent = v;
+    chips.appendChild(c);
+  });
+  if (chips.children.length) main.appendChild(chips);
+  row.appendChild(main);
+
+  const spawned = it.status === 'spawned';
+  if (spawned){
+    const st = it.pane_state || 'gone';
+    const dot = document.createElement('span');
+    dot.className = 'isc-dot isc-dot-' + st;
+    dot.textContent = IDEA_DOT_LABEL[st] || st;
+    row.appendChild(dot);
+  }
+  card.appendChild(row);
+
+  const detail = document.createElement('div');
+  detail.className = 'isc-detail';
+  detail.style.display = 'none';
+  const pre = document.createElement('pre');
+  pre.className = 'isc-prompt';
+  pre.textContent = it.prompt || '';
+  detail.appendChild(pre);
+
+  if (!spawned){
+    const actions = document.createElement('div');
+    actions.className = 'isc-actions';
+    const run = document.createElement('button');
+    run.type = 'button'; run.className = 'dp-btn dp-start isc-run';
+    run.innerHTML = '<span>Run</span>';
+    run.onclick = async e => {
+      e.stopPropagation();
+      run.disabled = true;
+      buzz(18);
+      try {
+        const r = await post('/api/suggestions/spawn', {id: it.id, provider: SPAWN_AGENT});
+        // same post-spawn path the picker itself uses after /api/spawn
+        PENDING_PANE = r.uuid;
+        toast('starting ' + (AGENT_LABEL[r.provider] || 'agent') + '…');
+        closeSheet();
+      } catch(err){ run.disabled = false; toast(String(err.message || err), true); }
+    };
+    const dismiss = document.createElement('button');
+    dismiss.type = 'button'; dismiss.className = 'dp-btn dp-back isc-dismiss';
+    dismiss.textContent = 'Dismiss';
+    dismiss.onclick = async e => {
+      e.stopPropagation();
+      card.remove();
+      try { await post('/api/suggestions/dismiss', {id: it.id}); }
+      catch(err){ toast(String(err.message || err), true); }
+    };
+    actions.append(run, dismiss);
+    detail.appendChild(actions);
+  }
+  card.appendChild(detail);
+
+  row.onclick = () => {
+    const open = detail.style.display === 'none';
+    detail.style.display = open ? '' : 'none';
+    card.classList.toggle('isc-card-open', open);
+  };
+  return card;
 }
 
 /* Client-side filter of the current folder view. Substring match on lowercased
@@ -9679,9 +9797,13 @@ function start(){
     loadHistory();
     loadSys();
     loadDevices();
+    loadSuggestionsData();
   };
   document.addEventListener('fleet-first-message', warm, { once: true });
   setTimeout(warm, 1500);
+  // cheap, file-backed — fine to poll every few minutes just to keep the FAB
+  // badge honest without the user having to open the picker
+  setInterval(loadSuggestionsData, 5 * 60 * 1000);
   // deep links, for per-target home-screen shortcuts:
   //   ?screen=usage  → the dashboard
   //   ?pane=<uuid>   → straight into one session, once the fleet list arrives
