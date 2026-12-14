@@ -71,6 +71,7 @@ _FLEET_BY_TTY = {}               # /dev/ttysNNN -> record, for panes with no ses
 _FLEET_BY_SID = {}               # Claude session id -> its freshest record
 _TTY_SID = {}                    # /dev/ttysNNN -> session id of the claude running on it
 _PANE_TTY = {}                   # iTerm pane uuid -> its /dev/ttysNNN, seen by _fleet_row
+_PID_TTY = {}                    # pid -> /dev/ttysNNN, every process, refreshed per read
 CLAUDE_SESSIONS_DIR = os.path.expanduser("~/.claude/sessions")
 _STARTED = time.time()           # process start, for /api/sysinfo uptime
 
@@ -2750,6 +2751,18 @@ def read_claude_ttys():
     record names a pane that no longer exists and the live pane shows no state,
     model or agents. The tty survives the restore, so it is the ground truth."""
     _TTY_SID.clear()
+    _PID_TTY.clear()
+    # One ps for every process: the claude pids below, and the shell pid of any
+    # pane iTerm restored without a tty variable (see pane_tty).
+    try:
+        ps = subprocess.run(["ps", "-axo", "pid=,tty="],
+                            capture_output=True, text=True, timeout=3).stdout
+    except Exception:
+        ps = ""
+    for line in ps.splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[1].startswith("ttys"):
+            _PID_TTY[parts[0]] = "/dev/" + parts[1]
     try:
         names = os.listdir(CLAUDE_SESSIONS_DIR)
     except OSError:
@@ -2764,17 +2777,10 @@ def read_claude_ttys():
             continue
         if sid:
             sids[n[:-5]] = sid
-    if not sids:
-        return
-    try:
-        ps = subprocess.run(["ps", "-o", "pid=,tty=", "-p", ",".join(sids)],
-                            capture_output=True, text=True, timeout=3).stdout
-    except Exception:
-        return
-    for line in ps.splitlines():
-        parts = line.split()
-        if len(parts) == 2 and parts[1].startswith("ttys") and parts[0] in sids:
-            _TTY_SID["/dev/" + parts[1]] = sids[parts[0]]
+    for pid, sid in sids.items():
+        tty = _PID_TTY.get(pid)
+        if tty:
+            _TTY_SID[tty] = sid
 
 
 def read_fleet_files():
@@ -3830,11 +3836,12 @@ async def _fleet_row(uuid, s, files):
         # knows only the tty it ran on. That still names this pane exactly — but
         # we don't know the tty until the variable reads land, so look it up
         # for real below; `tty` here is just what this pane itself reports.
-        job_r, cwd_r, tty_r, txt_r = await asyncio.gather(
+        job_r, cwd_r, tty_r, txt_r, pid_r = await asyncio.gather(
             s.async_get_variable("jobName"),
             s.async_get_variable("path"),
             s.async_get_variable("tty"),
             pane_text(s),
+            s.async_get_variable("pid"),
             return_exceptions=True,
         )
         if isinstance(txt_r, Exception):
@@ -3844,6 +3851,10 @@ async def _fleet_row(uuid, s, files):
             job, cwd, tty = "", "", ""
         else:
             job, cwd, tty = job_r or "", cwd_r or "", tty_r or ""
+        # A pane iTerm restored after a crash/force-quit reports no tty variable;
+        # its shell's pid still has one.
+        if not tty and pid_r and not isinstance(pid_r, Exception):
+            tty = _PID_TTY.get(str(pid_r), "")
         f = fleet_record_for(uuid, tty, files)
         provider = (f or {}).get("provider") or pane_provider(uuid, job, txt)
         if not provider:
