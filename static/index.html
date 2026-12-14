@@ -4272,6 +4272,11 @@ function connectPane(uuid){
     if (d.prompt !== undefined || d.queued_questions !== undefined) renderActions();
     if ('suggest' in d){ applySuggest(d.suggest); renderNexts(); }
     checkPendingEchoes();
+    // First frame of this connection (chat just opened, or the socket came back
+    // after the phone slept): whatever the chat printed while we weren't
+    // watching is old news, not a live stream. Paint it as a fresh open — rows
+    // just ARE there, no fade-in/glide over the cached frame we showed first.
+    if (reconnectSnap) lastSig = null;
     paint();
     paneCacheSet(uuid, { history, live, cols });
     // Reveal only once the LIVE screen has landed. The server ships history in
