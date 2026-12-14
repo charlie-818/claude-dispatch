@@ -358,8 +358,12 @@
   .paneecho .echoln{white-space:pre-wrap;overflow-wrap:anywhere;
     padding-inline-start:2ch;text-indent:-2ch}
   .paneecho:not(:has(.echoln:not([hidden]))){display:none}
-  .pane{flex:1;min-height:0;overflow:auto;-webkit-overflow-scrolling:touch;
-    overscroll-behavior:contain;
+  /* Never scrolls sideways: fit mode scales the font to the terminal's width,
+     wrap mode wraps, and the few rows that still can't fit (a grid wider than
+     the floor font allows) wrap via .tbl-wrap. overflow-x stays hidden as the
+     guarantee — a chat that pans left/right on a phone reads as broken. */
+  .pane{flex:1;min-height:0;overflow-x:hidden;overflow-y:auto;-webkit-overflow-scrolling:touch;
+    overscroll-behavior:contain;overscroll-behavior-x:none;
     margin:0;padding:12px 10px 28px;font-family:var(--mono);background:var(--bg);
     color:var(--fg);-webkit-text-size-adjust:100%;text-size-adjust:100%;
     font-size:11px;line-height:1.42;white-space:pre;overflow-wrap:normal;
@@ -468,8 +472,11 @@
   /* every row of a prompt, not just the ❯ row that carries .c-sel */
   .pane .ln.uprompt,.pane .ln.uprompt .c-sel,.paneecho .echoln .c-sel{color:#fff;font-weight:600}
   .pane .upg{color:var(--violet);font-weight:700}
-  .pane.wrap .ln.hang{padding-inline-start:calc(var(--logical-indent) + var(--marker-indent));
-    text-indent:calc(0ch - var(--logical-indent) - var(--marker-indent))}
+  /* capped at 40% of the width: a terminal row padded with a long run of
+     spaces (a right-aligned "idle" in an agent list) has an indent wider than
+     the phone, and an uncapped hang pushed the line box past the right edge */
+  .pane.wrap .ln.hang{--hang:min(calc(var(--logical-indent) + var(--marker-indent)), 40%);
+    padding-inline-start:var(--hang);text-indent:calc(0px - var(--hang))}
   /* one terminal row per line, diffed individually (see paint()). min-height keeps
      blank rows at full line height; white-space/overflow inherit fit vs wrap mode. */
   .pane .ln{display:block;margin:0;white-space:inherit;overflow-wrap:inherit;
@@ -477,6 +484,9 @@
   /* table rows never wrap; fitTables() scales each grid's font to fit instead */
   .pane .ln.tbl,.pane.wrap .ln.tbl{white-space:pre;overflow-wrap:normal;
     padding-inline-start:0;text-indent:0;overflow:visible}
+  /* a grid still too wide at the floor font: wrap it at a readable size rather
+     than run it off the edge */
+  .pane .ln.tbl.tbl-wrap{white-space:pre-wrap;overflow-wrap:anywhere}
   .pane .ln.th{font-weight:700}
   /* a gap above each bullet / numbered point in prose, so every point reads as
      its own item. Not in tool output (a diff's "- " rows) or tables. */
@@ -497,7 +507,7 @@
     --cw:calc(.6em / 1.16)}
   /* paint() strips a prose row's leading spaces and the space after its
      marker; the indent and the hanging marker come back from --ind/--mk */
-  .pane.sans .ln.prose{padding-inline-start:calc(var(--ind) * var(--cw))!important;
+  .pane.sans .ln.prose{padding-inline-start:min(calc(var(--ind) * var(--cw)), 40%)!important;
     text-indent:calc(var(--mk) * var(--cw) * -1)!important}
   .pane.sans .ln.prose .lmk{color:var(--dim)}
   .pane.sans .ln.prose .tdot,.pane.sans .ln.prose .upg,.pane.sans .ln.prose .lmk{display:inline-block;
@@ -2778,7 +2788,7 @@ function fitTables(p){
   if (!rows.length) return;
   const blocks = new Map();
   rows.forEach(r => {
-    r.style.fontSize = '';
+    r.style.fontSize = ''; r.classList.remove('tbl-wrap');
     const b = blocks.get(r.dataset.tb) || []; b.push(r); blocks.set(r.dataset.tb, b);
   });
   const base = parseFloat(getComputedStyle(p).fontSize) || 13;
@@ -2786,8 +2796,11 @@ function fitTables(p){
     let widest = 0, avail = 0;
     for (const r of b){ widest = Math.max(widest, r.scrollWidth); avail = r.clientWidth; }
     if (!avail || widest <= avail) return;
-    const em = Math.max(MIN_PX / base, avail / widest * 0.995);
-    for (const r of b) r.style.fontSize = em.toFixed(3) + 'em';
+    const fit = avail / widest * 0.995;
+    // Below the floor it would still overflow: wrap it at a readable size.
+    const wrapIt = fit < MIN_PX / base;
+    const em = wrapIt ? Math.min(1, TABLE_READ_PX / base) : fit;
+    for (const r of b){ r.style.fontSize = em.toFixed(3) + 'em'; r.classList.toggle('tbl-wrap', wrapIt); }
   });
 }
 
