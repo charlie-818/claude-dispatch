@@ -62,7 +62,6 @@ def read_suggestions(path=None):
         st = os.stat(path)
     except OSError:
         return {}, None
-    key = (path, st.st_mtime_ns)
     if _cache["path"] == path and _cache["mtime"] == st.st_mtime_ns:
         return _cache["data"], st.st_mtime_ns
     try:
