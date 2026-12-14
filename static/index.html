@@ -5333,8 +5333,17 @@ function snapBottom(p){
 // up the next line's target instead, so a fast stream reads as one glide.
 const GLIDE_WARM_MS = 260;
 function glideBottom(p){
-  const far = p.scrollHeight - p.clientHeight - p.scrollTop;
-  if (REDUCED_MOTION.matches || composing() || far > p.clientHeight * 1.2){ snapBottom(p); return; }
+  let far = p.scrollHeight - p.clientHeight - p.scrollTop;
+  if (REDUCED_MOTION.matches || composing()){ snapBottom(p); return; }
+  // Claude Code prints a whole reply / tool result in one go, so a block taller
+  // than a screen is routine. Snapping those (while shorter ones glided) made
+  // arrivals inconsistent: some eased in, others swapped the whole scene and
+  // then the row popped in. Every arrival now ends in the same glide; only a
+  // really long jump is first shortened to 1.5 screens so it can't drag.
+  if (far > p.clientHeight * 3){
+    p.scrollTop = p.scrollHeight - p.clientHeight - p.clientHeight * 1.5;
+    far = p.scrollHeight - p.clientHeight - p.scrollTop;
+  }
   if (far >= 1) glideIdleSince = performance.now();
   else if (glideRaf || performance.now() - glideIdleSince >= GLIDE_WARM_MS) return;  // nothing to do, not staying warm
   if (glideRaf) return;                       // already on its way; it re-aims each frame
