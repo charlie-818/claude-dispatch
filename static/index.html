@@ -563,6 +563,7 @@
   .hdrbtn.ico svg{width:17px;height:17px;display:block}
   .bgabtn{color:var(--amber);display:inline-flex;align-items:center;gap:5px;height:32px;padding:0 9px}
   .bgabtn[hidden]{display:none}
+  .bgabtn.busy{opacity:.5}
   /* Claude's spinner line, distilled to one more subtitle item:
      "opus · high · 1m 12s". Same font, size and separator as the meta, so it
      reads as part of that line — only the colour says amber = working. */
@@ -3457,30 +3458,60 @@ function closeBga(){
   bgaSel = null;
 }
 
-function openBgAgents(){
-  if (!current) return;
+/* Fetch first, then fill and raise the sheet in one go. Raising it before the
+   list landed showed whatever the sheet held last (or an empty stub), which
+   then snapped to the list's real height halfway up. */
+let bgaOpening = false;
+async function openBgAgents(){
+  if (!current || bgaOpening) return;
+  const uuid = current.uuid, kind = openKind;
+  const btn = document.getElementById('bgabtn');
+  bgaOpening = true; btn.classList.add('busy');
+  let agents = null, failed = false;
+  try { agents = await fetchBga(uuid); } catch(e){ failed = true; }
+  bgaOpening = false; btn.classList.remove('busy');
+  // left the chat, or opened/closed a sheet, while this was in flight
+  if (!current || current.uuid !== uuid || openKind !== kind) return;
+  if (failed){ toast('couldn\'t load background agents', true); return; }
+  if (!agents) return;                             // locked: relock() has the screen
   openKind = 'bga'; bgaSel = null;
   if (bgaLogTimer){ clearTimeout(bgaLogTimer); bgaLogTimer = null; }
   document.getElementById('sheet-title').textContent = 'Background agents';
-  renderBgaList();
-  document.getElementById('sheet').classList.add('on');
-  document.getElementById('sheet-bg').classList.add('on');
-  pushNav({v: 'sheet'});
+  paintBgaList(agents);
+  const sheet = document.getElementById('sheet');
+  if (!sheet.classList.contains('on')){            // already up when coming back from a detail view
+    sheet.classList.add('on');
+    document.getElementById('sheet-bg').classList.add('on');
+    pushNav({v: 'sheet'});
+  }
   if (bgaTimer) clearInterval(bgaTimer);
-  bgaTimer = setInterval(() => { if (openKind === 'bga' && !bgaSel) renderBgaList(); }, 5000);
+  bgaTimer = setInterval(refreshBgaList, 5000);
 }
 
-async function renderBgaList(){
-  if (!current) return;
-  const body = document.getElementById('sheet-body');
-  let agents = [];
+/* This chat's background agents; null when the session is locked. Throws when
+   the request fails or hangs. */
+async function fetchBga(uuid){
+  const ac = new AbortController(), t = setTimeout(() => ac.abort(), 8000);
   try {
-    const r = await fetch('/api/bga?uuid=' + encodeURIComponent(current.uuid));
-    if (r.status === 401){ authState().then(relock); return; }
-    const d = await r.json();
-    agents = d.agents || [];
-  } catch(e){ return; }
-  if (openKind !== 'bga' || bgaSel) return;        // sheet moved on while this was in flight
+    const r = await fetch('/api/bga?uuid=' + encodeURIComponent(uuid), {signal: ac.signal});
+    if (r.status === 401){ authState().then(relock); return null; }
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return (await r.json()).agents || [];
+  } finally { clearTimeout(t); }
+}
+
+async function refreshBgaList(){
+  if (!current || openKind !== 'bga' || bgaSel) return;
+  const uuid = current.uuid;
+  let agents = null;
+  try { agents = await fetchBga(uuid); } catch(e){ return; }
+  // sheet moved on while this was in flight
+  if (!agents || openKind !== 'bga' || bgaSel || !current || current.uuid !== uuid) return;
+  paintBgaList(agents);
+}
+
+function paintBgaList(agents){
+  const body = document.getElementById('sheet-body');
   body.innerHTML = '';
   if (!agents.length){
     const note = document.createElement('div');
@@ -3588,7 +3619,7 @@ async function openBgAgent(id, agent){
 
   const back = el('button', 'bga-back', '‹ All agents');
   back.type = 'button';
-  back.onclick = () => { bgaSel = null; openBgAgents(); };
+  back.onclick = openBgAgents;
   wrap.appendChild(back);
 
   const hero = el('div', 'bga-hero');
