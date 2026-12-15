@@ -599,11 +599,17 @@ def set_request_status(rid, status):
         save_grants(g)
 
 
-def add_grant(uuid, cred_id, scopes=None, expires=None):
+def add_grant(uuid, cred_id, scopes=None, expires=None, service=None):
+    """`service` is the name the agent asked for, when a request led to this.
+
+    Keeping it ties the grant to that ask: whatever the owner approved is what
+    the agent gets under that name, even if the credential is labelled otherwise.
+    """
     g = load_grants()
     gid = _id()
     g["grants"][gid] = {"uuid": uuid, "cred_id": cred_id, "scopes": scopes or [],
-                        "granted_at": time.time(), "expires": expires}
+                        "granted_at": time.time(), "expires": expires,
+                        "service": service}
     save_grants(g)
     return gid
 
@@ -634,17 +640,44 @@ def revoke_grant(gid):
     return True
 
 
+def _norm(s):
+    """'cloudflare-r2', 'Cloudflare R2' and 'CLOUDFLARE_R2' all name one thing."""
+    return re.sub(r"[\W_]+", "", (s or "").lower())
+
+
 def _service_matches(service, cred):
     """Does an agent's `dispatch-auth get <service>` map to this credential?"""
-    s = (service or "").lower()
-    return s in (cred["provider"].lower(),
-                 (cred.get("env_var") or "").lower(),
-                 (cred.get("label") or "").lower())
+    s = _norm(service)
+    return bool(s) and s in (_norm(cred["provider"]), _norm(cred.get("env_var")),
+                             _norm(cred.get("label")))
+
+
+def match_creds(service):
+    """[(cred_id, cred)] an agent's `service` could mean, skipping expired ones."""
+    now = time.time()
+    return [(cid, c) for cid, c in load_vault().items()
+            if _service_matches(service, c)
+            and not (c.get("expires") and now > _epoch(c["expires"]))]
+
+
+def ambiguous_env_vars(service):
+    """Env var names to choose between when `service` covers several, else [].
+
+    Only the agent knows which of a service's keys its code reads, so this is
+    sent back to it. Several credentials under ONE env var (a work and a personal
+    token) is a different question, whose account to use, and stays the owner's.
+    """
+    names = sorted({c.get("env_var") or "" for _cid, c in match_creds(service)})
+    return names if len(names) > 1 else []
 
 
 def find_grant(uuid, service):
-    """A live grant for (pane, service), or None. Skips expired grants/creds."""
+    """A live grant for (pane, service), or None. Skips expired grants/creds.
+
+    A grant approved for this very ask wins over one that merely matches by name.
+    """
     now = time.time()
+    asked, by_name = _norm(service), None
     v = load_vault()
     for gid, gr in load_grants()["grants"].items():
         if gr["uuid"] != uuid:
@@ -656,9 +689,11 @@ def find_grant(uuid, service):
             continue
         if cred.get("expires") and now > _epoch(cred["expires"]):
             continue
-        if _service_matches(service, cred):
+        if asked and _norm(gr.get("service")) == asked:
             return gid, gr, cred
-    return None
+        if by_name is None and _service_matches(service, cred):
+            by_name = gid, gr, cred
+    return by_name
 
 
 def _epoch(when):

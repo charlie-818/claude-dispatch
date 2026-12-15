@@ -1411,6 +1411,7 @@
     background:var(--panel3);border-radius:4px;padding:1px 6px;margin:3px 4px 0 0}
   .reqcard{border:1px solid rgba(255,107,97,.4);background:rgba(255,107,97,.07)}
   .reqcard .il{color:var(--amber)}
+  .reqcard .reqcred{color:var(--fg);white-space:normal;overflow-wrap:anywhere}
   .reqbtns{display:flex;gap:6px;flex:none}
   .reqbtns button{font:700 12px var(--ui);border-radius:var(--r);padding:7px 12px;
     cursor:pointer;border:1px solid var(--line2);background:var(--panel3);color:var(--fg)}
@@ -7384,14 +7385,30 @@ function daysLeft(expires){
   return Math.ceil((t - Date.now())/86400000);
 }
 
+// Stored credentials a request could mean. The server resolves this; a host on an
+// older server sends no `matches`, so fall back to the exact-name rule it enforces.
+function reqCreds(r){
+  if (r.matches) return AUTH_INTS.filter(i => r.matches.includes(i.id));
+  const s = (r.service || '').toLowerCase();
+  return AUTH_INTS.filter(i =>
+    [i.provider, (i.env_var||'').toLowerCase(), (i.label||'').toLowerCase()].includes(s));
+}
+const credName = i => `${i.env_var} · ${i.label}${i.live ? '' : ' …' + i.last4}`;
+
 function renderRequests(reqs){
   const sec = document.getElementById('auth-requests');
   const list = document.getElementById('auth-reqlist');
   sec.hidden = reqs.length === 0;
   list.innerHTML = reqs.map(r => {
     const pane = (SESSIONS.find(s=>s.uuid===r.uuid)||{}).name || r.uuid.slice(0,8);
+    const creds = reqCreds(r), one = creds.length === 1 ? creds[0] : null;
+    const gives = one ? 'grants ' + credName(one)
+      : creds.length ? `${creds.length} credentials match, you pick`
+      : 'no stored credential by that name';
     return `<div class="icard reqcard">
+      ${one ? pvHTML(one.provider, one.domain) : ''}
       <div class="ib"><div class="il">${esc(pane)} wants ${esc(r.service)}</div>
+        <div class="im reqcred">${esc(gives)}</div>
         <div class="im">${esc(r.reason||'no reason given')}</div></div>
       <div class="reqbtns">
         <button class="ok" onclick="approveReq('${r.id}')">Approve</button>
@@ -7441,20 +7458,24 @@ function renderGrants(grants){
 
 async function approveReq(rid){
   const req = AUTH_REQS.find(r => r.id === rid); if (!req) return;
-  const service = (req.service || '').toLowerCase();
-  const match = AUTH_INTS.filter(i =>
-    [i.provider, (i.env_var||'').toLowerCase(), (i.label||'').toLowerCase()].includes(service));
+  const match = reqCreds(req);
+  // The card already named this one credential, so approving it is the whole choice.
+  if (match.length === 1) return grantReq(rid, match[0]);
   const pool = match.length ? match : AUTH_INTS;
   if (!pool.length){
     toast('connect a credential first', true); openAddIntegration(req.service); return;
   }
   sheetChoose('Grant which credential?', pool.map(i => ({
-    label: `${i.label} …${i.last4}`,
-    on: async () => {
-      try { await post(`/api/requests/${rid}/approve`, {cred_id: i.id, scopes: i.scopes||[]});
-            buzz(20); toast('granted'); closeSheet(); loadAuth(); }
-      catch(e){ toast('grant failed: '+e.message, true); }
-    }})));
+    label: credName(i),
+    on: () => { closeSheet(); return grantReq(rid, i); }})));
+}
+async function grantReq(rid, i){
+  // Drop it first so a double tap can't grant twice; loadAuth restores it on failure.
+  AUTH_REQS = AUTH_REQS.filter(r => r.id !== rid);
+  try { await post(`/api/requests/${rid}/approve`, {cred_id: i.id, scopes: i.scopes||[]});
+        buzz(20); toast(`granted ${i.env_var}`); }
+  catch(e){ toast('grant failed: '+e.message, true); }
+  loadAuth();
 }
 async function denyReq(rid){
   try { await post(`/api/requests/${rid}/deny`, {}); loadAuth(); } catch(e){}

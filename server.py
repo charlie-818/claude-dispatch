@@ -5741,6 +5741,10 @@ a database URL, npm, a cloud key, …), ask the owner — it pings their phone:
 
     dispatch-auth request <service> [reason]
 
+Name the exact env var when you know it (`R2_ACCESS_KEY_ID`, not `cloudflare`).
+That lets the owner approve in one tap. If a name covers several keys you get the
+list back; request each one you need.
+
 Once they approve it on their phone, load it just-in-time:
 
     export GITHUB_TOKEN=$(dispatch-auth get github)     # blocks until approved
@@ -9288,6 +9292,21 @@ async def _local_agent(request):
     return (uuid, b), None
 
 
+def _ambiguous_service(service):
+    """A 409 telling the agent to name one key, or None if `service` is clear.
+
+    Answered here so the owner is only ever asked about a specific credential.
+    Reveals env var names only, and only those the agent's own word matched.
+    """
+    names = vault.ambiguous_env_vars(service)
+    if not names:
+        return None
+    return web.json_response(
+        {"error": f"'{service}' covers {len(names)} credentials. Ask again by exact "
+                  f"name, once per key you need: {', '.join(names)}",
+         "options": names}, status=409)
+
+
 async def agent_request(request):
     """An agent asks the owner for a service credential."""
     got, err = await _local_agent(request)
@@ -9297,6 +9316,9 @@ async def agent_request(request):
     service = (b.get("service") or "").strip()
     if not service:
         return web.json_response({"error": "no service"}, status=400)
+    unclear = _ambiguous_service(service)
+    if unclear:
+        return unclear
     rid = vault.add_request(uuid, service, b.get("reason", ""))
     auth.audit(request, "integ.request", {"uuid": uuid, "service": service, "req": rid})
     print(f"  [broker] {uuid} requests '{service}' (req {rid})", flush=True)
@@ -9312,6 +9334,9 @@ async def agent_fetch(request):
     service = (b.get("service") or "").strip()
     rel = vault.release(uuid, service)
     if not rel:
+        unclear = _ambiguous_service(service)
+        if unclear:
+            return unclear
         rid = vault.add_request(uuid, service, "auto — fetch before grant")
         return web.json_response({"status": "pending", "req": rid}, status=202)
     env_var, secret, cred_id, last4 = rel
@@ -9444,7 +9469,10 @@ async def api_device_poll(request):
 # ── phone-side: requests + grants ────────────────────────────────────────────
 @guard
 async def api_requests(request):
-    return web.json_response({"requests": vault.pending_requests()})
+    reqs = vault.pending_requests()
+    for r in reqs:          # so the card can name the credential it would grant
+        r["matches"] = [cid for cid, _c in vault.match_creds(r["service"])]
+    return web.json_response({"requests": reqs})
 
 
 @writes("grant.add")
@@ -9458,7 +9486,7 @@ async def api_request_approve(request):
     if not cred_id or not vault.get_cred(cred_id):
         return web.json_response({"error": "pick a credential"}, status=400)
     gid = vault.add_grant(req["uuid"], cred_id, scopes=b.get("scopes") or [],
-                          expires=b.get("expires"))
+                          expires=b.get("expires"), service=req["service"])
     vault.set_request_status(rid, "granted")
     return web.json_response({"ok": True, "grant": gid})
 

@@ -18,6 +18,9 @@ per-pane capability handle) and DISPATCH_URL (the loopback base). The broker onl
 answers on loopback and only releases a secret this pane has been granted, so the
 token is a convenience/identity — never the thing that authorizes a release. That
 is always the owner's passkey-gated grant.
+
+<service> is best given as the exact env var (R2_ACCESS_KEY_ID). A broader name
+works while it means one credential; if it covers several, the error lists them.
 """
 import json
 import os
