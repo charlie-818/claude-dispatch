@@ -363,6 +363,7 @@
      the floor font allows) wrap via .tbl-wrap. overflow-x stays hidden as the
      guarantee — a chat that pans left/right on a phone reads as broken. */
   .pane{flex:1;min-height:0;overflow-x:hidden;overflow-y:auto;-webkit-overflow-scrolling:touch;
+    overflow-anchor:none; /* paint() anchors by text; Chrome's own would fight it */
     overscroll-behavior:contain;overscroll-behavior-x:none;
     margin:0;padding:12px 10px 28px;font-family:var(--mono);background:var(--bg);
     color:var(--fg);-webkit-text-size-adjust:100%;text-size-adjust:100%;
@@ -4506,7 +4507,9 @@ function connectPane(uuid){
     if (d.hb != null && Object.keys(d).length === 1) return;   // heartbeat only
     if (!current || current.uuid !== uuid) return;
     if (d.gone) { toast('pane closed', true); showFleet(); return; }
-    if (d.history) history = d.history;
+    // a whole new transcript (opened, reconnected, or Claude cleared the screen):
+    // land on it outright instead of easing from the old one
+    if (d.history){ history = d.history; reconnectSnap = true; }
     // rows that scrolled off the live screen since the last frame — appended,
     // so the DOM below stays put (see paint()'s diff) and nothing jumps
     if (d.history_add) history.push(...d.history_add);
@@ -4638,7 +4641,7 @@ function openSession(uuid){
   markEffort(current.effort); markMode(current.mode); markModel(current.model);
   suppressCodexPicker = false;
   applyPanePrompt(current.prompt || null); promptDismissed = null; renderActions();
-  history = []; live = ''; pinBottom = true; lastSig = null;   // land at newest output
+  history = []; live = ''; pinBottom = true; lastSig = null; readLost = null;   // land at newest output
   renderHstat('');                 // the last chat's timer mustn't flash on this one
   TURN_TOK = {uuid: current && current.uuid, turns: [], n: -1};
   // A summary we've already shown for this chat paints with the page, not
@@ -5348,6 +5351,50 @@ function dropTailSlack(p){
   if (tailSlack) setTailSlack(p, 0);
 }
 let paneHigh = 0;   // most rows this chat has drawn — only rows past it are new
+/* Holding a scrolled-up view still. Rows are diffed by INDEX, so a row element
+   is not the text it showed a frame ago: when the transcript shifts (scrollback
+   re-sent after a reconnect, a terminal clear + reprint, live rows re-joined)
+   every element stays put while the words slide through them. So the anchor is
+   the TEXT: note what is in view and where, find where those rows went, and put
+   them back there. Rows in view vote on how far they moved, so a tool's rolling
+   output tail can't drag the view along with it. */
+const rowKey = r => {
+  const k = r.replace(/[\uE000⏺●]/g, '').trim();
+  return k.length >= 6 && /[\p{L}\p{N}]/u.test(k) ? k : '';
+};
+let readLost = null;   // a view whose text is missing right now (mid-reprint)
+const READ_LOST_MS = 5000;
+function readView(p){
+  const pt = p.getBoundingClientRect().top, pb = pt + p.clientHeight;
+  const rows = [], kids = p.children;
+  let first = null;
+  for (let i = 0; i < kids.length; i++){
+    if (kids[i] === ECHO) break;
+    const b = kids[i].getBoundingClientRect();
+    if (b.bottom <= pt || !b.height) continue;
+    if (b.top >= pb) break;
+    if (!first) first = {i, top: b.top};
+    if (kids[i].__k) rows.push({i, top: b.top, k: kids[i].__k});
+  }
+  return {first, rows, at: performance.now()};
+}
+// Where view `v` sits among the new row keys: {i: row now, top: where it was}.
+function findView(v, keys){
+  const rows = v.rows;
+  if (!rows.length) return v.first;                       // nothing but blanks in view
+  // the top row didn't move: whatever changed is below it (a call tapped open)
+  if (keys[rows[0].i] === rows[0].k) return rows[0];
+  const at = new Map(rows.map(r => [r.k, []]));
+  keys.forEach((k, j) => { const a = k && at.get(k); if (a) a.push(j); });
+  const votes = new Map();
+  for (const r of rows) for (const j of at.get(r.k)) votes.set(j - r.i, (votes.get(j - r.i) || 0) + 1);
+  let best = null, n = 0;
+  for (const [d, c] of votes)
+    if (c > n || (c === n && Math.abs(d) < Math.abs(best))){ best = d; n = c; }
+  if (best === null) return null;
+  const r = rows.find(r => keys[r.i + best] === r.k);
+  return {i: r.i + best, top: r.top};
+}
 function paint(force){
   const p = document.getElementById('pane');
   const prov = (current && current.provider) || 'claude';
@@ -5360,12 +5407,14 @@ function paint(force){
   // The status line lives OUTSIDE the scroller in a fixed-height box, so
   // updating it can't disturb a gesture — lift it before the hold below, or it
   // froze for as long as a finger was on the transcript.
-  // trailing blank lines between scrollback and live screen just waste space
   let liveT = trimChrome(live, prov);
   liveT = liftStatus(liveT, prov);
   if (userScrolling){ paintPending = true; return; }
   paintPending = false;
-  const hist = history.join('\n').replace(/\n+$/, '');
+  // A blank row that just scrolled off is kept: trimming it pulled everything
+  // below up a line until the next row arrived and put it back — a hop per
+  // paragraph while output streamed. Only a longer blank run is wasted space.
+  const hist = history.join('\n').replace(/\n+$/, m => (liveT || '').trim() ? m.slice(0, 2) : '');
   const liveLines = (liveT || '').split('\n');
   const histLines = hist ? hist.split('\n') : [];
   let rawLines = histLines.length ? histLines.concat(liveLines) : liveLines;
@@ -5479,18 +5528,10 @@ function paint(force){
   const fresh = lastSig === null || !p.children.length;
   if (fresh) paneHigh = Infinity;
   lastSig = sig;
-  // Manual scroll anchoring: Safari has none. Remember the first row in view
-  // and where it sits, then put it back there after the rewrite so content
-  // changing ABOVE the viewport (wrapped live rows re-flowing) can't shift
-  // what the reader is looking at. Skipped when parked at the bottom.
-  let anchor = null, anchorTop = 0;
-  if (!pinBottom){
-    const pt = p.getBoundingClientRect().top;
-    for (const r of p.children){
-      const b = r.getBoundingClientRect();
-      if (b.bottom > pt){ anchor = r; anchorTop = b.top; break; }
-    }
-  }
+  // Reading further up: note what is in view, to put it back after the rewrite
+  // (see readView). Skipped when parked at the bottom.
+  if (pinBottom || (readLost && performance.now() - readLost.at > READ_LOST_MS)) readLost = null;
+  const view = pinBottom ? null : readLost || readView(p);
   // pinned and easing (not opening, reconnecting or typing): note the rows'
   // span so a shrink can be held as tail slack below (see tailSlack)
   const easeShrink = pinBottom && !fresh && !reconnectSnap && !composing() && !REDUCED_MOTION.matches;
@@ -5518,6 +5559,7 @@ function paint(force){
     if (k){ el.style.cssText = ''; el.dataset.tb = tbl.block[i]; }
     else { el.style.cssText = lineLayoutStyle(rawLines[i]); delete el.dataset.tb; }
     if (el.__h !== lines[i]){ el.innerHTML = lines[i] || ''; el.__h = lines[i]; }
+    el.__k = rowKey(rawLines[i]);
     const th = compactMode && heads && heads.get(i);
     if (th){
       el.className += ' tk' + (openTools.has(th[0]) ? ' open' : '');
@@ -5559,9 +5601,15 @@ function paint(force){
   reconnectSnap = false;
   if (pinBottom){
     if (snapThisFrame) snapBottom(p); else glideBottom(p);
-  } else if (anchor && anchor.parentNode === p){
-    const d = anchor.getBoundingClientRect().top - anchorTop;
-    if (Math.abs(d) >= 1) p.scrollTop += d;
+  } else {
+    const to = findView(view, Array.from({length: lines.length}, (_, i) => kids[i].__k));
+    // gone for now (cleared, not yet reprinted): remember it and look again
+    readLost = to || !view.rows.length ? null : view;
+    const el = to && kids[to.i];
+    if (el && el !== ECHO){
+      const d = el.getBoundingClientRect().top - to.top;
+      if (Math.abs(d) >= 0.5) p.scrollTop += d;
+    }
   }
 }
 
@@ -5679,7 +5727,7 @@ function fixTokDots(p){
   const watchdog = () => { clearTimeout(stuck);
     if (!touches) return;
     stuck = setTimeout(() => { touches = 0; settle(); }, 2500); };
-  const begin = () => { userScrolling = true; clearTimeout(idle); watchdog(); };
+  const begin = () => { userScrolling = true; readLost = null; clearTimeout(idle); watchdog(); };
   const settle = () => { clearTimeout(idle);
     // A finger still on the glass is still a gesture, however long it rests
     // between moves. Releasing the hold there would rewrite the scroller's

@@ -179,6 +179,22 @@ def test_pane_history_streams_growth():
     assert more == ["line 110", "line 111", "line 112"] and end3 == 113
 
 
+def test_pane_frame_rereads_when_output_scrolls_mid_read(monkeypatch):
+    """Screen text and scrollback position must come from the same moment."""
+    tops = iter([10, 12, 12, 12])
+    texts = iter(["torn", "clean"])
+
+    class _Sess:
+        async def async_get_line_info(self):
+            return types.SimpleNamespace(overflow=0, scrollback_buffer_height=next(tops))
+
+    async def text(_s):
+        return next(texts)
+
+    monkeypatch.setattr(srv, "pane_text", text)
+    assert asyncio.run(srv.pane_frame(_Sess())) == ("clean", 12)
+
+
 def test_grow_pane_maximizes_grok(monkeypatch):
     env = _grow_env(monkeypatch, provider="grok")
     asyncio.run(srv.grow_pane(env.sid))

@@ -3,6 +3,7 @@ the phone's heartbeat watchdog (/ws/fleet, /ws/pane, /api/connlog, build stamp).
 import asyncio
 import hashlib
 import json
+import types
 import time
 
 import pytest
@@ -172,6 +173,9 @@ class _Sess:
     async def async_get_variable(self, name):
         return "claude"
 
+    async def async_get_line_info(self):
+        return types.SimpleNamespace(overflow=0, scrollback_buffer_height=0)
+
 
 async def test_quiet_pane_socket_heartbeats(fast, monkeypatch):
     uuid = "ABCDEF12-0000-0000-0000-000000000000"
@@ -179,7 +183,7 @@ async def test_quiet_pane_socket_heartbeats(fast, monkeypatch):
     async def all_sessions():
         return {uuid: _Sess()}
 
-    async def pane_history(s, since=None):
+    async def pane_history(s, since=None, end=None):
         return [], 0
 
     async def pane_text(s):

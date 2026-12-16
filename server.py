@@ -525,7 +525,26 @@ def _grid_cols(session):
     return int(g.width) if g else 0
 
 
-async def pane_history(session, max_lines=600, since=None):
+async def pane_frame(session, tries=3):
+    """(screen text, absolute number of its first row), read as ONE moment.
+
+    Read independently, the screen and the scrollback position disagree whenever
+    output scrolls between the two calls: the phone then gets a frame with rows
+    missing (or doubled) and the next one puts them back — the text being read
+    jumps and returns. The position is sampled on both sides of the screen read
+    and the read retried if it moved. Scrollback rows never change once they
+    have a number, so they can be fetched afterwards (pane_history's `end`)."""
+    async def top():
+        i = await session.async_get_line_info()
+        return i.overflow + i.scrollback_buffer_height
+    for _ in range(tries):
+        before, txt, after = await asyncio.gather(top(), pane_text(session), top())
+        if before == after:
+            break
+    return txt, after
+
+
+async def pane_history(session, max_lines=600, since=None, end=None):
     """Scrollback above the visible screen, so the phone can read the whole chat.
 
     Absolute line numbers run from `overflow` (oldest line iTerm still holds)
@@ -540,11 +559,14 @@ async def pane_history(session, max_lines=600, since=None):
     reader's finger — Safari has no scroll anchoring, so the view jumped.
     Appending the rows that scrolled off makes the DOM append-only: the row that
     left the screen lands in history with the same text at the same index.
+
+    `end` stops at a known screen top (see pane_frame) instead of the current one.
     """
     try:
         info = await session.async_get_line_info()
         start = info.overflow
-        end = info.overflow + info.scrollback_buffer_height
+        if end is None:
+            end = info.overflow + info.scrollback_buffer_height
         if since is not None:
             if end <= since:
                 return [], since
@@ -8879,10 +8901,10 @@ async def ws_pane(request):
             missing = 0
             if hist_end is None:
                 # scrollback is expensive and rarely changes at the top; fetch
-                # it alongside the live text and jobName so the first frame is
-                # one round trip instead of three serial ones.
-                job, (hist, hist_end), txt = await asyncio.gather(
-                    s.async_get_variable("jobName"), pane_history(s), pane_text(s))
+                # it once, up to the row the live screen starts at.
+                job, (txt, top) = await asyncio.gather(
+                    s.async_get_variable("jobName"), pane_frame(s))
+                hist, hist_end = await pane_history(s, end=top)
                 job = job or ""
                 last = txt
                 provider = pane_provider(uuid, job, txt)
@@ -8905,9 +8927,18 @@ async def ws_pane(request):
                 # Sent apart, the phone painted the scrolled-off rows while the
                 # old screen still showed them: those rows doubled for a frame,
                 # the view glided toward them, then snapped back on the text.
-                job, (more, hist_end), txt = await asyncio.gather(
-                    s.async_get_variable("jobName"),
-                    pane_history(s, since=hist_end), pane_text(s))
+                job, (txt, top) = await asyncio.gather(
+                    s.async_get_variable("jobName"), pane_frame(s))
+                if top < hist_end:
+                    # Scrollback got SHORTER: Claude cleared and reprinted, or
+                    # the pane grew and took rows back. Nothing would be added
+                    # until it outgrew the old mark, so the phone's live rows
+                    # rolled in place over a stale transcript. Start over.
+                    hist_end = None
+                    continue
+                more = []
+                if top > hist_end:
+                    more, hist_end = await pane_history(s, since=hist_end, end=top)
                 job = job or ""
             payload = {"history_add": more} if more else {}
             if txt != last:                      # only push on change
