@@ -4515,8 +4515,8 @@ function connectPane(uuid){
     if (d.history_add) history.push(...d.history_add);
     if (d.text != null) live = d.text;
     // fit AFTER the text lands — it sizes against the widest line we hold
+    // (paint() does it, so never under a finger)
     if (d.cols) cols = d.cols;
-    fitFont(cols);
     if (d.queued_questions !== undefined && current && current.uuid === uuid) current.queued_questions = d.queued_questions;
     if (d.prompt !== undefined) applyPanePrompt(d.prompt);
     if (d.prompt !== undefined || d.queued_questions !== undefined) renderActions();
@@ -4628,6 +4628,7 @@ function openSession(uuid){
   // soft-wrap in a prior session) — it's the 13px "big" state that would flash
   // before fit kicks in. In wrap mode the class is what we want, so leave it.
   if (fitMode === 0) pane.classList.remove('wrap');
+  fitKey = ''; viewHint = null;
   // Hide until the first frame is sized+shrunk — the reveal in the socket
   // handler shows it already-fitted, so no big→small resize is ever visible.
   pane.style.visibility = 'hidden';
@@ -4772,6 +4773,10 @@ let history = [], live = '', cols = +localStorage.getItem('cols') || 80,
 // at the live prompt, not the top of scrollback. User scrolling up unpins;
 // scrolling back to the bottom re-pins. Maintained by the pane scroll listener.
 let pinBottom = true, userScrolling = false;
+// A view button pressed while the pane still coasts from a flick: the press
+// wins. Set by the gesture tracker; ends the gesture so paint() isn't held and
+// the spot being read is saved before the layout changes.
+let endGesture = () => {};
 // The socket's first real frame after (re)connecting can correct a stale
 // cached preview (or a prior background suspend) with a genuinely different
 // row count — a clamp-then-glide-back read as "jumps up, then scrolls back
@@ -5378,6 +5383,7 @@ const rowKey = r => {
   const k = r.replace(/[\uE000⏺●]/g, '').trim().slice(0, 80);
   return k.length >= 6 && /[\p{L}\p{N}]/u.test(k) ? k : '';
 };
+let viewHint = null;   // view noted by fitFont() just before it changed the layout
 let readLost = null;   // a view whose text is missing right now (mid-reprint)
 const READ_LOST_MS = 5000;
 function readView(p){
@@ -5427,6 +5433,7 @@ function paint(force){
   liveT = liftStatus(liveT, prov);
   if (userScrolling){ paintPending = true; return; }
   paintPending = false;
+  fitFont(cols);
   // A blank row that just scrolled off is kept: trimming it pulled everything
   // below up a line until the next row arrived and put it back — a hop per
   // paragraph while output streamed. Only a longer blank run is wasted space.
@@ -5547,7 +5554,8 @@ function paint(force){
   // Reading further up: note what is in view, to put it back after the rewrite
   // (see readView). Skipped when parked at the bottom.
   if (pinBottom || (readLost && performance.now() - readLost.at > READ_LOST_MS)) readLost = null;
-  const view = pinBottom ? null : readLost || readView(p);
+  const view = pinBottom ? null : viewHint || readLost || readView(p);
+  viewHint = null;
   // pinned and easing (not opening, reconnecting or typing): note the rows'
   // span so a shrink can be held as tail slack below (see tailSlack)
   const easeShrink = pinBottom && !fresh && !reconnectSnap && !composing() && !REDUCED_MOTION.matches;
@@ -5624,6 +5632,16 @@ function paint(force){
     const el = to && kids[to.i];
     if (el && el !== ECHO){
       holdView(p, p.scrollTop + el.getBoundingClientRect().top - to.top);
+    } else {
+      // a view switch hid every row in view (compact): stay by the nearest one left
+      let i = force && view.first ? Math.min(view.first.i, lines.length - 1) : -1;
+      while (i >= 0 && !kids[i].offsetHeight) i--;
+      if (i >= 0){
+        const pt = p.getBoundingClientRect().top;
+        holdView(p, p.scrollTop + kids[i].getBoundingClientRect().top - Math.max(pt, view.first.top));
+        readLost = null;
+      }
+      heldTop = p.scrollTop;
     }
   }
 }
@@ -5749,7 +5767,7 @@ function fixTokDots(p){
     if (!touches) return;
     stuck = setTimeout(() => { touches = 0; settle(); }, 2500); };
   const begin = () => { if (!userScrolling) low = p.scrollTop;
-    userScrolling = true; readLost = null; clearTimeout(idle); watchdog(); };
+    userScrolling = true; readLost = viewHint = null; clearTimeout(idle); watchdog(); };
   const settle = () => { clearTimeout(idle);
     // A finger still on the glass is still a gesture, however long it rests
     // between moves. Releasing the hold there would rewrite the scroller's
@@ -5763,6 +5781,13 @@ function fixTokDots(p){
       if (pinBottom) decayTailSlack(p);           // following again: close the gap
       if (paintPending) paint();       // frames held during the gesture
     }, 180); };
+  endGesture = () => {
+    if (!userScrolling) return;
+    clearTimeout(idle); clearTimeout(stuck); touches = 0; userScrolling = false;
+    if (gap() <= PIN_SLACK) pinBottom = true;
+    heldTop = p.scrollTop;
+    p.scrollTo({top: heldTop, behavior: 'instant'});   // stops the coasting
+  };
   // a gesture starts tracking; momentum keeps firing 'scroll' until it idles
   p.addEventListener('touchstart', () => { touches++; begin(); }, {passive: true});
   // a drag that pauses is still a drag — keep the hold alive without it
@@ -5819,9 +5844,20 @@ function tableBudget(p){
 /* Scale the font so every line fits the viewport exactly — no soft wrap, no
    horizontal scroll. Measured, not guessed: glyph width varies by device and
    font fallback. */
+/* Runs on every frame, so it must do NOTHING unless the fit really changed.
+   Dropping `wrap` or resetting the font re-lays the whole transcript out; even
+   for an instant that makes it thousands of px shorter, and the browser clamps
+   the scroll to match — with Claude writing, the view leapt up on each frame. */
+let fitKey = '';
 function fitFont(c){
   cols = c || cols;
   const p = document.getElementById('pane');
+  const key = fitMode + '|' + cols + '|' + p.clientWidth;
+  if (key === fitKey) return;
+  // a real change (the toggle, a new width): remember what is being read while
+  // it is still laid out the old way; paint() puts it back in the new layout
+  if (!pinBottom && !userScrolling && !viewHint) viewHint = readLost || readView(p);
+  fitKey = p.clientWidth ? key : '';
   if (fitMode === 1){ fitFallback = false; p.classList.add('wrap'); p.style.fontSize = ''; return; }
   p.classList.remove('wrap');
   if (!p.clientWidth) return;           // screen not laid out yet
@@ -5865,7 +5901,9 @@ function shrinkToFit(p){
   // Below the floor, shrinking further is illegible anyway. "Nothing runs off
   // the right edge" is the promise that matters, so soft-wrap instead of
   // handing back a horizontal scrollbar.
-  if (p.scrollWidth > p.clientWidth){ p.classList.add('wrap'); p.style.fontSize = ''; }
+  // Stays that way until the fit changes: trying again each frame flips the
+  // whole layout back and forth.
+  if (p.scrollWidth > p.clientWidth){ p.classList.add('wrap'); p.style.fontSize = ''; fitFallback = true; }
 }
 
 /* The control row is collapsed by default so the terminal owns the screen.
@@ -5894,9 +5932,9 @@ function applyFit(){
   const b = document.getElementById('fitbtn');
   b.classList.toggle('on', fitMode === 1);        // wrap mode active
   b.setAttribute('aria-label', fitMode ? 'wrap' : 'fit');
-  document.getElementById('pane').classList.toggle('wrap', fitMode === 1);
-}
+}                               // the pane's own class is fitFont()'s
 applyFit();
+document.getElementById('pane').classList.toggle('wrap', fitMode === 1);
 
 function applyCompact(){
   const b = document.getElementById('compactbtn');
@@ -5905,6 +5943,7 @@ function applyCompact(){
 }
 applyCompact();
 function toggleCompact(){
+  endGesture();
   compactMode = !compactMode;
   try { localStorage.setItem('compact', compactMode ? '1' : '0'); } catch(e){}
   openTools.clear();
@@ -5913,9 +5952,11 @@ function toggleCompact(){
 }
 
 function cycleFit(){
+  endGesture();
   fitMode = fitMode ? 0 : 1;
   try { localStorage.setItem('fit', fitMode); } catch(e){}
   applyFit();
+  reconnectSnap = true;         // parked at the bottom: be there, don't glide
   fitFont(cols); paint(true);
 }
 window.addEventListener('resize', () => {
@@ -9193,10 +9234,11 @@ function setSysAgent(a){
 }
 function setSysFit(mode){
   if (mode === fitMode) return;
+  endGesture();
   fitMode = mode;
   try { localStorage.setItem('fit', fitMode); } catch(e){}
   applyFit();
-  if (current){ fitFont(cols); paint(true); }
+  if (current){ reconnectSnap = true; fitFont(cols); paint(true); }
   buzz(8); paintSysSettings();
 }
 function toggleSysChips(){
