@@ -38,6 +38,7 @@ const CSS = `
   background:none;color:var(--fg2);font:600 13px var(--ui);cursor:pointer}
 .sg-foot{flex:none;padding:10px 14px calc(env(safe-area-inset-bottom) + 12px);border-top:1px solid var(--line);
   background:var(--panel2);display:flex;flex-direction:column;gap:8px}
+.sg-user{position:absolute;width:1px;height:1px;opacity:0;border:0;padding:0;pointer-events:none}
 .sg-term{flex:1;min-height:0;overflow-y:auto;margin:0;padding:12px 14px;font:12px/1.5 var(--mono);
   color:var(--fg2);white-space:pre-wrap;overflow-wrap:anywhere}
 .sg-q{font:600 16px/1.4 var(--ui);overflow-wrap:anywhere;max-height:30vh;overflow-y:auto}
@@ -282,8 +283,12 @@ function footer(d){
       + `<form data-f="password"><input class="sg-in" id="sg-in" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="saved backup line" placeholder="paste it from where you saved it">`
       + `<div class="sg-row"><button class="sg-btn go" type="submit">Check</button></div></form>`
       + '<div class="sg-sub">Save it in your password manager first, then copy it from there.</div>';
+    // A wallet key's password may come from the phone's password manager, behind its screen lock. The name keeps it
+    // apart from other logins saved for this site. Any other key (the multisig one) still has to be typed.
+    const wallet = p.kind === 'password' && (/^(\w+ wallet key) password\b/.exec(p.question) || [])[1];
     if (p.kind === 'password') return q
-      + `<form data-f="password"><input class="sg-in" id="sg-in" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="password" placeholder="password">`
+      + `<form data-f="password">${wallet ? `<input class="sg-user" type="text" name="username" autocomplete="username" value="${esc(wallet)}" readonly tabindex="-1" aria-hidden="true">` : ''}`
+      + `<input class="sg-in" id="sg-in" type="password" name="password" autocomplete="${wallet ? 'current-password' : 'off'}" autocapitalize="off" spellcheck="false" aria-label="password" placeholder="password">`
       + `<div class="sg-row"><button class="sg-btn go" type="submit">Unlock</button></div></form>`
       + '<div class="sg-sub">Goes straight to the terminal. It is not saved.</div>';
     if (p.kind === 'enter') return q + row(b('no', 'Stop here'), b('yes', 'Continue', true));
