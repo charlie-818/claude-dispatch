@@ -24,6 +24,9 @@ vapid_public.txt
 .churn.json
 # Usage-suggestion push-notify dedupe state
 .usage_notified.json
+# Phone signing queue (script paths, titles, results)
+.sign_queue.json
+.sign_queue.tmp
 # Audit + runtime logs
 audit.log
 *.log

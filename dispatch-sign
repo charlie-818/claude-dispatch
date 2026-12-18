@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""dispatch-sign: hand the owner something to sign, on their phone.
+
+Instead of "run this in your own terminal", queue the script. The owner gets a
+push and a card, reads it, confirms with their fingerprint, and answers the
+script's prompts with buttons. You cannot run or answer it from here.
+
+    dispatch-sign add <script.sh> --title "Move $5,000 USDC, AS to bank"
+        [--detail "2 x $2,500. Getting it back needs a multisig proposal."]
+        [--args "execute"]     arguments for the real run
+        [--check "status"]     arguments for a read-only dry run, if it has one
+        [--reply "funded"]     what "Tell Claude" sends back when it is done
+        [--needs password,keychain,ledger]   added to what the script shows
+        [--wait]               block until it is done or stopped
+
+    dispatch-sign wait <id>    exit 0 done, 1 stopped or dismissed
+    dispatch-sign list         this pane's items
+
+Run `wait` (or `add --wait`) as a background command and you are told when the
+owner has signed, with no need to ask them to report back.
+
+Scripts should stay resumable: check state first and skip finished steps. Prompts
+that become buttons: "[y/N]", "type yes:", "press Enter", "password:" read with
+echo off, "[r]etry / [s]kip / [q]uit:". End with "DONE. Tell Claude: 'word'", or
+"STOP: reason" and a non-zero exit.
+"""
+import argparse
+import json
+import os
+import shlex
+import sys
+import time
+import urllib.error
+import urllib.request
+
+URL = os.environ.get("DISPATCH_URL", "http://127.0.0.1:8788").rstrip("/")
+TOKEN = os.environ.get("DISPATCH_AGENT_TOKEN", "")
+
+
+def call(path, body):
+    req = urllib.request.Request(URL + path, data=json.dumps({"token": TOKEN, **body}).encode(),
+                                 headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            return r.status, json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        try:
+            return e.code, json.loads(e.read() or b"{}")
+        except ValueError:
+            return e.code, {}
+    except OSError as e:
+        return 0, {"error": str(e)}
+
+
+def die(msg, code=2):
+    sys.stderr.write(f"dispatch-sign: {msg}\n")
+    sys.exit(code)
+
+
+def wait(iid):
+    while True:
+        st, d = call("/agent/sign/status", {"id": iid})
+        if st == 404:
+            die(f"no item {iid}", 1)
+        if st == 200:                    # anything else: server restarting, keep waiting
+            it = d["items"][0]
+            if it["status"] in ("done", "stopped", "dismissed"):
+                print(f"{it['status']}: {it['title']}"
+                      + (f" ({it['result']})" if it.get("result") else ""))
+                return 0 if it["status"] == "done" else 1
+        time.sleep(5)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__,
+                                formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="cmd", required=True)
+    a = sub.add_parser("add")
+    a.add_argument("script")
+    a.add_argument("--title", required=True)
+    for f in ("detail", "args", "check", "reply", "needs"):
+        a.add_argument("--" + f, default="")
+    a.add_argument("--wait", action="store_true")
+    w = sub.add_parser("wait")
+    w.add_argument("id")
+    sub.add_parser("list")
+    o = p.parse_args()
+    if not TOKEN:
+        die("no DISPATCH_AGENT_TOKEN here. This works only in a pane opened by CC Dispatch; "
+            "otherwise give the owner the command to run.")
+    if o.cmd == "wait":
+        return wait(o.id)
+    if o.cmd == "list":
+        st, d = call("/agent/sign/status", {})
+        if st != 200:
+            die(d.get("error", st), 1)
+        for it in d["items"]:
+            print(f"{it['id']}  {it['status']:9}  {it['title']}")
+        return 0
+    st, d = call("/agent/sign", {
+        "script": os.path.abspath(os.path.expanduser(o.script)), "title": o.title,
+        "detail": o.detail, "args": shlex.split(o.args), "check": shlex.split(o.check),
+        "reply": o.reply, "needs": [n.strip() for n in o.needs.split(",") if n.strip()]})
+    if st != 200:
+        die(d.get("error", st), 1)
+    print(f"queued {d['id']}: on the owner's phone (+ button, then Sign)"
+          + (f". Needs: {', '.join(d['needs'])}" if d["needs"] else ""), flush=True)
+    return wait(d["id"]) if o.wait else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

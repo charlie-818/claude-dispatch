@@ -1,0 +1,708 @@
+"""Sign from the phone.
+
+Chats hand over signing work as one resumable shell script. Until now that meant
+"run this in your own terminal": walk to the Mac, paste a path, answer prompts.
+This module keeps the script, the terminal and every prompt exactly as they are
+and puts buttons on them:
+
+  dispatch-sign add <script>   a chat queues a script (loopback + pane token)
+  the phone shows a card       title, what it needs, the script itself
+  Sign                         passkey, then the script runs in a real iTerm tab
+  each prompt                  becomes buttons; the keystore password a field
+
+What is trusted, and what is not:
+
+* A queued item is only a request. Nothing runs until the owner's passkey signs
+  a challenge bound to that script's SHA-256. The launcher hashes the file again
+  in the tab, so an edit after the review stops the run.
+* Session cookies last days, so they are not enough here: every run needs its own
+  passkey touch, and answering prompts needs one from the last AUTH_TTL seconds.
+  127.0.0.1 cannot hold a passkey, so a process on this Mac cannot drive this API.
+* A password goes straight to the terminal, and only while that terminal has echo
+  off. It is never stored, logged or audited. Note server.writes() audits request
+  bodies, which is why these routes use their own guard.
+* The macOS keychain popup and the Ledger stay physical. We say we are waiting.
+"""
+import asyncio
+import hashlib
+import json
+import os
+import pathlib
+import re
+import secrets
+import shlex
+import shutil
+import subprocess
+import tempfile
+import termios
+import time
+
+from aiohttp import web
+
+import auth
+
+HERE = pathlib.Path(__file__).parent
+QUEUE_FILE = HERE / ".sign_queue.json"
+AUTH_TTL = 15 * 60          # one passkey touch covers this much answering
+KEEP = 14 * 86400           # finished items stay listed this long
+POLL = 0.4
+BACK = 400                  # terminal rows sent to the phone
+SCRIPT_MAX = 512 * 1024
+NEEDS = ("password", "keychain", "ledger")
+
+ITEMS = {}                  # id -> item
+AUTHZ = {}                  # (sid, pane uuid) -> unix time the passkey touch lapses
+ANSWERED = {}               # pane uuid -> (prompt id, when)
+_LOCKS = {}                 # pane uuid -> asyncio.Lock
+D = None                    # host hooks, set by register()
+
+
+# ── queue ──────────────────────────────────────────────────────────────────
+def load():
+    ITEMS.clear()
+    try:
+        for it in json.loads(QUEUE_FILE.read_text()):
+            ITEMS[it["id"]] = it
+    except FileNotFoundError:
+        pass
+    except Exception as e:
+        print(f"  [sign] queue unreadable: {type(e).__name__}: {e}", flush=True)
+
+
+def save():
+    cut = time.time() - KEEP
+    for iid in [i for i, it in ITEMS.items()
+                if it["status"] in ("done", "stopped", "dismissed")
+                and it.get("finished", it["created"]) < cut]:
+        _drop_dir(ITEMS.pop(iid).get("run"))
+    tmp = QUEUE_FILE.with_suffix(".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(list(ITEMS.values()), f, indent=1)
+    os.replace(tmp, QUEUE_FILE)
+
+
+def _drop_dir(run):
+    if run and os.path.basename(run.get("dir", "")).startswith("cc-sign-"):
+        shutil.rmtree(run["dir"], ignore_errors=True)
+
+
+def waiting():
+    return sum(1 for it in ITEMS.values() if it["status"] in ("pending", "running"))
+
+
+def read_script(path):
+    """(bytes, sha256) of a script we are willing to run, or ValueError."""
+    p = pathlib.Path(path)
+    if not p.is_absolute():
+        raise ValueError("script path must be absolute")
+    if not p.is_file():
+        raise ValueError(f"no such script: {path}")
+    st = p.stat()
+    if st.st_uid != os.getuid():
+        raise ValueError("script is not owned by you")
+    if st.st_size > SCRIPT_MAX:
+        raise ValueError("script is too large")
+    raw = p.read_bytes()
+    return raw, hashlib.sha256(raw).hexdigest()
+
+
+def infer_needs(text):
+    """What a run will ask for, read off the script. A hint for the card only."""
+    out = []
+    if re.search(r"--signers\s+\S*laptop|ss_batch|session_run|[Kk]eystore", text):
+        out.append("password")
+    if re.search(r"find-generic-password|[Kk]eychain", text):
+        out.append("keychain")
+    if re.search(r"usb://ledger|ledger_vote|--ledger\b", text):
+        out.append("ledger")
+    return out
+
+
+def add_item(uuid, b):
+    path = os.path.abspath(os.path.expanduser(str(b.get("script") or "")))
+    raw, sha = read_script(path)
+    title = " ".join(str(b.get("title") or "").split())[:120]
+    if not title:
+        raise ValueError("a title is required: say what is being signed")
+    args = [str(a) for a in (b.get("args") or [])]
+    check = [str(a) for a in (b.get("check") or [])]
+    if any(ord(c) < 32 for a in args + check for c in a):
+        raise ValueError("arguments contain control characters")
+    said = [n for n in (b.get("needs") or []) if n in NEEDS]
+    needs = [n for n in NEEDS if n in said or n in infer_needs(raw.decode("utf-8", "replace"))]
+    # The same command queued again replaces its card: a chat that fixed its
+    # script and re-queued it must not leave two cards for one money move.
+    it = next((x for x in ITEMS.values() if x["script"] == path and x["args"] == args
+               and x["status"] in ("pending", "stopped")), None)
+    if it is None:
+        if any(x["script"] == path and x["args"] == args and x["status"] == "running"
+               for x in ITEMS.values()):
+            raise ValueError("this script is running right now")
+        it = {"id": secrets.token_hex(6)}
+        ITEMS[it["id"]] = it
+    _drop_dir(it.get("run"))
+    it.update(title=title, detail=str(b.get("detail") or "").strip()[:600], script=path,
+              args=args, check=check, sha=sha, needs=needs, uuid=uuid,
+              reply=str(b.get("reply") or "").strip()[:200], created=time.time(),
+              status="pending", run=None, result="", finished=None)
+    save()
+    return it
+
+
+# ── reading the terminal ───────────────────────────────────────────────────
+_PROMPTS = (
+    # kind, pattern on the last line, {action: keystrokes}
+    ("retry", re.compile(r"\[r\]etry\s*/\s*\[s\]kip\s*/\s*\[q\]uit:?\s*$", re.I),
+     {"retry": "r\r", "skip": "s\r", "quit": "q\r"}),
+    ("yesno", re.compile(r"\[(?:y/N|Y/n)\]\s*:?\s*$"), {"yes": "y\r", "no": "n\r"}),
+    # squads-multisig-cli (dialoguer) takes one key. An extra Enter would be left
+    # over and answer the next question, which has declined a real run before.
+    ("yesno", re.compile(r"[\[(]y/n[\])]\s*[›:]?\s*(?:yes|no)?\s*$"), {"yes": "y", "no": "n"}),
+    ("yesno", re.compile(r"type yes:?\s*$", re.I), {"yes": "yes\r", "no": "no\r"}),
+    ("enter", re.compile(r"(?:press|hit)\s+(?:enter|return)\b[^.:]*[.:]?\s*$"
+                         r"|\benter to \w+.*$", re.I), {"yes": "\r", "no": "\x03"}),
+)
+_PASSWORD = re.compile(r"(?:password|passphrase)[^:]{0,60}:\s*$", re.I)
+_SHELL = re.compile(r"(?:^|\s)\S*[$%#]\s*$")
+_STOP = re.compile(r"^\s*STOP:\s*(.+)$")
+_DONE = re.compile(r"^\s*(?:==\s*)?(?:ALL )?DONE\b[.:]?\s*(.*)$")
+_TELL = re.compile(r"[Tt]ell Claude:?\s*['\"‘“]([^'\"’”]{1,80})['\"’”]")
+_AGAIN = {"enter": 20}      # a prompt still up this long after its answer is live again
+
+
+def join_rows(rows, first):
+    """Terminal rows -> logical lines as (absolute row number, text).
+
+    `rows` is [(text, hard_eol)]. A long question soft-wraps at the pane width, so
+    matching raw rows would miss its tail or show half of what is being asked."""
+    out, buf, at = [], "", None
+    for i, (text, hard) in enumerate(rows):
+        if at is None:
+            at = first + i
+        buf += text.replace("\x00", " ")
+        if hard:
+            out.append((at, buf.rstrip()))
+            buf, at = "", None
+    if at is not None:
+        out.append((at, buf.rstrip()))
+    while out and not out[-1][1]:
+        out.pop()
+    return out
+
+
+def find_prompt(lines, echo):
+    """The question the terminal is asking right now, or None.
+
+    The id includes the row number: two tranches ask word-for-word the same thing,
+    and a double tap on the first must never answer the second."""
+    if not lines:
+        return None
+    at, last = lines[-1]
+    kind, keys, cut = None, None, None
+    if echo is False and (m := _PASSWORD.search(last)):
+        kind, keys, cut = "password", {}, m.start()
+    else:
+        for k, rx, ks in _PROMPTS:
+            if m := rx.search(last):
+                kind, keys, cut = k, ks, m.start()
+                break
+    if not kind:
+        return None
+    q = last if kind in ("enter", "password") else last[:cut]
+    q = re.sub(r"^\s*>+\s*", "", q).strip(" ?:") or last.strip()
+    if kind == "yesno" and q[-1] not in ".!":
+        q += "?"
+    pid = hashlib.sha256(f"{at}|{kind}|{last}".encode()).hexdigest()[:16]
+    return {"id": pid, "kind": kind, "question": q, "keys": keys}
+
+
+def outcome(lines, rc):
+    """(status, message, reply) of a finished script, from what it printed."""
+    msg, reply = "", ""
+    for _at, text in reversed(lines):
+        if rc == 0 and (m := _DONE.match(text)):
+            msg = m.group(1).strip()
+            break
+        if rc != 0 and (m := _STOP.match(text)):
+            msg = m.group(1).strip()
+            break
+    for _at, text in reversed(lines):
+        if m := _TELL.search(text):
+            reply = m.group(1)
+            break
+    if rc == 0:
+        return "done", msg, reply
+    return "stopped", msg or ("stopped by you" if rc == 130 else f"exit code {rc}"), ""
+
+
+def waiting_on(ps_out):
+    """'keychain' | 'ledger' | None, from the processes on the tab's terminal.
+
+    Neither shows up as terminal text: macOS draws the popup on the Mac's screen
+    and the Ledger asks on its own. `security` normally returns in milliseconds,
+    so one that has lasted 2s is sitting on a popup."""
+    for line in ps_out.splitlines():
+        etime, _, cmd = line.strip().partition(" ")
+        cmd = cmd.strip()
+        if re.match(r"(?:/usr/bin/)?security\s+find-generic-password\b", cmd):
+            parts = [int(x) for x in re.split(r"[-:]", etime) if x.isdigit()]
+            if len(parts) > 2 or (parts and (parts[-1] >= 2 or any(parts[:-1]))):
+                return "keychain"
+        if "usb://ledger" in cmd and not re.match(r"(?:\S*/)?(?:ba|z)?sh\s|script\s", cmd):
+            return "ledger"
+    return None
+
+
+def _ps(tty):
+    try:
+        return subprocess.run(["/bin/ps", "-t", os.path.basename(tty), "-o", "etime=,command="],
+                              capture_output=True, text=True, timeout=5).stdout
+    except Exception:
+        return ""
+
+
+def tty_echo(tty):
+    """Is the terminal echoing? None when it can't be read (treated as 'yes')."""
+    try:
+        fd = os.open(tty, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+    except OSError:
+        return None
+    try:
+        return bool(termios.tcgetattr(fd)[3] & termios.ECHO)
+    except termios.error:
+        return None
+    finally:
+        os.close(fd)
+
+
+def exit_code(run):
+    try:
+        return int(pathlib.Path(run["dir"], "exit").read_text())
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+
+
+async def read_lines(s):
+    info = await s.async_get_line_info()
+    top = info.overflow + info.scrollback_buffer_height
+    first = max(info.overflow, top - BACK)
+    rows = await s.async_get_contents(first, top + info.mutable_area_height - first)
+    return join_rows([(r.string, r.hard_eol) for r in rows], first)
+
+
+async def look(uuid, s, run):
+    """One full reading of a signing tab: its text and what it needs from you."""
+    lines = await read_lines(s)
+    out = {"text": "\n".join(t for _a, t in lines), "state": "running", "prompt": None}
+    rc = exit_code(run) if run and run.get("mode") != "shell" else None
+    if rc is not None:
+        st, msg, reply = outcome(lines, rc)
+        out.update(state=st, message=msg, reply=reply)
+        return out
+    tty = await s.async_get_variable("tty") or ""
+    prm = find_prompt(lines, tty_echo(tty) if tty else None)
+    if prm:
+        pid, at = ANSWERED.get(uuid, ("", 0))
+        if pid == prm["id"] and time.time() - at <= _AGAIN.get(prm["kind"], 8):
+            prm = None
+    # "press Enter" stays the last line while the step after it waits on a popup or
+    # the Ledger, so for that one the processes decide, not the text.
+    if prm and prm["kind"] != "enter":
+        out.update(state="prompt", prompt=prm)
+    elif run and run.get("mode") == "shell" and lines and _SHELL.search(lines[-1][1]):
+        out["state"] = "shell"
+    elif tty and (wait := waiting_on(await asyncio.to_thread(_ps, tty))):
+        out["state"] = wait
+    elif prm:
+        out.update(state="prompt", prompt=prm)
+    return out
+
+
+async def settle(it):
+    """Move a running item to done/stopped once its script has exited.
+
+    Called by every reader rather than a background loop, so a run that ends with
+    the phone in a pocket is still recorded the next time anyone asks."""
+    run = it.get("run")
+    if it["status"] != "running" or not run:
+        return
+    s = (await D.sessions()).get(run["uuid"])
+    rc = exit_code(run)
+    if rc is None:
+        if s is None:                        # tab closed mid-run: we do not know
+            it.update(status="stopped", finished=time.time(),
+                      result="the tab was closed before the script finished")
+            save()
+        return
+    lines = await read_lines(s) if s else []
+    st, msg, reply = outcome(lines, rc)
+    if run["mode"] == "check":
+        it.update(status="pending", checked={"ok": rc == 0, "at": time.time(), "msg": msg})
+    else:
+        it.update(status=st, result=msg, finished=time.time())
+        if reply and not it.get("reply"):
+            it["reply"] = reply
+    save()
+
+
+# ── running ────────────────────────────────────────────────────────────────
+def launcher(path, args, sha):
+    """Write the tab's launcher; return (command, dir). Holds no secrets."""
+    d = tempfile.mkdtemp(prefix="cc-sign-")
+    f = os.path.join(d, "launch.sh")
+    body = ["export BASH_SILENCE_DEPRECATION_WARNING=1", "cd ~ || exit 1"]
+    if path:
+        q = shlex.quote(path)
+        body += [
+            # Ctrl-C must stop the script, not this wrapper. A handler (not an
+            # ignore) is reset to the default in the child, so the script dies.
+            "trap : INT",
+            f'if [ "$(/usr/bin/shasum -a 256 < {q} | cut -c1-64)" != {sha} ]; then',
+            "  echo 'STOP: the script changed after you approved it. Nothing ran.'; rc=97",
+            "else",
+            f"  /bin/bash {' '.join([q, *map(shlex.quote, args)])}; rc=$?",
+            "fi",
+            f'printf %s "$rc" > {shlex.quote(os.path.join(d, "exit"))}',
+            "trap - INT",
+        ]
+    body.append("exec /bin/bash -il")
+    fd = os.open(f, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as h:
+        h.write("\n".join(body) + "\n")
+    return f"/bin/bash -l {f}", d
+
+
+def _purpose(b):
+    """What a passkey touch authorises, as one string both halves must agree on."""
+    mode = b.get("mode")
+    if mode == "resume":
+        return f"resume:{str(b.get('uuid', '')).upper()}"
+    if mode == "shell":
+        return "shell"
+    if mode in ("run", "check"):
+        return f"{mode}:{b.get('id')}:{b.get('sha')}"
+    return None
+
+
+def _run_of(uuid):
+    if uuid in SHELLS:
+        return SHELLS[uuid]
+    return next((it["run"] for it in ITEMS.values()
+                 if it.get("run") and it["run"]["uuid"] == uuid), None)
+
+
+SHELLS = {}                 # pane uuid -> run record of a blank signing terminal
+
+
+def _err(msg, status=400, **kw):
+    return web.json_response({"error": msg, **kw}, status=status)
+
+
+def _guard(handler):
+    """server.writes() without its audit of the body, which can be a password."""
+    async def wrapped(request):
+        if not auth.same_origin(request):
+            auth.audit(request, "csrf.block", {"for": "sign"})
+            return _err("bad origin", 403)
+        if auth.unlocked(request) is None:
+            return _err("locked", 401, relock=bool(auth.get_session(request, touch=False)))
+        D.active()
+        if request.method == "POST":
+            try:
+                request["b"] = await request.json()
+                assert isinstance(request["b"], dict)
+            except Exception:
+                return _err("bad request")
+        return await handler(request)
+    return wrapped
+
+
+def _sid(request):
+    return request.cookies.get("sid") or ""
+
+
+def _view(it):
+    home = str(pathlib.Path.home())
+    short = it["script"].replace(home, "~", 1) if it["script"].startswith(home) else it["script"]
+    try:
+        sha = read_script(it["script"])[1]
+    except ValueError:
+        sha = None
+    run = it.get("run") or {}
+    name, live = D.chat(it["uuid"])
+    return {k: it.get(k) for k in ("id", "title", "detail", "args", "check", "needs", "reply",
+                                   "created", "status", "result", "finished", "checked")} | {
+        "script": short, "sha": sha, "edited": sha != it["sha"], "missing": sha is None,
+        "chat": name, "chat_live": live, "chat_uuid": it["uuid"],
+        "mode": run.get("mode"),
+        "pane": run.get("uuid") if it["status"] == "running" else None}
+
+
+@_guard
+async def api_list(request):
+    for it in list(ITEMS.values()):
+        await settle(it)
+    items = sorted((it for it in ITEMS.values() if it["status"] != "dismissed"),
+                   key=lambda i: -(i.get("finished") or i["created"]))
+    return web.json_response({"items": [_view(i) for i in items], "waiting": waiting()})
+
+
+@_guard
+async def api_script(request):
+    it = ITEMS.get(request.match_info["id"])
+    if not it:
+        return _err("no such item", 404)
+    try:
+        raw, sha = read_script(it["script"])
+    except ValueError as e:
+        return _err(str(e), 409)
+    return web.json_response({"text": raw.decode("utf-8", "replace"), "sha": sha})
+
+
+@_guard
+async def api_dismiss(request):
+    it = ITEMS.get(request.match_info["id"])
+    if not it:
+        return _err("no such item", 404)
+    if it["status"] == "running":
+        return _err("it is running; stop it first", 409)
+    it.update(status="dismissed", finished=time.time())
+    save()
+    auth.audit(request, "sign.dismiss", {"id": it["id"], "title": it["title"]})
+    return web.json_response({"ok": True})
+
+
+@_guard
+async def api_auth(request):
+    purpose = _purpose(request["b"])
+    if not purpose:
+        return _err("bad request")
+    return auth.step_up_begin(request, "sign:" + purpose)
+
+
+@_guard
+async def api_start(request):
+    b = request["b"]
+    purpose, mode = _purpose(b), b.get("mode")
+    if not purpose:
+        return _err("bad request")
+    bad = auth.step_up_verify(request, b.get("credential"), "sign:" + purpose)
+    if bad:
+        auth.audit(request, "sign.denied", {"for": purpose, "why": bad})
+        return _err(bad, 403)
+    if mode == "resume":
+        uuid = str(b.get("uuid", "")).upper()
+        if not _run_of(uuid):
+            return _err("no such run", 404)
+        AUTHZ[(_sid(request), uuid)] = time.time() + AUTH_TTL
+        return web.json_response({"ok": True, "uuid": uuid})
+    path, args, sha, it = None, [], None, None
+    if mode != "shell":
+        it = ITEMS.get(b.get("id"))
+        if not it:
+            return _err("no such item", 404)
+        await settle(it)
+        if it["status"] == "running":
+            return _err("already running", 409, uuid=it["run"]["uuid"])
+        try:
+            sha = read_script(it["script"])[1]
+        except ValueError as e:
+            return _err(str(e), 409)
+        if sha != b.get("sha"):
+            return _err("the script changed since you opened it; review it again", 409)
+        if mode == "check" and not it["check"]:
+            return _err("this item has no check")
+        path, args = it["script"], it["check"] if mode == "check" else it["args"]
+    cmd, d = launcher(path, args, sha)
+    before = it and it["status"]
+    if it:                                   # claimed before the first await below
+        it["status"] = "running"
+        _drop_dir(it.get("run"))
+        it["run"] = {"uuid": "", "dir": d, "mode": mode}
+    try:
+        s = await D.open_tab(cmd)
+        if s is None:
+            raise RuntimeError("no iTerm window")
+    except Exception as e:
+        shutil.rmtree(d, ignore_errors=True)
+        if it:
+            it.update(status=before, run=None)
+        return _err(f"could not open a terminal: {e}", 500)
+    uuid = s.session_id.upper()
+    if it:
+        it["run"]["uuid"] = uuid
+        it["sha"] = sha                      # what was actually approved
+        save()
+    else:
+        SHELLS[uuid] = {"uuid": uuid, "dir": d, "mode": "shell"}
+    AUTHZ[(_sid(request), uuid)] = time.time() + AUTH_TTL
+    auth.audit(request, "sign.start", {"mode": mode, "uuid": uuid, "script": path, "args": args,
+                                       "sha": sha, "title": it and it["title"]})
+    return web.json_response({"ok": True, "uuid": uuid})
+
+
+@_guard
+async def api_answer(request):
+    b = request["b"]
+    uuid, action, value = str(b.get("uuid", "")).upper(), b.get("action"), b.get("value")
+    run = _run_of(uuid)
+    if not run:
+        return _err("no such run", 404)
+    if AUTHZ.get((_sid(request), uuid), 0) < time.time():
+        return _err("confirm it is you", 403, reauth=True)
+    async with _LOCKS.setdefault(uuid, asyncio.Lock()):
+        s = (await D.sessions()).get(uuid)
+        if not s:
+            return _err("the tab is closed", 404)
+        note = {"uuid": uuid, "action": action}
+        if action == "interrupt":
+            keys = "\x03"
+        else:
+            now = await look(uuid, s, run)
+            if action in ("password", "command"):
+                if not isinstance(value, str) or not value or len(value) > 2000 \
+                        or any(ord(c) < 32 or ord(c) == 127 for c in value):
+                    return _err("nothing to send, or it has control characters")
+            if action == "command":
+                if now["state"] != "shell":
+                    return _err("the terminal is busy", 409)
+                keys, note["command"] = value + "\r", value[:300]
+            else:
+                prm = now["prompt"]
+                if not prm or prm["id"] != b.get("prompt"):
+                    return _err("that question is no longer on screen", 409)
+                if (action == "password") != (prm["kind"] == "password"):
+                    return _err("that does not answer this question", 409)
+                keys = value + "\r" if action == "password" else prm["keys"].get(action)
+                if keys is None:
+                    return _err("unknown answer")
+                ANSWERED[uuid] = (prm["id"], time.time())
+                note["question"] = prm["question"][:300]
+        await s.async_send_text(keys)
+    auth.audit(request, "sign.answer", note)
+    return web.json_response({"ok": True})
+
+
+@_guard
+async def api_close(request):
+    uuid = str(request["b"].get("uuid", "")).upper()
+    run = _run_of(uuid)
+    if not run:
+        return _err("no such run", 404)
+    if run["mode"] != "shell" and exit_code(run) is None:
+        return _err("still running; stop it first", 409)
+    for it in ITEMS.values():
+        if it.get("run") is run:
+            await settle(it)
+    s = (await D.sessions()).get(uuid)
+    if s:
+        await s.async_close(force=True)
+    if SHELLS.pop(uuid, None):
+        _drop_dir(run)
+    return web.json_response({"ok": True})
+
+
+async def ws_run(request):
+    if auth.unlocked(request) is None:
+        return _err("locked", 401)
+    uuid = request.match_info["uuid"].upper()
+    run = _run_of(uuid)
+    ws = web.WebSocketResponse(heartbeat=25)
+    await ws.prepare(request)
+    last, missing = None, 0
+
+    async def drain():                       # notice the phone leaving
+        async for _ in ws:
+            pass
+    reader = asyncio.create_task(drain())
+    try:
+        while not ws.closed and run:
+            s = (await D.sessions()).get(uuid)
+            if s is None:
+                missing += 1
+                if missing < 5:
+                    await asyncio.sleep(POLL)
+                    continue
+                break
+            missing = 0
+            D.active()                       # auto-sleep must not cut a signing short
+            now = await look(uuid, s, run)
+            if now["prompt"]:
+                now["prompt"] = {k: v for k, v in now["prompt"].items() if k != "keys"}
+            if now != last:
+                await ws.send_json(now)
+                last = now
+            await asyncio.sleep(POLL)
+        if not ws.closed:
+            await ws.send_json({"state": "gone"})
+    except (asyncio.CancelledError, ConnectionResetError):
+        pass
+    finally:
+        reader.cancel()
+        await ws.close()
+    return ws
+
+
+# ── the chats' side (loopback + pane token, like the credential broker) ────
+async def agent_add(request):
+    got, err = await D.local_agent(request)
+    if err:
+        return err
+    uuid, b = got
+    try:
+        it = add_item(uuid, b)
+    except (ValueError, TypeError) as e:
+        return _err(str(e))
+    auth.audit(request, "sign.request", {"id": it["id"], "uuid": uuid, "script": it["script"],
+                                         "sha": it["sha"], "title": it["title"]})
+    print(f"  [sign] {uuid[:8]} queued '{it['title']}' ({it['id']})", flush=True)
+    asyncio.create_task(D.push({"title": f"Sign: {it['title']}", "body": it["detail"][:180],
+                                "tag": f"sign-{it['id']}", "screen": "sign"}))
+    return web.json_response({"ok": True, "id": it["id"], "needs": it["needs"]})
+
+
+async def agent_status(request):
+    got, err = await D.local_agent(request)
+    if err:
+        return err
+    uuid, b = got
+    if b.get("id"):
+        it = ITEMS.get(b["id"])
+        mine = [it] if it and it["uuid"] == uuid else []
+        if not mine:
+            return _err("no such item", 404)
+    else:
+        mine = [it for it in ITEMS.values() if it["uuid"] == uuid]
+    for it in mine:
+        await settle(it)
+    return web.json_response({"items": [{k: it.get(k) for k in (
+        "id", "title", "script", "status", "result")} for it in mine]})
+
+
+async def serve_js(request):
+    resp = web.FileResponse(HERE / "static" / "sign.js")
+    resp.headers["Content-Type"] = "application/javascript"
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
+def register(app, hooks):
+    """Add the routes. `hooks` supplies: sessions() -> {uuid: iTerm session},
+    open_tab(cmd) -> session, local_agent(request), push(payload), active() to hold
+    off auto-sleep, chat(uuid) -> (name, is live)."""
+    global D
+    D = hooks
+    load()
+    r = app.router
+    r.add_get("/sign.js", serve_js)
+    r.add_get("/api/sign", api_list)
+    r.add_get("/api/sign/{id}/script", api_script)
+    r.add_post("/api/sign/{id}/dismiss", api_dismiss)
+    r.add_post("/api/sign/auth", api_auth)
+    r.add_post("/api/sign/start", api_start)
+    r.add_post("/api/sign/answer", api_answer)
+    r.add_post("/api/sign/close", api_close)
+    r.add_get("/ws/sign/{uuid}", ws_run)
+    r.add_post("/agent/sign", agent_add)
+    r.add_post("/agent/sign/status", agent_status)

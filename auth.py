@@ -327,32 +327,72 @@ async def login_begin(request):
     return resp
 
 
-async def login_complete(request):
-    s = get_session(request)
-    if not s or not s.get("challenge"):
-        return web.json_response({"error": "no session"}, status=401)
-    body = await request.json()
-    raw_id = body.get("id", "")
+def _check_assertion(request, body, challenge, what):
+    """Verify a passkey signature over `challenge`. Returns (error, status) or (None, 200)."""
+    raw_id = (body or {}).get("id", "") if isinstance(body, dict) else ""
     cred = next((c for c in load_creds()
                  if c["id"] == raw_id and c["rp_id"] == rp_id(request)), None)
     if not cred:
-        audit(request, "passkey.login.unknown", {"id": raw_id[:16]})
-        return web.json_response({"error": "unknown credential"}, status=400)
+        audit(request, what + ".unknown", {"id": str(raw_id)[:16]})
+        return "unknown credential", 400
     try:
         v = webauthn.verify_authentication_response(
-            credential=body, expected_challenge=s["challenge"],
+            credential=body, expected_challenge=challenge,
             expected_rp_id=rp_id(request), expected_origin=origin(request),
             credential_public_key=base64url_to_bytes(cred["public_key"]),
             credential_current_sign_count=cred["sign_count"],
             require_user_verification=True)
     except Exception as e:
-        audit(request, "passkey.login.fail", {"err": str(e)})
-        return web.json_response({"error": f"rejected: {e}"}, status=401)
+        audit(request, what + ".fail", {"err": str(e)})
+        return f"rejected: {e}", 401
     creds = load_creds()
     for c in creds:
         if c["id"] == raw_id:
             c["sign_count"] = v.new_sign_count
     save_creds(creds)
+    return None, 200
+
+
+# ── step-up: a fresh touch for one named action ────────────────────────────
+# A verified session lasts days, which is right for reading chats and wrong for
+# moving money. Step-up asks the passkey again, for one purpose: the challenge is
+# single-use, short-lived, and only good for the exact action it was issued for.
+STEP_UP_TTL = 120
+
+
+def step_up_begin(request, purpose):
+    s = get_session(request)
+    if not s or unlocked(request) is None:
+        return web.json_response({"error": "locked"}, status=401)
+    rid = rp_id(request)
+    creds = [c for c in load_creds() if c["rp_id"] == rid]
+    if not passkey_capable(request) or not creds:
+        return web.json_response(
+            {"error": "this needs a passkey: open the app on its tailnet address"}, status=403)
+    opts = webauthn.generate_authentication_options(
+        rp_id=rid, user_verification=UserVerificationRequirement.REQUIRED,
+        allow_credentials=[PublicKeyCredentialDescriptor(id=base64url_to_bytes(c["id"]))
+                           for c in creds])
+    s["step_up"] = (opts.challenge, purpose, time.time() + STEP_UP_TTL)
+    return web.Response(text=options_to_json(opts), content_type="application/json")
+
+
+def step_up_verify(request, credential, purpose):
+    """None when the passkey just approved exactly `purpose`, else why not."""
+    s = get_session(request)
+    challenge, want, until = (s or {}).pop("step_up", None) or (None, None, 0)
+    if not challenge or want != purpose or time.time() > until:
+        return "approval expired, try again"
+    return _check_assertion(request, credential, challenge, "passkey.stepup")[0]
+
+
+async def login_complete(request):
+    s = get_session(request)
+    if not s or not s.get("challenge"):
+        return web.json_response({"error": "no session"}, status=401)
+    err, code = _check_assertion(request, await request.json(), s["challenge"], "passkey.login")
+    if err:
+        return web.json_response({"error": err}, status=code)
     s["level"] = "verified"; s["challenge"] = None; s["last"] = time.time(); save_sessions()
     audit(request, "passkey.login")
     return web.json_response({"ok": True})

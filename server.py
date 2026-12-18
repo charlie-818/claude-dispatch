@@ -48,6 +48,7 @@ import iterm2
 from aiohttp import web
 
 import auth
+import signing
 import connlog
 import frequent_prompts
 import usage_suggest
@@ -9019,11 +9020,12 @@ async def _fleet_pump():
         took = time.time() - t0
         if took > 2:
             print(f"  [ws/fleet] slow build_fleet: {took:.2f}s", flush=True)
-        blob = json.dumps([rows, limits, pending], sort_keys=True)
+        blob = json.dumps([rows, limits, pending, signing.waiting()], sort_keys=True)
         if blob != _fleet_last["blob"]:
             _fleet_last["blob"] = blob
             _fleet_last["msg"] = json.dumps({"sessions": rows, "limits": limits,
-                                             "pending": pending})
+                                             "pending": pending,
+                                             "sign": signing.waiting()})
         _fleet_last["at"] = time.time()
         # Short-lived cache for the plain HTTP handlers (api_usage, api_fleet) —
         # they'd otherwise each pay their own build_fleet() even while the pump
@@ -9467,6 +9469,32 @@ async def api_device_poll(request):
 
 
 # ── phone-side: requests + grants ────────────────────────────────────────────
+class _SignHooks:
+    """What signing.py needs from this process (see signing.register)."""
+    sessions = staticmethod(all_sessions)
+    local_agent = staticmethod(_local_agent)
+    push = staticmethod(_push_all)
+    active = staticmethod(note_activity)
+
+    @staticmethod
+    async def open_tab(cmd):
+        """A plain terminal in its own tab: never split into the fleet's stack,
+        where it would take rows from agent panes and reprint their chats."""
+        await APP.async_refresh()
+        custom = _launch_profile(cmd)
+        tab = fleet_tab(APP)
+        if tab is None:
+            win = await iterm2.Window.async_create(CONN, profile_customizations=custom)
+            return win.current_tab.current_session if win else None
+        new = await tab.window.async_create_tab(profile_customizations=custom)
+        return new.current_session if new else None
+
+    @staticmethod
+    def chat(uuid):
+        row = next((r for r in _fleet_last.get("rows") or [] if r["uuid"] == uuid), None)
+        return (row["name"], True) if row else ("", False)
+
+
 @guard
 async def api_requests(request):
     reqs = vault.pending_requests()
@@ -10580,6 +10608,7 @@ async def main(connection):
     app.router.add_post("/auth/login/begin", auth.login_begin)
     app.router.add_post("/auth/login/complete", auth.login_complete)
     app.router.add_post("/auth/logout", auth.logout)
+    signing.register(app, _SignHooks)
     app.router.add_get("/ws/fleet", ws_fleet)
     app.router.add_get("/ws/pane/{uuid}", ws_pane)
 

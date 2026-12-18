@@ -13,7 +13,7 @@ self.addEventListener('push', event => {
     icon: '/icons/icon-192.png',
     // monochrome silhouette — Android tints the alpha, an opaque icon is a box
     badge: '/icons/icon-badge-096.png',
-    data: { uuid: d.uuid || '' }
+    data: { uuid: d.uuid || '', screen: d.screen || '' }
   };
   // Report every push back to the server log: did it reach the phone, what
   // does the browser say about permission, and did showing it throw? A phone
@@ -30,7 +30,9 @@ self.addEventListener('push', event => {
 self.addEventListener('notificationclick', event => {
   event.notification.close();
   const uuid = event.notification.data && event.notification.data.uuid;
-  const url = uuid ? '/?pane=' + encodeURIComponent(uuid) : '/';
+  const screen = event.notification.data && event.notification.data.screen;
+  const url = uuid ? '/?pane=' + encodeURIComponent(uuid)
+    : screen ? '/?screen=' + encodeURIComponent(screen) : '/';
   event.waitUntil((async () => {
     const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     // focus an existing tab if we have one, else open a new one
@@ -38,6 +40,7 @@ self.addEventListener('notificationclick', event => {
       if ('focus' in c) {
         c.focus();
         if (uuid && 'postMessage' in c) c.postMessage({ type: 'open-pane', uuid });
+        else if (screen && 'postMessage' in c) c.postMessage({ type: 'open-screen', screen });
         return;
       }
     }
