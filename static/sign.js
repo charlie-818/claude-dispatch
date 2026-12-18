@@ -52,7 +52,7 @@ const CSS = `
 body:has(#s-sign.on) #toast{bottom:auto;top:calc(env(safe-area-inset-top) + 64px)}
 `;
 const PEN = '<svg class="dp-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
-const NEED = {password: 'your laptop key password', keychain: 'a tap on the popup on your Mac',
+const NEED = {password: 'a password (the script says which one)', keychain: 'a tap on the popup on your Mac',
               ledger: 'your Ledger, plugged into the Mac'};
 const ARM_MS = 500;        // a new question's buttons ignore taps meant for the last one
 const $ = id => document.getElementById(id);
