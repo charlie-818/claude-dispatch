@@ -31,6 +31,8 @@ const CSS = `
 .sg-code{margin:0;max-height:46vh;overflow:auto;background:var(--bg);border:1px solid var(--line);
   border-radius:var(--r);padding:10px;font:11.5px/1.5 var(--mono);color:var(--fg2);white-space:pre}
 .sg-lab{font:600 13px var(--ui);color:var(--dim);padding:8px 2px 0}
+.sg-card.later{background:none}
+.sg-card.later [data-a=run]{background:none;border-color:var(--line2);color:var(--amber);opacity:1}
 .sg-past{display:flex;align-items:center;gap:10px;padding:11px 2px;border-top:1px solid var(--line)}
 .sg-past>div{flex:1;min-width:0}
 .sg-past b{display:block;font:600 14px/1.35 var(--ui);overflow-wrap:anywhere}
@@ -129,6 +131,9 @@ async function start(body, btn){
 const listed = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
 const ago = t => { const m = Math.max(0, (Date.now() / 1000 - t) / 60);
   return m < 1 ? 'just now' : m < 60 ? `${m | 0}m ago` : m < 1440 ? `${m / 60 | 0}h ago` : `${m / 1440 | 0}d ago`; };
+// The phone's own time zone: scripts print Pacific, and a card must not make anyone convert.
+const at = t => { const d = new Date(t * 1000), hm = d.toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
+  return d.toDateString() === new Date().toDateString() ? hm : d.toLocaleDateString([], {weekday: 'short'}) + ' ' + hm; };
 async function loadList(){
   let d;
   try {
@@ -141,13 +146,16 @@ async function loadList(){
   if (on() && !RUN) paintList();
 }
 function paintList(){
-  const live = ITEMS.filter(i => i.status === 'pending' || i.status === 'running');
+  const todo = ITEMS.filter(i => i.status === 'pending' || i.status === 'running');
+  const live = todo.filter(i => i.open || i.status === 'running');
+  const later = todo.filter(i => !live.includes(i)).sort((x, y) => x.after - y.after);
   const past = ITEMS.filter(i => i.status === 'done' || i.status === 'stopped');
   $('s-sign').innerHTML = `
     <div class="sg-head"><button class="sg-back" data-a="back" aria-label="back">${DP_ICONS.back}</button>
       <div class="sg-title">Sign</div></div>
     <div class="sg-scroll">
-      ${live.length ? live.map(card).join('') : '<div class="sg-empty">Nothing to sign. When a chat needs your signature, it shows up here and on your lock screen.</div>'}
+      ${live.length ? live.map(card).join('') : `<div class="sg-empty">Nothing to sign ${later.length ? 'right now.' : 'now. When a chat needs your signature, it shows up here and on your lock screen.'}</div>`}
+      ${later.length ? '<div class="sg-lab">Later. Your phone tells you when each one opens.</div>' + later.map(card).join('') : ''}
       ${past.length ? '<div class="sg-lab">Recent</div><div>' + past.map(pastRow).join('') + '</div>' : ''}
     </div>
     <div class="sg-foot"><button class="sg-btn" data-a="shell">Open a blank terminal</button></div>`;
@@ -158,8 +166,10 @@ function card(i){
   const need = i.needs.length ? `<div class="sg-meta">Needs ${listed(i.needs.map(n => NEED[n]))}.</div>` : '';
   const chk = i.checked ? `<div class="sg-meta ${i.checked.ok ? 'sg-ok' : 'sg-bad'}">Dry run ${i.checked.ok ? 'passed' : 'failed'} ${ago(i.checked.at)}</div>` : '';
   const cmd = [i.script, ...i.args].join(' ');
-  return `<div class="sg-card" data-id="${esc(i.id)}"><h3>${esc(i.title)}</h3>
+  const wait = !i.open && i.status === 'pending';
+  return `<div class="sg-card${wait ? ' later' : ''}" data-id="${esc(i.id)}"><h3>${esc(i.title)}</h3>
     ${i.detail ? `<div class="sg-detail">${esc(i.detail)}</div>` : ''}
+    ${i.half ? `<div class="sg-meta sg-ok">First part signed ${ago(i.half)}. This is the second.</div>` : ''}
     ${need}<div class="sg-meta">${esc(from)}</div>
     ${i.edited && !i.missing ? '<div class="sg-meta sg-warn">The chat edited this script after queueing it. Read it again before you sign.</div>' : ''}
     ${i.missing ? '<div class="sg-meta sg-bad">The script file is gone.</div>' : ''}${chk}
@@ -169,7 +179,7 @@ function card(i){
          ${opened ? `<div class="sg-meta">${esc(cmd)}</div><pre class="sg-code">${esc(OPEN.text)}</pre>` : ''}
          <div class="sg-row"><button class="sg-btn" data-a="dismiss">Dismiss</button>
          ${i.check.length ? `<button class="sg-btn" data-a="check" ${i.missing ? 'disabled' : ''}>Dry run</button>` : ''}
-         <button class="sg-btn go" data-a="run" ${i.missing ? 'disabled' : ''}>Sign</button></div>`}
+         <button class="sg-btn go" data-a="run" ${i.missing || wait ? 'disabled' : ''}>${wait ? 'Opens ' + esc(at(i.after)) : 'Sign'}</button></div>`}
   </div>`;
 }
 function pastRow(i){
@@ -301,7 +311,9 @@ function footer(d){
     case 'keychain': return msg('sg-warn', 'Waiting for the popup on your Mac',
       'macOS wants you to allow the key on its own screen. It can\'t be tapped from here.');
     case 'ledger': return msg('sg-warn', 'Confirm on your Ledger', 'Unlock it, open the app and approve on the device.');
-    case 'done': return msg('sg-ok', 'Done', d.message.replace(/\s*Tell Claude.*$/, ''))
+    case 'done': if (d.again) return msg('sg-ok', 'First part done', `The rest opens ${at(d.again)}. It is back on your list, and your phone tells you then.`)
+      + row(b('close', 'Close'));
+      return msg('sg-ok', 'Done', d.message.replace(/\s*Tell Claude.*$/, ''))
       + row(b('close', 'Close'), reply && it && it.chat_live ? b('reply', `Tell ${it.chat} "${reply}"`, true) : '');
     case 'stopped': return msg('sg-bad', 'Stopped', d.message) + row(b('close', 'Close'), it ? b('rerun', 'Run again', true) : '');
     case 'shell': return `<form data-f="command"><input class="sg-in" id="sg-in" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="command" placeholder="bash ~/.vaulto/…">`

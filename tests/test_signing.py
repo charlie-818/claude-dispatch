@@ -148,7 +148,9 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(auth, "SESSIONS_FILE", tmp_path / "s.json")
     monkeypatch.setattr(auth, "SESSIONS", {"me": {"level": "verified", "ip": "", "last": time.time(),
                                                   "created": time.time()}})
-    for d in (signing.ITEMS, signing.AUTHZ, signing.ANSWERED, signing.SHELLS):
+    monkeypatch.setattr(signing, "PANES_FILE", tmp_path / "panes.json")
+    monkeypatch.setattr(signing, "CLOCK", 3600)          # tests tick it by hand
+    for d in (signing.ITEMS, signing.AUTHZ, signing.ANSWERED, signing.SHELLS, signing.PANES):
         d.clear()
     w = types.SimpleNamespace(term=Term(), pushed=[], echo=True, touch=None,
                               audit=tmp_path / "audit.log", script=tmp_path / "fund.sh")
@@ -161,7 +163,7 @@ def world(tmp_path, monkeypatch):
     class Hooks:
         @staticmethod
         async def sessions():
-            return {} if w.term.closed else {"PANE-1": w.term}
+            return {"CHAT-1": None} if w.term.closed else {"CHAT-1": None, "PANE-1": w.term}
 
         @staticmethod
         async def open_tab(cmd):
@@ -342,3 +344,123 @@ def test_step_up_is_bound_to_one_purpose_and_single_use(monkeypatch):
     assert auth.step_up_verify(None, {}, "sign:run:a:1") is None
     s["step_up"] = (b"c", "sign:run:a:1", time.time() - 1)
     assert auth.step_up_verify(None, {}, "sign:run:a:1")
+
+
+# ── later: time locks, and scripts that need a second run ──────────────────
+LOCKED = "== Approved. 24 h time lock: re-run after {} ({})"
+
+
+def finish(w, it, text, rc=0):
+    w.term.screen = text
+    with open(os.path.join(it["run"]["dir"], "exit"), "w") as f:
+        f.write(str(rc))
+
+
+def iso(t):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+
+
+def test_a_scheduled_card_waits_then_announces_itself_once(world):
+    async def t(w):
+        it = await queued(w, after=time.time() + 600, check=["status"])
+        assert w.pushed == [] and signing.waiting() == 0
+        st, d = await w.post("/api/sign/start", mode="run", id=it["id"], sha=it["sha"], credential="finger")
+        assert st == 409 and "not time" in d["error"] and not hasattr(w, "cmd")
+        assert await signing.open_due() == 0 and w.pushed == []
+        it["after"] = time.time() - 1
+        assert await signing.open_due() == 1 and await signing.open_due() == 0
+        assert [p["title"] for p in w.pushed] == ["Sign: Fund the bank"] and signing.waiting() == 1
+        assert json.loads(signing.QUEUE_FILE.read_text())[0]["after"] == 0     # a restart stays quiet
+        st, _ = await w.post("/api/sign/start", mode="run", id=it["id"], sha=it["sha"], credential="finger")
+        assert st == 200
+    world.go(t)
+
+
+def test_a_dry_run_is_allowed_before_the_time(world):
+    async def t(w):
+        it = await queued(w, after=time.time() + 600, check=["status"])
+        st, _ = await w.post("/api/sign/start", mode="check", id=it["id"], sha=it["sha"], credential="finger")
+        assert st == 200
+        finish(w, it, "ok")
+        await signing.settle(it)
+        assert it["status"] == "pending" and it["after"] > time.time()
+    world.go(t)
+
+
+@pytest.mark.parametrize("after", ["soon", True, -5, time.time() + 90 * 86400])
+def test_a_nonsense_time_is_refused(world, after):
+    async def t(w):
+        st, _ = await w.post("/agent/sign", script=str(w.script), title="x", after=after)
+        assert st == 400 and not signing.ITEMS
+    world.go(t)
+
+
+def test_half_done_script_comes_back_by_itself(world):
+    async def t(w):
+        it = await started(w)
+        at = int(time.time()) + 86400
+        finish(w, it, LOCKED.format("Sat 2:30 PM PT", iso(at)))
+        now = await signing.look("PANE-1", w.term, it["run"])
+        assert now["state"] == "done" and now["again"] == at
+        await signing.open_due()
+        assert (it["status"], it["after"]) == ("pending", at) and it["half"]
+        assert (await w.post("/api/sign/close", uuid="PANE-1"))[0] == 200
+        it["after"], w.pushed[:] = time.time() - 1, []
+        assert await signing.open_due() == 1 and len(w.pushed) == 1
+    world.go(t)
+
+
+@pytest.mark.parametrize("text,rc", [
+    (LOCKED.format("then", iso(time.time() + 900)), 1),                  # failed
+    (LOCKED.format("then", iso(time.time() - 900)), 0),                  # already past
+    ("== re-run after boot verifies.", 0),
+    (LOCKED.format("then", iso(time.time() + 900)) + "\nx" * 9, 0)])     # not its closing words
+def test_not_a_second_run(text, rc):
+    assert signing.rerun_at([(i, x) for i, x in enumerate(text.split("\n"))], rc) is None
+
+
+def test_signing_tabs_are_known_even_after_they_finish(world):
+    async def t(w):
+        it = await started(w)
+        assert signing.panes() == {"PANE-1"}
+        it["run"] = None
+        signing.load()
+        assert "PANE-1" in signing.panes()
+    world.go(t)
+
+
+def test_a_tab_still_opening_is_not_a_closed_tab(world, monkeypatch):
+    async def t(w):
+        it = await started(w)
+        it["run"]["uuid"] = ""
+        await signing.open_due()
+        assert it["status"] == "running"
+        it["run"]["uuid"], w.term.closed = "PANE-1", True
+        await signing.open_due()
+        assert it["status"] == "running"                     # one miss proves nothing
+        monkeypatch.setattr(signing, "LOST", 0)
+        await signing.open_due()
+        assert it["status"] == "stopped" and "closed" in it["result"]
+    world.go(t)
+
+
+def test_signing_tabs_stay_out_of_the_chat_list(monkeypatch):
+    import server as srv
+    seen = []
+
+    async def row(uuid, s, files):
+        seen.append(uuid)
+        return {"uuid": uuid, "state": "idle", "name": uuid}
+
+    async def tabs():
+        return {"CHAT-1": None, "SIGN-1": None, "SIGN-2": None}
+
+    async def nothing():
+        pass
+    for k, v in {"_fleet_row": row, "all_sessions": tabs, "read_fleet_files": dict, "_GROWN": None,
+                 "_yield_to_opening_chat": nothing, "fleet_limits": lambda files: {}}.items():
+        monkeypatch.setattr(srv, k, v)
+    monkeypatch.setattr(signing, "PANES", {"SIGN-1": time.time()})
+    monkeypatch.setattr(signing, "ITEMS", {"a": {"run": {"uuid": "SIGN-2"}}})
+    rows, _ = asyncio.run(srv.build_fleet())
+    assert [r["uuid"] for r in rows] == ["CHAT-1"] == seen

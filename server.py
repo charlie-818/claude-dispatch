@@ -3982,11 +3982,13 @@ async def _fleet_row(uuid, s, files):
 async def build_fleet():
     sessions = await all_sessions()
     files = read_fleet_files()
+    signing_tabs = signing.panes()      # they live on the Sign screen, not among the chats
     # Chat sockets still waiting on their first frame get priority over the
     # whole rebuild, not just one pane of it — ask once, up front.
     await _yield_to_opening_chat()
     rows = [r for r in await asyncio.gather(
-        *(_fleet_row(uuid, s, files) for uuid, s in sessions.items())) if r]
+        *(_fleet_row(uuid, s, files) for uuid, s in sessions.items()
+          if uuid.upper() not in signing_tabs)) if r]
     # Maximizing a watched pane (grow_pane) hides its tab-mates from iTerm's API,
     # which would empty the yard for everyone else while one phone reads a chat.
     # Serve the last full picture for the panes that are merely out of view.

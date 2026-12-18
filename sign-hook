@@ -1,0 +1,154 @@
+#!/usr/bin/env python3
+"""sign-hook: a chat may not end its turn with "run this yourself" for signing work.
+
+A Claude Code Stop hook. When the closing message hands the owner a script that asks
+for their approval, and that script is not on their Sign list, the chat is sent back
+once to queue it with dispatch-sign. The chat decides: a script that was only
+mentioned, or must wait for something, stays off the list.
+
+Silent (exit 0, no output) in every other case, errors included: a broken hook must
+never keep a chat from finishing.
+"""
+import json
+import os
+import pathlib
+import re
+import shlex
+import sys
+import time
+
+HERE = pathlib.Path(__file__).resolve().parent
+QUEUE = pathlib.Path(os.environ.get("SIGN_QUEUE_FILE") or HERE / ".sign_queue.json")
+SEEN = pathlib.Path(os.environ.get("SIGN_HOOK_STATE") or "~/.claude/sign-hook.json").expanduser()
+ASK_AGAIN = 12 * 3600       # the same chat is asked about the same command once in this time
+JUST_DONE = 3600            # signed this recently: the message is reporting it, not asking
+
+# The script itself asks a person something, or signs.
+SIGNS = re.compile(r"/dev/tty|\[y/N\]|type yes|ss_batch|session_run|ledger|keystore|signing\.sh"
+                   r"|squads-multisig-cli|laptop password|key password", re.I)
+# Bare commands that sign without any script.
+BARE = re.compile(r"\b(?:squads-multisig-cli|usb://ledger|spl-token\s+transfer|solana\s+transfer|cast\s+send)\b")
+ASKS = re.compile(r"\b(?:re-?run|run|sign|approve|execute|start|launch|yours?|you can|you need)\b", re.I)
+NOT_NOW = re.compile(r"\b(?:undo|roll(?:s|ed|ing)?[ -]?back|revert|don['’]t|do not|not yet|hold(?:ing)?|until I|"
+                     r"already (?:ran|run|done|signed|executed|live)|I(?:['’]m| am)? (?:ran|run|running|started|queued)|"
+                     r"dispatch-sign|on your Sign|Sign (?:page|list|screen))\b", re.I)
+READ_ONLY = {"status", "check", "--check", "--status", "--dry-run", "--dry", "--help", "dry-run"}
+
+
+def script_in(cmd, cwd):
+    """(path, args) when a command line runs an existing script file of ours."""
+    try:
+        words = shlex.split(cmd.strip().lstrip("!$ ").strip(), comments=True)
+    except ValueError:
+        return None
+    while words and (re.match(r"[A-Za-z_]\w*=", words[0]) or words[0] in ("bash", "sh", "zsh", "/bin/bash")):
+        words.pop(0)
+    if not words or "/" not in words[0]:
+        return None
+    p = pathlib.Path(os.path.join(cwd, os.path.expanduser(words[0])))
+    try:
+        if not (p.suffix in (".sh", ".command") or (not p.suffix and os.access(p, os.X_OK))):
+            return None
+        if not p.is_file() or p.stat().st_uid != os.getuid() or p.stat().st_size > 512 * 1024:
+            return None
+    except OSError:
+        return None
+    return str(p), words[1:]
+
+
+def signs(path, deep=True):
+    """Does this script, or one it calls by a literal path, ask for an approval?"""
+    try:
+        text = pathlib.Path(path).read_text(errors="replace")
+    except OSError:
+        return False
+    if SIGNS.search(text):
+        return True
+    return deep and any(signs(os.path.expanduser(m), False)
+                        for m in set(re.findall(r"~?/[\w./-]+\.sh\b", text)))
+
+
+def asked(message, cwd):
+    """Commands the message tells the owner to run: [(shown, script or None, args)]."""
+    out, fence, lead = [], False, ""
+    for line in message.splitlines():
+        if line.strip().startswith("```"):
+            fence = not fence
+            continue
+        if fence:
+            if not NOT_NOW.search(lead) and line.strip() and not line.strip().startswith("#"):
+                out.append(line.strip())
+            continue
+        if not line.strip():
+            continue
+        lead = line
+        for part in re.split(r"(?<=[.;!?])\s+", line):
+            bare = re.sub(r"`[^`]*`", "", part)
+            if ASKS.search(bare) and not NOT_NOW.search(bare):
+                out += re.findall(r"`([^`\n]+)`", part)
+    found = []
+    for cmd in out:
+        hit = script_in(cmd, cwd)
+        if hit:
+            if not READ_ONLY & set(hit[1]) and signs(hit[0]):
+                found.append((cmd, *hit))
+        elif BARE.search(cmd) and " " in cmd:
+            found.append((cmd, None, []))
+    return found
+
+
+def queued(path):
+    try:
+        items = json.loads(QUEUE.read_text())
+    except (OSError, ValueError):
+        return False
+    real = os.path.realpath(path)
+    return any(os.path.realpath(i.get("script", "")) == real
+               and (i.get("status") in ("pending", "running")
+                    or time.time() - (i.get("finished") or 0) < JUST_DONE) for i in items)
+
+
+def first_time(sid, cmds):
+    """The commands this chat has not been asked about lately. Remembers them."""
+    try:
+        seen = json.loads(SEEN.read_text())
+    except (OSError, ValueError):
+        seen = {}
+    now = time.time()
+    seen = {k: t for k, t in seen.items() if now - t < ASK_AGAIN}
+    new = [c for c in cmds if f"{sid}|{c}" not in seen]
+    seen.update({f"{sid}|{c}": now for c in new})
+    tmp = SEEN.with_suffix(f".{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(seen))
+    os.replace(tmp, SEEN)
+    return new
+
+
+def main():
+    h = json.load(sys.stdin)
+    if not os.environ.get("DISPATCH_AGENT_TOKEN") or h.get("stop_hook_active"):
+        return
+    hits = [x for x in asked(h.get("last_assistant_message") or "", h.get("cwd") or "/")
+            if not (x[1] and queued(x[1]))]
+    cmds = first_time(h.get("session_id") or "", list(dict.fromkeys(x[0] for x in hits))) if hits else []
+    if not cmds:
+        return
+    tool = HERE / "dispatch-sign"
+    print(json.dumps({"decision": "block", "reason":
+        "Sign list check. Your message gives the owner something to sign that is not on their Sign list:\n"
+        + "\n".join(f"  {c}" for c in cmds) +
+        "\nThe owner signs from their phone and wants this queued, not typed in a terminal.\n"
+        f"- They should run it, now or later today: queue it now with `{tool} add <script> --args \"...\" "
+        "--title \"what moves or changes\" --detail \"what is hard to undo\"`, plus `--after <time>` if a time lock or "
+        f"anything else with a known time has to pass first. Put a bare command in a script first. `{tool} --help` has the rest. "
+        "Then tell them in one line what is on their Sign list and when it opens.\n"
+        "- It must not be run yet and you do not know when, or it was only mentioned: do not queue it. "
+        "Finish in one short line without repeating your message. Queue it when it becomes ready.\n"
+        "Never run or approve it yourself."}))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception:
+        pass

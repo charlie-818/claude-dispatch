@@ -27,6 +27,8 @@ vapid_public.txt
 # Phone signing queue (script paths, titles, results)
 .sign_queue.json
 .sign_queue.tmp
+.sign_panes.json
+.sign_panes.tmp
 # Audit + runtime logs
 audit.log
 *.log

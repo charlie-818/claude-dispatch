@@ -10,6 +10,11 @@ and puts buttons on them:
   Sign                         passkey, then the script runs in a real iTerm tab
   each prompt                  becomes buttons; the keystore password a field
 
+A card can carry a time before which it cannot be run (a multisig time lock). It
+waits under "Later", and the push comes when it opens. A script that finishes its
+first half and prints "re-run after <day> (2026-12-18T22:30:19Z)" puts its own
+card back for that time.
+
 What is trusted, and what is not:
 
 * A queued item is only a request. Nothing runs until the owner's passkey signs
@@ -24,6 +29,7 @@ What is trusted, and what is not:
 * The macOS keychain popup and the Ledger stay physical. We say we are waiting.
 """
 import asyncio
+import datetime
 import hashlib
 import json
 import os
@@ -43,14 +49,19 @@ import auth
 
 HERE = pathlib.Path(__file__).parent
 QUEUE_FILE = HERE / ".sign_queue.json"
+PANES_FILE = HERE / ".sign_panes.json"
 AUTH_TTL = 15 * 60          # one passkey touch covers this much answering
 KEEP = 14 * 86400           # finished items stay listed this long
+LATER_MAX = 30 * 86400      # furthest ahead a card may be scheduled
 POLL = 0.4
+LOST = 20                   # a run's tab must be missing this long to count as closed
+CLOCK = 15                  # how often scheduled cards are looked at
 BACK = 400                  # terminal rows sent to the phone
 SCRIPT_MAX = 512 * 1024
 NEEDS = ("password", "keychain", "ledger")
 
 ITEMS = {}                  # id -> item
+PANES = {}                  # pane uuid -> when we opened it: every signing tab, finished or not
 AUTHZ = {}                  # (sid, pane uuid) -> unix time the passkey touch lapses
 ANSWERED = {}               # pane uuid -> (prompt id, when)
 _LOCKS = {}                 # pane uuid -> asyncio.Lock
@@ -67,6 +78,32 @@ def load():
         pass
     except Exception as e:
         print(f"  [sign] queue unreadable: {type(e).__name__}: {e}", flush=True)
+    PANES.clear()
+    try:
+        PANES.update(json.loads(PANES_FILE.read_text()))
+    except (OSError, ValueError, TypeError):
+        pass                                 # only hides tabs from the chat list
+
+
+def panes():
+    """Every tab this module opened. The chat list leaves these out."""
+    return set(PANES) | {it["run"]["uuid"] for it in ITEMS.values() if it.get("run")}
+
+
+def _opened(uuid):
+    cut = time.time() - KEEP
+    for u in [u for u, at in PANES.items() if at < cut]:
+        del PANES[u]
+    PANES[uuid] = time.time()
+    _write(PANES_FILE, PANES)
+
+
+def _write(path, data):
+    tmp = path.with_suffix(".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(data, f, indent=1)
+    os.replace(tmp, path)
 
 
 def save():
@@ -75,11 +112,7 @@ def save():
                 if it["status"] in ("done", "stopped", "dismissed")
                 and it.get("finished", it["created"]) < cut]:
         _drop_dir(ITEMS.pop(iid).get("run"))
-    tmp = QUEUE_FILE.with_suffix(".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as f:
-        json.dump(list(ITEMS.values()), f, indent=1)
-    os.replace(tmp, QUEUE_FILE)
+    _write(QUEUE_FILE, list(ITEMS.values()))
 
 
 def _drop_dir(run):
@@ -87,8 +120,14 @@ def _drop_dir(run):
         shutil.rmtree(run["dir"], ignore_errors=True)
 
 
+def is_open(it):
+    return (it.get("after") or 0) <= time.time()
+
+
 def waiting():
-    return sum(1 for it in ITEMS.values() if it["status"] in ("pending", "running"))
+    """What the badge counts: things the owner can act on now."""
+    return sum(1 for it in ITEMS.values() if it["status"] == "running"
+               or (it["status"] == "pending" and is_open(it)))
 
 
 def read_script(path):
@@ -129,6 +168,12 @@ def add_item(uuid, b):
     check = [str(a) for a in (b.get("check") or [])]
     if any(ord(c) < 32 for a in args + check for c in a):
         raise ValueError("arguments contain control characters")
+    after = b.get("after") or 0
+    if isinstance(after, bool) or not isinstance(after, (int, float)) \
+            or not 0 <= after <= time.time() + LATER_MAX:
+        raise ValueError("--after must be a time in the next 30 days")
+    if after <= time.time():
+        after = 0
     said = [n for n in (b.get("needs") or []) if n in NEEDS]
     needs = [n for n in NEEDS if n in said or n in infer_needs(raw.decode("utf-8", "replace"))]
     # The same command queued again replaces its card: a chat that fixed its
@@ -143,7 +188,8 @@ def add_item(uuid, b):
         ITEMS[it["id"]] = it
     _drop_dir(it.get("run"))
     it.update(title=title, detail=str(b.get("detail") or "").strip()[:600], script=path,
-              args=args, check=check, sha=sha, needs=needs, uuid=uuid,
+              args=args, check=check, sha=sha, needs=needs, uuid=uuid, after=after,
+              checked=None, half=None,
               reply=str(b.get("reply") or "").strip()[:200], created=time.time(),
               status="pending", run=None, result="", finished=None)
     save()
@@ -168,6 +214,7 @@ _SHELL = re.compile(r"(?:^|\s)\S*[$%#]\s*$")
 _STOP = re.compile(r"^\s*STOP:\s*(.+)$")
 _DONE = re.compile(r"^\s*(?:==\s*)?(?:ALL )?DONE\b[.:]?\s*(.*)$")
 _TELL = re.compile(r"[Tt]ell Claude:?\s*['\"‘“]([^'\"’”]{1,80})['\"’”]")
+_RERUN = re.compile(r"\bre-?run after\b.*\((\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d)?Z)\)", re.I)
 _AGAIN = {"enter": 20}      # a prompt still up this long after its answer is live again
 
 
@@ -236,6 +283,24 @@ def outcome(lines, rc):
     return "stopped", msg or ("stopped by you" if rc == 130 else f"exit code {rc}"), ""
 
 
+def rerun_at(lines, rc):
+    """When a script that stopped halfway on purpose wants its second run, or None.
+
+    A two-step multisig script approves, then exits 0 until the time lock is over.
+    Without this its card would read Done with nothing executed. Only the closing
+    lines count, and only a time still ahead."""
+    if rc != 0:
+        return None
+    for _at, text in reversed([x for x in lines if x[1]][-6:]):
+        if m := _RERUN.search(text):
+            try:
+                at = datetime.datetime.fromisoformat(m.group(1).replace("Z", "+00:00")).timestamp()
+            except ValueError:
+                return None
+            return at if time.time() < at <= time.time() + LATER_MAX else None
+    return None
+
+
 def waiting_on(ps_out):
     """'keychain' | 'ledger' | None, from the processes on the tab's terminal.
 
@@ -299,6 +364,8 @@ async def look(uuid, s, run):
     if rc is not None:
         st, msg, reply = outcome(lines, rc)
         out.update(state=st, message=msg, reply=reply)
+        if run.get("mode") == "run" and (at := rerun_at(lines, rc)):
+            out["again"] = at
         return out
     tty = await s.async_get_variable("tty") or ""
     prm = find_prompt(lines, tty_echo(tty) if tty else None)
@@ -325,20 +392,33 @@ async def settle(it):
     Called by every reader rather than a background loop, so a run that ends with
     the phone in a pocket is still recorded the next time anyone asks."""
     run = it.get("run")
-    if it["status"] != "running" or not run:
+    if it["status"] != "running" or not run or not run["uuid"]:     # no uuid: tab still opening
         return
-    s = (await D.sessions()).get(run["uuid"])
+    tabs = await D.sessions()
+    s = tabs.get(run["uuid"])
     rc = exit_code(run)
     if rc is None:
-        if s is None:                        # tab closed mid-run: we do not know
+        # iTerm leaves out tabs while it reconnects or a pane is maximized, so a tab
+        # counts as closed only once it has been missing for a while.
+        if s or not tabs:
+            run.pop("lost", None)
+        elif time.time() - run.setdefault("lost", time.time()) >= LOST:
             it.update(status="stopped", finished=time.time(),
                       result="the tab was closed before the script finished")
             save()
         return
     lines = await read_lines(s) if s else []
+    if it["status"] != "running" or it.get("run") is not run:       # settled or restarted meanwhile
+        return
     st, msg, reply = outcome(lines, rc)
+    if not s and not msg:
+        msg = "the tab was closed before its output was read: check the result"
     if run["mode"] == "check":
         it.update(status="pending", checked={"ok": rc == 0, "at": time.time(), "msg": msg})
+    elif at := rerun_at(lines, rc):
+        it.update(status="pending", after=at, checked=None, half=time.time())
+        print(f"  [sign] '{it['title']}' is half done, back on the list at "
+              f"{time.strftime('%a %H:%M', time.localtime(at))}", flush=True)
     else:
         it.update(status=st, result=msg, finished=time.time())
         if reply and not it.get("reply"):
@@ -432,7 +512,9 @@ def _view(it):
     run = it.get("run") or {}
     name, live = D.chat(it["uuid"])
     return {k: it.get(k) for k in ("id", "title", "detail", "args", "check", "needs", "reply",
-                                   "created", "status", "result", "finished", "checked")} | {
+                                   "created", "status", "result", "finished", "checked",
+                                   "half")} | {
+        "after": it.get("after") or 0, "open": is_open(it),
         "script": short, "sha": sha, "edited": sha != it["sha"], "missing": sha is None,
         "chat": name, "chat_live": live, "chat_uuid": it["uuid"],
         "mode": run.get("mode"),
@@ -513,6 +595,8 @@ async def api_start(request):
             return _err("the script changed since you opened it; review it again", 409)
         if mode == "check" and not it["check"]:
             return _err("this item has no check")
+        if mode == "run" and not is_open(it):
+            return _err("it is not time for this one yet", 409)
         path, args = it["script"], it["check"] if mode == "check" else it["args"]
     cmd, d = launcher(path, args, sha)
     before = it and it["status"]
@@ -530,6 +614,7 @@ async def api_start(request):
             it.update(status=before, run=None)
         return _err(f"could not open a terminal: {e}", 500)
     uuid = s.session_id.upper()
+    _opened(uuid)
     if it:
         it["run"]["uuid"] = uuid
         it["sha"] = sha                      # what was actually approved
@@ -657,9 +742,47 @@ async def agent_add(request):
     auth.audit(request, "sign.request", {"id": it["id"], "uuid": uuid, "script": it["script"],
                                          "sha": it["sha"], "title": it["title"]})
     print(f"  [sign] {uuid[:8]} queued '{it['title']}' ({it['id']})", flush=True)
-    asyncio.create_task(D.push({"title": f"Sign: {it['title']}", "body": it["detail"][:180],
-                                "tag": f"sign-{it['id']}", "screen": "sign"}))
-    return web.json_response({"ok": True, "id": it["id"], "needs": it["needs"]})
+    if is_open(it):
+        asyncio.create_task(_notify(it))
+    return web.json_response({"ok": True, "id": it["id"], "needs": it["needs"],
+                              "after": it["after"]})
+
+
+def _notify(it):
+    return D.push({"title": f"Sign: {it['title']}", "body": it["detail"][:180],
+                   "tag": f"sign-{it['id']}", "screen": "sign"})
+
+
+async def open_due():
+    """Announce cards whose time has come. Returns how many.
+
+    `after` is cleared first and saved, so a restart cannot announce one twice. A
+    half-run script is settled here too: nobody may be looking when it exits."""
+    for it in list(ITEMS.values()):
+        await settle(it)
+    due = [it for it in ITEMS.values()
+           if it["status"] == "pending" and it.get("after") and is_open(it)]
+    for it in due:
+        it["after"] = 0
+    if due:
+        save()
+    for it in due:
+        print(f"  [sign] '{it['title']}' is open for signing ({it['id']})", flush=True)
+        await _notify(it)
+    return len(due)
+
+
+async def _clock(_app):
+    async def loop():
+        while True:
+            try:
+                await open_due()
+            except Exception as e:
+                print(f"  [sign] clock: {type(e).__name__}: {e}", flush=True)
+            await asyncio.sleep(CLOCK)
+    t = asyncio.create_task(loop())
+    yield
+    t.cancel()
 
 
 async def agent_status(request):
@@ -677,7 +800,7 @@ async def agent_status(request):
     for it in mine:
         await settle(it)
     return web.json_response({"items": [{k: it.get(k) for k in (
-        "id", "title", "script", "status", "result")} for it in mine]})
+        "id", "title", "script", "status", "result", "after")} for it in mine]})
 
 
 async def serve_js(request):
@@ -694,6 +817,7 @@ def register(app, hooks):
     global D
     D = hooks
     load()
+    app.cleanup_ctx.append(_clock)
     r = app.router
     r.add_get("/sign.js", serve_js)
     r.add_get("/api/sign", api_list)

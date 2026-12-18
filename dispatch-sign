@@ -11,6 +11,9 @@ script's prompts with buttons. You cannot run or answer it from here.
         [--check "status"]     arguments for a read-only dry run, if it has one
         [--reply "funded"]     what "Tell Claude" sends back when it is done
         [--needs password,keychain,ledger]   added to what the script shows
+        [--after 2026-12-18T22:31Z]   not before this time (a time lock). The card
+                               waits under "Later" and the push comes when it opens.
+                               Also takes a local time: 15:31, the next one to come
         [--wait]               block until it is done or stopped
 
     dispatch-sign wait <id>    exit 0 done, 1 stopped or dismissed
@@ -22,9 +25,12 @@ owner has signed, with no need to ask them to report back.
 Scripts should stay resumable: check state first and skip finished steps. Prompts
 that become buttons: "[y/N]", "type yes:", "press Enter", "password:" read with
 echo off, "[r]etry / [s]kip / [q]uit:". End with "DONE. Tell Claude: 'word'", or
-"STOP: reason" and a non-zero exit.
+"STOP: reason" and a non-zero exit. A script that stops for a time lock exits 0 with
+"re-run after <when> (2026-12-18T22:30:19Z)": its card comes back by itself then, and
+`wait` keeps waiting.
 """
 import argparse
+import datetime
 import json
 import os
 import shlex
@@ -57,6 +63,23 @@ def die(msg, code=2):
     sys.exit(code)
 
 
+def when(text):
+    """--after as unix time. An ISO time without an offset is this Mac's local time."""
+    now = datetime.datetime.now().astimezone()
+    try:
+        if len(text) <= 5:
+            h, m = text.split(":")
+            t = now.replace(hour=int(h), minute=int(m), second=0, microsecond=0)
+            return (t if t > now else t + datetime.timedelta(days=1)).timestamp()
+        return datetime.datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        die(f"--after {text!r}: use 2026-12-18T22:31Z, or 15:31 for a local time")
+
+
+def clock(t):
+    return time.strftime("%a %H:%M %Z", time.localtime(t))
+
+
 def wait(iid):
     while True:
         st, d = call("/agent/sign/status", {"id": iid})
@@ -78,13 +101,18 @@ def main():
     a = sub.add_parser("add")
     a.add_argument("script")
     a.add_argument("--title", required=True)
-    for f in ("detail", "args", "check", "reply", "needs"):
+    for f in ("detail", "args", "check", "reply", "needs", "after"):
         a.add_argument("--" + f, default="")
     a.add_argument("--wait", action="store_true")
     w = sub.add_parser("wait")
     w.add_argument("id")
     sub.add_parser("list")
-    o = p.parse_args()
+    argv = sys.argv[1:]
+    for f in ("--args", "--check"):     # argparse takes a value like "--go" for another option
+        if f in argv[:-1]:
+            i = argv.index(f)
+            argv[i:i + 2] = [f"{f}={argv[i + 1]}"]
+    o = p.parse_args(argv)
     if not TOKEN:
         die("no DISPATCH_AGENT_TOKEN here. This works only in a pane opened by CC Dispatch; "
             "otherwise give the owner the command to run.")
@@ -95,15 +123,17 @@ def main():
         if st != 200:
             die(d.get("error", st), 1)
         for it in d["items"]:
-            print(f"{it['id']}  {it['status']:9}  {it['title']}")
+            print(f"{it['id']}  {it['status']:9}  {it['title']}"
+                  + (f"  (opens {clock(it['after'])})" if it.get("after") else ""))
         return 0
     st, d = call("/agent/sign", {
         "script": os.path.abspath(os.path.expanduser(o.script)), "title": o.title,
         "detail": o.detail, "args": shlex.split(o.args), "check": shlex.split(o.check),
-        "reply": o.reply, "needs": [n.strip() for n in o.needs.split(",") if n.strip()]})
+        "reply": o.reply, "after": when(o.after) if o.after else 0, "needs": [n.strip() for n in o.needs.split(",") if n.strip()]})
     if st != 200:
         die(d.get("error", st), 1)
     print(f"queued {d['id']}: on the owner's phone (+ button, then Sign)"
+          + (f", opens {clock(d['after'])}" if d.get("after") else "")
           + (f". Needs: {', '.join(d['needs'])}" if d["needs"] else ""), flush=True)
     return wait(d["id"]) if o.wait else 0
 
