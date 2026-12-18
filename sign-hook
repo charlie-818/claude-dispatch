@@ -139,8 +139,8 @@ def main():
         + "\n".join(f"  {c}" for c in cmds) +
         "\nThe owner signs from their phone and wants this queued, not typed in a terminal.\n"
         f"- They should run it, now or later today: queue it now with `{tool} add <script> --args \"...\" "
-        "--title \"what moves or changes\" --detail \"what is hard to undo\"`, plus `--after <time>` if a time lock or "
-        f"anything else with a known time has to pass first. Put a bare command in a script first. `{tool} --help` has the rest. "
+        "--title \"what moves or changes\" --detail \"what is hard to undo\"`, plus `--after` if a time lock or "
+        f"anything else with a known time has to pass first (2026-12-18T22:31Z, or 15:31 for this Mac's local time). Put a bare command in a script first. `{tool} --help` has the rest. "
         "Then tell them in one line what is on their Sign list and when it opens.\n"
         "- It must not be run yet and you do not know when, or it was only mentioned: do not queue it. "
         "Finish in one short line without repeating your message. Queue it when it becomes ready.\n"
