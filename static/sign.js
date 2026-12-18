@@ -267,11 +267,21 @@ function paintRun(d){
   t.scrollTop = t.scrollHeight;
 }
 const b = (a, label, go) => `<button class="sg-btn${go ? ' go' : ''}" data-a="${a}">${esc(label)}</button>`;
+// The encrypted key backup a lock script prints: 184 characters, hopeless to select by hand on a phone.
+function backupLine(text, question){
+  const m = /copy it back/i.test(question) && /^[ \t]*(vaulto-key-1\.[\w-]{171})[ \t]*$/m.exec(text);
+  return m ? m[1] : '';
+}
 const row = (...x) => `<div class="sg-row">${x.join('')}</div>`;
 function footer(d){
   const p = d.prompt, it = RUNITEM && RUNITEM.pane === RUN ? RUNITEM : null;
   if (p){
     const q = `<div class="sg-q">${esc(p.question)}</div>`;
+    const bk = p.kind === 'password' && backupLine(d.text, p.question);
+    if (bk) return q + row(b('copybackup', 'Copy backup line'))
+      + `<form data-f="password"><input class="sg-in" id="sg-in" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="saved backup line" placeholder="paste it from where you saved it">`
+      + `<div class="sg-row"><button class="sg-btn go" type="submit">Check</button></div></form>`
+      + '<div class="sg-sub">Save it in your password manager first, then copy it from there.</div>';
     if (p.kind === 'password') return q
       + `<form data-f="password"><input class="sg-in" id="sg-in" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="password" placeholder="password">`
       + `<div class="sg-row"><button class="sg-btn go" type="submit">Unlock</button></div></form>`
@@ -310,6 +320,11 @@ async function answer(body){
 }
 async function runTap(a, btn){
   if (a === 'back') return window.history.back();
+  if (a === 'copybackup'){
+    try { await navigator.clipboard.writeText(backupLine(NOW.text, NOW.prompt.question)); toast('copied, now save it'); }
+    catch(e){ toast('could not copy: press and hold the line above', true); }
+    return;
+  }
   const it = RUNITEM && RUNITEM.pane === RUN ? RUNITEM : null;
   btn.disabled = true;
   if (a === 'interrupt'){ await answer({action: a}); btn.disabled = false; return; }
