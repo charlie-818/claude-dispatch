@@ -280,7 +280,7 @@ function paintRun(d){
 const b = (a, label, go) => `<button class="sg-btn${go ? ' go' : ''}" data-a="${a}">${esc(label)}</button>`;
 // The encrypted key backup a lock script prints: 184 characters, hopeless to select by hand on a phone.
 function backupLine(text, question){
-  const m = /copy it back/i.test(question) && /^[ \t]*(vaulto-key-1\.[\w-]{171})[ \t]*$/m.exec(text);
+  const m = /copy it back/i.test(question) && /^[ \t]*(vaulto-key-1\.[\w-]{171}|vaulto-evm-key-1\.[\w-]{128})[ \t]*$/m.exec(text);
   return m ? m[1] : '';
 }
 const row = (...x) => `<div class="sg-row">${x.join('')}</div>`;
@@ -293,9 +293,9 @@ function footer(d){
       + `<form data-f="password"><input class="sg-in" id="sg-in" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="saved backup line" placeholder="paste it from where you saved it">`
       + `<div class="sg-row"><button class="sg-btn go" type="submit">Check</button></div></form>`
       + '<div class="sg-sub">Save it in your password manager first, then copy it from there.</div>';
-    // A wallet key's password may come from the phone's password manager, behind its screen lock. The name keeps it
-    // apart from other logins saved for this site. Any other key (the multisig one) still has to be typed.
-    const wallet = p.kind === 'password' && (/^(\w+ wallet key) password\b/.exec(p.question) || [])[1];
+    // A bot wallet or agent key's password may come from the phone's password manager, behind its screen lock. The name
+    // keeps it apart from other logins saved for this site. Any other key (the multisig one) still has to be typed.
+    const wallet = p.kind === 'password' && (/^(\w+ (?:wallet|agent) key) password\b/.exec(p.question) || [])[1];
     if (p.kind === 'password') return q
       + `<form data-f="password">${wallet ? `<input class="sg-user" type="text" name="username" autocomplete="username" value="${esc(wallet)}" readonly tabindex="-1" aria-hidden="true">` : ''}`
       + `<input class="sg-in" id="sg-in" type="password" name="password" autocomplete="${wallet ? 'current-password' : 'off'}" autocapitalize="off" spellcheck="false" aria-label="password" placeholder="password">`
