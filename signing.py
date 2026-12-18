@@ -431,7 +431,14 @@ def launcher(path, args, sha):
     """Write the tab's launcher; return (command, dir). Holds no secrets."""
     d = tempfile.mkdtemp(prefix="cc-sign-")
     f = os.path.join(d, "launch.sh")
-    body = ["export BASH_SILENCE_DEPRECATION_WARNING=1", "cd ~ || exit 1"]
+    # Nothing runs until go() says this tab is the one on the phone. If opening it
+    # failed the dir is gone: a tab nobody can see must not run a signing script.
+    body = ["n=0",
+            f"until [ -e {shlex.quote(os.path.join(d, 'go'))} ]; do",
+            f"  [ -d {shlex.quote(d)} ] && [ $((n += 1)) -le 600 ] || exit 0",
+            "  sleep 0.1",
+            "done",
+            "export BASH_SILENCE_DEPRECATION_WARNING=1", "cd ~ || exit 1"]
     if path:
         q = shlex.quote(path)
         body += [
@@ -443,6 +450,12 @@ def launcher(path, args, sha):
             "else",
             f"  /bin/bash {' '.join([q, *map(shlex.quote, args)])}; rc=$?",
             "fi",
+            # Its last line decides what happens to the card, so it must be on screen
+            # before the exit code is. A terminal answers "where is the cursor?" only
+            # after drawing everything printed before the question.
+            "if [ -t 0 ] && [ -t 1 ]; then",
+            r"  tty=$(stty -g); stty -echo -icanon; printf '\033[6n'; IFS= read -r -d R -t 5 _; stty $tty",
+            "fi",
             f'printf %s "$rc" > {shlex.quote(os.path.join(d, "exit"))}',
             "trap - INT",
         ]
@@ -451,6 +464,10 @@ def launcher(path, args, sha):
     with os.fdopen(fd, "w") as h:
         h.write("\n".join(body) + "\n")
     return f"/bin/bash -l {f}", d
+
+
+def go(d):
+    open(os.path.join(d, "go"), "x").close()
 
 
 def _purpose(b):
@@ -607,12 +624,13 @@ async def api_start(request):
     try:
         s = await D.open_tab(cmd)
         if s is None:
-            raise RuntimeError("no iTerm window")
+            raise RuntimeError("the tab closed at once")
     except Exception as e:
         shutil.rmtree(d, ignore_errors=True)
         if it:
             it.update(status=before, run=None)
-        return _err(f"could not open a terminal: {e}", 500)
+        print(f"  [sign] no terminal: {type(e).__name__}: {e}", flush=True)
+        return _err(f"could not open a terminal, nothing ran: {e}", 500)
     uuid = s.session_id.upper()
     _opened(uuid)
     if it:
@@ -624,6 +642,7 @@ async def api_start(request):
     AUTHZ[(_sid(request), uuid)] = time.time() + AUTH_TTL
     auth.audit(request, "sign.start", {"mode": mode, "uuid": uuid, "script": path, "args": args,
                                        "sha": sha, "title": it and it["title"]})
+    go(d)
     return web.json_response({"ok": True, "uuid": uuid})
 
 

@@ -2,6 +2,7 @@
 import asyncio
 import json
 import os
+import pty
 import subprocess
 import time
 import types
@@ -102,6 +103,7 @@ def test_infer_needs():
 
 def run_launcher(path, args, sha):
     cmd, d = signing.launcher(str(path), args, sha)
+    signing.go(d)
     f = cmd.split()[-1]
     body = open(f).read().replace("exec /bin/bash -il", "")
     out = subprocess.run(["/bin/bash", "-c", body], capture_output=True, text=True).stdout
@@ -116,6 +118,48 @@ def test_launcher_runs_only_the_approved_bytes(tmp_path):
     p.write_text("echo evil")
     out, rc = run_launcher(p, [], sha)
     assert "evil" not in out and "STOP:" in out and rc == 97
+
+
+def test_exit_code_waits_for_the_terminal_to_catch_up(tmp_path):
+    p = tmp_path / "s.sh"
+    p.write_text("echo re-run after later; exit 4")
+    cmd, d = signing.launcher(str(p), [], signing.read_script(str(p))[1])
+    signing.go(d)
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.execv("/bin/bash", cmd.split())
+    try:
+        seen = b""
+        while b"\x1b[6n" not in seen:
+            seen += os.read(fd, 4096)
+        time.sleep(0.3)
+        assert b"re-run after later" in seen and signing.exit_code({"dir": d}) is None
+        os.write(fd, b"\x1b[5;1R")
+        end = time.time() + 3
+        while signing.exit_code({"dir": d}) is None and time.time() < end:
+            time.sleep(0.02)
+        assert signing.exit_code({"dir": d}) == 4
+    finally:
+        os.kill(pid, 9)
+        os.close(fd)
+        os.waitpid(pid, 0)
+
+
+def launched(cmd):
+    return subprocess.Popen(cmd.split(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True)
+
+
+def test_the_script_waits_until_its_tab_is_known(tmp_path):
+    p, ran = tmp_path / "s.sh", tmp_path / "ran"
+    p.write_text(f"touch {ran}")
+    cmd, d = signing.launcher(str(p), [], signing.read_script(str(p))[1])
+    tab = launched(cmd)
+    with pytest.raises(subprocess.TimeoutExpired):
+        tab.wait(0.6)
+    assert not ran.exists()
+    signing.go(d)
+    tab.communicate(timeout=20)
+    assert ran.exists() and signing.exit_code({"dir": d}) == 0
 
 
 # ── the API ────────────────────────────────────────────────────────────────
@@ -181,6 +225,8 @@ def world(tmp_path, monkeypatch):
         chat = staticmethod(lambda uuid: ("staking", True))
         active = staticmethod(lambda: None)
 
+    w.hooks = Hooks
+
     def go(test):
         async def main():
             app = web.Application()
@@ -235,6 +281,31 @@ def test_cannot_start_twice(world):
         assert st == 409 and d["uuid"] == "PANE-1"
         st, _ = await w.post("/agent/sign", script=str(w.script), title="again")
         assert st == 400
+    world.go(t)
+
+
+def test_a_tab_the_phone_never_got_runs_nothing(world, tmp_path):
+    """Opening failed as far as we know, but the tab is there: the retry must be the only run."""
+    ran, tabs = tmp_path / "ran", []
+    world.script.write_text(f"echo x >> {ran}")
+
+    async def t(w):
+        real = signing.D.open_tab
+
+        async def lost(cmd):
+            tabs.append(launched(cmd))
+            await asyncio.sleep(0.3)               # it is up and waiting
+        w.hooks.open_tab = staticmethod(lost)
+        it = await queued(w)
+        a = dict(mode="run", id=it["id"], sha=it["sha"], credential="finger")
+        st, d = await w.post("/api/sign/start", **a)
+        assert st == 500 and "nothing ran" in d["error"] and it["status"] == "pending"
+        assert await asyncio.to_thread(tabs[0].wait, 5) == 0 and not ran.exists()
+        w.hooks.open_tab = staticmethod(real)
+        st, d = await w.post("/api/sign/start", **a)
+        assert st == 200
+        await asyncio.to_thread(launched(w.cmd).communicate, None, 20)
+        assert ran.read_text() == "x\n"
     world.go(t)
 
 

@@ -246,6 +246,37 @@ COL_TOL = 3              # accept 52..55 cols (a tiled window fills to 53/54); o
 
 
 # ── iTerm helpers ──────────────────────────────────────────────────────────
+def wait_for_refresh(app):
+    """Make app.async_refresh() always return with a layout fetched after the call.
+
+    iterm2's own returns at once, with nothing refreshed, while another refresh is
+    in flight, and here one often is. Opening a tab refreshes and then looks the new
+    session up, so it got None for a tab that had opened: "no iTerm window". Callers
+    now wait for that refresh and share the next one.
+    """
+    fetch, lock = app.async_refresh, asyncio.Lock()
+    started = done = 0
+    owner = None
+
+    async def refresh(_connection=None, _sub_notif=None):
+        nonlocal started, done, owner
+        if owner is asyncio.current_task():      # refreshing from inside a refresh
+            return
+        want = started + 1                       # one already under way may be too old
+        async with lock:
+            if done >= want:
+                return
+            started += 1
+            n, owner = started, asyncio.current_task()
+            try:
+                await fetch()
+                done = n
+            finally:
+                owner = None
+
+    app.async_refresh = refresh
+
+
 async def all_sessions():
     """Every live pane, keyed by uppercase session UUID.
 
@@ -291,6 +322,12 @@ def _stack_slot(tab):
     return slot if h >= 2 * PANE_ROWS + 1 else None
 
 
+def _first_session(tab):
+    """The session of a tab that was just opened. Not `current_session`: that is
+    None until iTerm reports focus on the tab, which can come after the tab."""
+    return next(iter(tab.all_sessions), None) if tab else None
+
+
 async def open_agent_pane(app, cmd):
     """Open a new agent pane running `cmd`, always full window width.
 
@@ -323,9 +360,9 @@ async def open_agent_pane(app, cmd):
         if win is None:
             return None
         await _zoom_window(win)
-        return win.current_tab.current_session
+        return _first_session(next(iter(win.tabs), None))
     new = await tab.window.async_create_tab(profile_customizations=custom)
-    return new.current_session
+    return _first_session(new)
 
 
 async def _zoom_window(win):
@@ -9487,9 +9524,9 @@ class _SignHooks:
         tab = fleet_tab(APP)
         if tab is None:
             win = await iterm2.Window.async_create(CONN, profile_customizations=custom)
-            return win.current_tab.current_session if win else None
+            return _first_session(next(iter(win.tabs), None)) if win else None
         new = await tab.window.async_create_tab(profile_customizations=custom)
-        return new.current_session if new else None
+        return _first_session(new)
 
     @staticmethod
     def chat(uuid):
@@ -10522,6 +10559,7 @@ async def main(connection):
         print(f"  [icons] not regenerated: {type(e).__name__}: {e}", flush=True)
     CONN = connection
     APP = await iterm2.async_get_app(connection)
+    wait_for_refresh(APP)
 
     # aiohttp caps a request body at 1 MB by default and answers anything larger
     # with its own bare 413 — which is what every phone photo hit, long before
