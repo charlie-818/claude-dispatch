@@ -52,6 +52,7 @@ import pins
 import signing
 import connlog
 import frequent_prompts
+import orchestrator
 import usage_suggest
 import vault
 
@@ -2679,10 +2680,15 @@ def _claude_turn_kind(obj):
     """Turn edges in a Claude transcript. Every finished turn logs
     `system/turn_duration` — including one that died on an API error, which
     never fires the Stop hook and so leaves the .state file latched on
-    "working". Any user/assistant entry after it is a new turn (a prompt, or a
-    background shell's task-notification waking the model)."""
+    "working". An interrupted turn logs neither and fires no hook: its last entry
+    is the "[Request interrupted by user" note. Any user/assistant entry after it
+    is a new turn (a prompt, or a background shell's task-notification waking the
+    model)."""
     typ = (obj or {}).get("type")
     if typ == "system" and obj.get("subtype") in ("turn_duration", "stop_hook_summary"):
+        return "end"
+    if typ == "user" and _content_text((obj.get("message") or {}).get("content")) \
+            .startswith("[Request interrupted by user"):
         return "end"
     if typ in ("user", "assistant"):
         return "start"
@@ -3542,7 +3548,8 @@ def tail_lines(path, n, size=524288):
 def _is_scratch(p):
     # a temp/scratch launch dir is never the repo the session is really working in
     return bool(p) and ("cc-scratch" in p or "/var/folders/" in p
-                        or p.startswith("/tmp") or p.startswith("/private/tmp"))
+                        or p.startswith("/tmp") or p.startswith("/private/tmp")
+                        or p.rstrip("/") == str(orchestrator.HOME))
 
 def _is_real_dir(p, home):
     # a dir worth naming a session after: not home, not scratch, not Claude's own memory dir
@@ -4041,6 +4048,7 @@ async def build_fleet():
     else:
         _FLEET_CACHE = rows
     pins.mark(rows)
+    orchestrator.mark(rows)
     # anything blocked on a human answer outranks everything else
     rows.sort(key=lambda r: (0 if r.get("prompt") else 1,
                              {"working": 0, "idle": 1, "ended": 2}.get(r["state"], 3),
@@ -4726,10 +4734,9 @@ async def api_hist_names(request):
                               "pending": sum(1 for it in items if str(it.get("sid")) in _names_pending)})
 
 
-async def api_summary(request):
-    if not authed(request):
-        return web.json_response({"error": "locked"}, status=401)
-    uuid = (request.query.get("uuid") or "").upper()
+async def _chat_brief(uuid, compute=True):
+    """One chat's brief for its current turn, written now if it has none yet. With
+    compute=False nothing is written: an older brief comes back marked `stale`."""
     f = read_fleet_files().get(uuid) or {}
     path = f.get("transcript")
     running = f.get("state") == "working"
@@ -4740,21 +4747,31 @@ async def api_summary(request):
     if not path or not os.path.exists(path):
         # Pane gone — still surface the last summary we saved for it, if any.
         e = _summaries.get(uuid) or {}
-        return web.json_response({"summary": _real_summary(e.get("summary")),
-                                  "gist": _real_summary(e.get("gist")),
-                                  "need": e.get("need"),
-                                  "success": e.get("success"), "running": False})
+        return {"summary": _real_summary(e.get("summary")), "gist": _real_summary(e.get("gist")),
+                "need": e.get("need"), "success": e.get("success"), "running": False}
     provider = f.get("provider") or DEFAULT_PROVIDER
     pcount = (session_ops(path)[1] if provider == DEFAULT_PROVIDER
               else native_ops(provider, path)["prompts"])
-    entry = await _ensure_summary(uuid, path, pcount, running, provider,
-                                  f.get("cwd")) or {}
-    return web.json_response({"summary": _real_summary(entry.get("summary")),
-                              "gist": _real_summary(entry.get("gist")),
-                              "need": entry.get("need"),
-                              "success": entry.get("success"),
-                              "next": [] if running else (entry.get("next") or []),
-                              "running": running, "prompts": pcount})
+    if compute:
+        entry = await _ensure_summary(uuid, path, pcount, running, provider, f.get("cwd")) or {}
+    else:
+        entry = _summaries.get(uuid) or {}
+        if entry.get("sid") != pathlib.Path(path).stem:
+            entry = {}                  # the pane has moved on to another session
+    fresh = entry.get("prompts") == pcount and entry.get("running") == running and "next" in entry
+    return {"summary": _real_summary(entry.get("summary")),
+            "gist": _real_summary(entry.get("gist")),
+            "need": entry.get("need"),
+            "success": entry.get("success"),
+            "next": [] if running else (entry.get("next") or []),
+            "running": running, "prompts": pcount,
+            **({} if compute else {"stale": bool(pcount) and not fresh})}
+
+
+async def api_summary(request):
+    if not authed(request):
+        return web.json_response({"error": "locked"}, status=401)
+    return web.json_response(await _chat_brief((request.query.get("uuid") or "").upper()))
 
 
 # ── auth ───────────────────────────────────────────────────────────────────
@@ -4806,6 +4823,25 @@ def guard(handler):
 _PANE_WRITES = set()
 
 
+async def _run_write(request, action, handler, body):
+    """Audit one write and run it, one at a time per pane. Whoever calls this has
+    already checked who is asking: writes() a passkey session, orchestrator.py its token."""
+    request["_body"] = body
+    auth.audit(request, action, {k: str(v)[:120] for k, v in body.items()})
+    uuid = str(body.get("uuid", "")).upper()
+    serial = uuid and action in {"key", "send", "cmd", "model", "effort", "mode", "prompt",
+                                 "rewind"}
+    if serial and uuid in _PANE_WRITES:
+        return web.json_response({"error": "pane control is busy; try again"}, status=409)
+    if serial:
+        _PANE_WRITES.add(uuid)
+    try:
+        return await handler(request)
+    finally:
+        if serial:
+            _PANE_WRITES.discard(uuid)
+
+
 def writes(action):
     """Wrap a state-changing endpoint: audit it, and never let it run locked."""
     def deco(handler):
@@ -4823,20 +4859,8 @@ def writes(action):
                 body = await request.json()
             except Exception:
                 pass
-            request["_body"] = body
-            auth.audit(request, action, {k: str(v)[:120] for k, v in body.items()})
-            uuid = str(body.get("uuid", "")).upper()
-            serial = uuid and action in {"key", "send", "cmd", "model", "effort", "mode", "prompt",
-                                 "rewind"}
-            if serial and uuid in _PANE_WRITES:
-                return web.json_response({"error": "pane control is busy; try again"}, status=409)
-            if serial:
-                _PANE_WRITES.add(uuid)
-            try:
-                return await handler(request)
-            finally:
-                if serial:
-                    _PANE_WRITES.discard(uuid)
+            return await _run_write(request, action, handler, body)
+        wrapped.write = (action, handler)
         return wrapped
     return deco
 
@@ -5057,7 +5081,7 @@ async def api_fleet(request):
 
 @writes("key")
 async def api_key(request):
-    body = await request.json()
+    body = request["_body"]
     uuid, k = body.get("uuid", "").upper(), body.get("key")
     if k not in KEYS:
         return web.json_response({"error": f"unknown key {k!r}"}, status=400)
@@ -5087,7 +5111,7 @@ async def api_select(request):
     sits can be a frame stale by the time this lands, and getting that wrong
     means toggling the wrong option.
     """
-    body = await request.json()
+    body = request["_body"]
     uuid = body.get("uuid", "").upper()
     indices = set(body.get("indices") or [])
     submit = bool(body.get("submit", True))
@@ -5138,7 +5162,7 @@ async def api_select(request):
 
 @writes("send")
 async def api_send(request):
-    body = await request.json()
+    body = request["_body"]
     uuid = body.get("uuid", "").upper()
     text = body.get("text", "")
     submit = bool(body.get("submit", True))
@@ -5313,7 +5337,7 @@ async def _codex_prompt_action(s, uuid, prompt, action, option_index=None, text=
 
 @writes("prompt")
 async def api_prompt(request):
-    body = await request.json()
+    body = request["_body"]
     uuid = str(body.get("uuid", "")).upper()
     s = (await all_sessions()).get(uuid)
     if not s:
@@ -5693,6 +5717,13 @@ async def _deliver_initial_prompt(sess, prompt, provider=DEFAULT_PROVIDER,
     return False
 
 
+def _pane_env(tok):
+    """Launcher lines that let a pane's agent reach the dispatch-* commands and the broker."""
+    return [f'export PATH={shlex.quote(str(HERE))}:"$PATH"',
+            f'export DISPATCH_URL="http://127.0.0.1:{PORT}"',
+            f'export DISPATCH_AGENT_TOKEN={shlex.quote(tok)}']
+
+
 async def _spawn_impl(request):
     """Open a brand-new agent pane in the iTerm window and hand back its UUID.
 
@@ -5740,9 +5771,7 @@ async def _spawn_impl(request):
     # history. DISPATCH_AGENT_TOKEN + DISPATCH_URL are capability handles (not
     # secrets); pre-injected service tokens are secrets.
     tok = secrets.token_urlsafe(24)
-    lines = [f'export PATH={shlex.quote(str(HERE))}:"$PATH"',
-             f'export DISPATCH_URL="http://127.0.0.1:{PORT}"',
-             f'export DISPATCH_AGENT_TOKEN={shlex.quote(tok)}']
+    lines = _pane_env(tok)
     released = []
     for cid in (body.get("integrations") or []):
         cred = vault.get_cred(cid)
@@ -6026,7 +6055,7 @@ async def api_kill(request):
     the pane. The close is what removes the split/tab from the Mac; without it the
     shell just returns to a prompt and the pane lingers.
     """
-    d = await request.json()
+    d = request["_body"]
     uuid = (d.get("uuid") or "").upper()
     s = (await all_sessions()).get(uuid)
     if not s:
@@ -6214,7 +6243,7 @@ async def api_effort(request):
     so the sequence is text, Enter (accept completion), Enter (submit).
     Verified in probe_effort.py against all three levels.
     """
-    body = await request.json()
+    body = request["_body"]
     uuid, level = body.get("uuid", "").upper(), body.get("level")
     s = (await all_sessions()).get(uuid)
     if not s:
@@ -7140,7 +7169,7 @@ async def api_model(request):
     FUTURE session. We snapshot the old default and restore it once Claude has
     written, so the change stays local to this pane.
     """
-    body = await request.json()
+    body = request["_body"]
     uuid, name = body.get("uuid", "").upper(), body.get("model")
     s = (await all_sessions()).get(uuid)
     if not s:
@@ -8237,8 +8266,10 @@ async def _open_resume_pane(session_id, provider, cwd):
     await APP.async_refresh()
     if provider == DEFAULT_PROVIDER:
         trust_dir(cwd)
+    tok = orchestrator.token_for(session_id)    # it can only manage chats with its token
     cmd, launch_dir = _pane_launcher(
-        cwd, args=resume_cli_args(provider, session_id), provider=provider)
+        cwd, _pane_env(tok) if tok else (), args=resume_cli_args(provider, session_id),
+        provider=provider)
     try:
         sess = await open_agent_pane(APP, cmd)
         if sess is None:
@@ -8249,6 +8280,8 @@ async def _open_resume_pane(session_id, provider, cwd):
         return None, f"could not open pane: {type(e).__name__}: {e}", 500
     uuid = sess.session_id.upper()
     KNOWN_AGENTS[uuid] = provider
+    if tok:
+        PANE_TOKENS[tok] = uuid
     await normalize_pane(sess)             # land at the canonical width from birth
     asyncio.create_task(_auto_trust(sess))
     return sess, None, None
@@ -9607,6 +9640,75 @@ class _SignHooks:
         return (row["name"], True) if row else ("", False)
 
 
+_ORCH_ACTS = {"send": api_send, "key": api_key, "select": api_select, "prompt": api_prompt,
+              "kill": api_kill, "model": api_model, "effort": api_effort, "spawn": api_spawn}
+_rows_lock = asyncio.Lock()
+
+
+class _OrchHooks:
+    """What orchestrator.py needs from this process (see orchestrator.register)."""
+    sessions = staticmethod(all_sessions)
+    local_agent = staticmethod(_local_agent)
+    spawn = staticmethod(_spawn_impl)
+    brief = staticmethod(_chat_brief)
+    adopt = staticmethod(PANE_TOKENS.__setitem__)
+
+    @staticmethod
+    async def rows(max_age=10):
+        """The fleet, at most that many seconds old. The page's pump keeps it fresh while
+        a phone is connected; with none, whoever asks builds it and the others reuse that."""
+        async with _rows_lock:
+            if time.time() - _fleet_last["at"] >= max_age or "rows" not in _fleet_last:
+                rows, limits = await build_fleet()
+                _fleet_last.update(rows=rows, limits=limits, at=time.time())
+            return _fleet_last["rows"]
+
+    @staticmethod
+    async def act(request, what, body):
+        action, handler = _ORCH_ACTS[what].write
+        note_activity()
+        return await _run_write(request, action, handler, {**body, "by": "orchestrator"})
+
+    @staticmethod
+    async def prompt(uuid):
+        """The question on a pane's screen right now, or None."""
+        s = (await all_sessions()).get(uuid)
+        if not s:
+            return None
+        text = await pane_text(s)
+        return detect_prompt(text, pane_provider(uuid, await s.async_get_variable("jobName") or "", text), uuid)
+
+    @staticmethod
+    def asked(uuid):
+        return (read_fleet_files().get(uuid) or {}).get("prompt_text")
+
+    @staticmethod
+    def transcript(uuid, chars):
+        path = (read_fleet_files().get(uuid) or {}).get("transcript")
+        return _transcript_digest(path, chars) if path else ""
+
+    @staticmethod
+    def resumable(sid):
+        return bool(glob.glob(os.path.join(_PROJECTS_DIR, "*", f"{glob.escape(sid)}.jsonl")))
+
+    @staticmethod
+    async def resume(sid, cwd):
+        sess, err, _status = await _open_resume_pane(sid, DEFAULT_PROVIDER, cwd)
+        return (None, err) if err else (sess.session_id.upper(), None)
+
+    @staticmethod
+    def token_of(uuid):
+        return next((t for t, u in PANE_TOKENS.items() if u == uuid), None)
+
+    @staticmethod
+    def pin(uuid):
+        pins.put(uuid, True)
+
+    @staticmethod
+    def host():
+        return socket.gethostname().split(".")[0]
+
+
 @guard
 async def api_requests(request):
     reqs = vault.pending_requests()
@@ -10723,6 +10825,7 @@ async def main(connection):
     app.router.add_post("/auth/login/complete", auth.login_complete)
     app.router.add_post("/auth/logout", auth.logout)
     signing.register(app, _SignHooks)
+    orchestrator.register(app, _OrchHooks, writes)
     app.router.add_get("/ws/fleet", ws_fleet)
     app.router.add_get("/ws/pane/{uuid}", ws_pane)
 

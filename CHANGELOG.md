@@ -10,3 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Project hygiene: packaging, CI, tests, docs site
+- Orchestrator: one chat, fixed at the top of the yard, that sees every other chat's
+  brief and recommended prompts and can prompt, answer, open and end them
+
+### Fixed
+
+- A chat whose turn was interrupted no longer shows as working until its next turn

@@ -13,6 +13,7 @@ Environment variables, on-disk state, fleet hooks, and voice-input setup.
 | `WHISPER_MODEL` | `models/ggml-base.en.bin` (relative to repo root) | `server.py:1996` | Local transcription model path. |
 | `FFMPEG_BIN` | resolved via `_find_bin("ffmpeg")` | `server.py:1997` | Used to normalize recorded audio to 16k mono wav before whisper. |
 | `VAPID_SUB` | `mailto:admin@example.com` | `server.py:2770` | Contact `mailto:` claimed in web-push VAPID JWTs. |
+| `DISPATCH_ORCH_DIR` | `~/.dispatch/orchestrator` | `orchestrator.py` | The orchestrator chat's folder. Its `CLAUDE.md` (from `orchestrator.md`) and board hook are rewritten there on every start. |
 | `DISPATCH_GITHUB_CLIENT_ID` | `""` (unset) | `server.py:3046` | GitHub OAuth App client id for the device-flow integration; without it `/api/integrations/device/start` refuses and the UI falls back to pasting a token. |
 
 ## On-disk state files
@@ -33,6 +34,7 @@ All of these are per-install, git-ignored (see `.gitignore`), and mostly `0600`.
 | `.summaries.json` | `server.py` (`_save_summaries`) | Cached `claude -p` session summaries, keyed by pane uuid + prompt count, so repeat "eye" taps in the UI don't re-pay the LLM call. May contain transcript-derived text. |
 | `.churn.json` | `server.py` (`_save_churn`) | Per-session git churn baseline (lines added/removed/files touched) so a restart doesn't re-count history as new changes. |
 | `audit.log` | `auth.py` (`audit`) | Append-only JSON-lines log of every auth event and gated write: timestamp, action, ip, session level, detail. |
+| `.orchestrator.json` | `orchestrator.py` (`_save`) | Which pane and chat the orchestrator is, and the token that lets it manage the others. 0600. Delete it to start over with a new chat. |
 | `.server.pid` | `server.py` (`_write_pidfile`) | PID of the live server process, used by `deploy-pull.sh` to target the `SIGHUP` hot-reload signal. |
 
 ## Fleet hooks

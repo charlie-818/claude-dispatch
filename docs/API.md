@@ -53,6 +53,8 @@ Every route CC Dispatch exposes, its auth class, and the shape of its request/re
 | POST | `/agent/request` | pane-token | Agent asks the owner for a service credential | `token, service, reason?` | `{ok, req, status:"pending"}` |
 | POST | `/agent/fetch` | pane-token | Agent redeems a granted credential | `token, service` | `{env_var, secret}` or `202 {status:"pending", req}` |
 | POST | `/agent/list` | pane-token | What this pane currently holds | `token` | `{grants: [...]}` |
+| POST | `/api/orchestrator` | write-gate | Open the orchestrator chat: the running one, else its last chat resumed, else a new one | — | `{uuid, how: "open"\|"resumed"\|"new"}` |
+| POST | `/agent/fleet/{verb}` | pane-token, the orchestrator's only | Read and prompt the other chats: `board`, `read`, `state`, `send`, `answer`, `stop`, `end`, `tier`, `new`. Used through `dispatch-fleet`, see its `--help` | `token, chat`, and per verb | per verb |
 | GET | `/manifest.webmanifest` | public | PWA manifest | — | manifest JSON |
 | GET | `/icons/{name}` | public | PWA icon | — | image |
 | POST | `/api/clientlog` | public | Phone-side error → server log (no console on a phone) | `msg` | `{ok}` |

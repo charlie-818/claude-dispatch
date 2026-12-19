@@ -31,6 +31,9 @@ vapid_public.txt
 .sign_panes.tmp
 # Which chats are pinned
 .pins.json
+
+# Which pane and chat the orchestrator is, and its token
+.orchestrator.json
 .pins.tmp
 # Audit + runtime logs
 audit.log
