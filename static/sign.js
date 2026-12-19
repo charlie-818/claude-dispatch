@@ -154,7 +154,7 @@ function paintList(){
     <div class="sg-head"><button class="sg-back" data-a="back" aria-label="back">${DP_ICONS.back}</button>
       <div class="sg-title">Sign</div></div>
     <div class="sg-scroll">
-      ${live.length ? live.map(card).join('') : `<div class="sg-empty">Nothing to sign ${later.length ? 'right now.' : 'now. When a chat needs your signature, it shows up here and on your lock screen.'}</div>`}
+      ${live.length ? live.map(card).join('') : later.length ? '' : '<div class="sg-empty">Nothing to sign now. When a chat needs your signature, it shows up here and on your lock screen.</div>'}
       ${later.length ? '<div class="sg-lab">Later. Your phone tells you when each one opens.</div>' + later.map(card).join('') : ''}
       ${past.length ? '<div class="sg-lab">Recent</div><div>' + past.map(pastRow).join('') + '</div>' : ''}
     </div>
