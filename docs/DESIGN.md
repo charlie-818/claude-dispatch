@@ -61,6 +61,7 @@ All of these live in `static/index.html`. Use them before writing new CSS.
 | Thin bar | `.s-meter`, coloured with `loadColor(pct)` |
 | Day bars | `usageBars(daily, metric, selected, big)` |
 | Main action on a page | `.sys-btn`, plus `.danger` if it destroys something |
+| Header action | `.hico`: a bare icon, no box; hide it when it has nothing to do |
 | Small note, error, success | `.st-note`, plus `.bad` or `.good` |
 
 `sItem` keys share one open/closed set: prefix yours and route the prefix to your
