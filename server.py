@@ -7409,6 +7409,67 @@ def _claude_account_limits():
     return fleet_limits(files)
 
 
+def _model_name(m):
+    """claude-opus-5-5 → Opus 5.5; a trailing release date is dropped."""
+    parts = [p for p in m.removeprefix("claude-").split("-") if not re.fullmatch(r"\d{8}", p)]
+    words = [p.capitalize() for p in parts if not p.isdigit()]
+    return " ".join(words + [".".join(p for p in parts if p.isdigit())]).strip()
+
+
+_NO_PROJECT = "No project"
+def _launch_folder(enc, home, names):
+    """Display name of the project behind an encoded ~/.claude/projects folder.
+
+    Chats are filed under the folder they STARTED in, and their subagents with
+    them, so this folder is the project even when an agent worked in a worktree.
+    The encoding turns "/" and "." into "-", so the readable name comes from
+    `names`, the working-folder names seen in that folder's transcripts."""
+    enc = enc.partition("--claude-worktrees")[0]
+    root = re.sub(r"[^A-Za-z0-9]", "-", home)
+    if not enc.startswith(root + "-") or enc.startswith(root + "--claude-"):
+        return _NO_PROJECT                    # home itself, "/", temp folders, ~/.claude
+    rest = enc[len(root) + 1:]
+    path = os.path.join(home, rest)
+    if os.path.isdir(path):                   # a sibling worktree counts for its repo
+        return os.path.basename(_worktree_repo(path))
+    fits = [n for n in names if n and ("-" + enc).endswith(
+        "-" + re.sub(r"[^A-Za-z0-9]", "-", n))]
+    return max(fits, key=len) if fits else rest.strip("-")
+
+
+def _usage_breakdown(files, since, home=None, projects_dir=None, model_cost=None, top=12):
+    """Cost since a day, by project and by model, largest first.
+
+    Uses the same split as the daily chart (a transcript's cost follows its
+    tokens per day), so both lists add up to the chart's total."""
+    home = (home or os.path.expanduser("~")).rstrip("/")
+    projects_dir = projects_dir or os.path.join(home, ".claude", "projects")
+    folders, names, models = collections.Counter(), {}, collections.Counter()
+    for path, r in files.items():
+        days = r.get("days") or {}
+        total = sum(sum(v[:4]) for v in days.values())
+        share = total and sum(sum(v[:4]) for d, v in days.items() if d >= since) / total
+        if not share:
+            continue
+        enc = os.path.relpath(path, projects_dir).split(os.sep)[0]
+        folders[enc] += (r.get("cost") or 0) * share
+        names.setdefault(enc.partition("--claude-worktrees")[0], set()).add(r.get("proj"))
+        for m, v in (r.get("models") or {}).items():
+            models[_model_name(m)] += model_cost(m, *v) * share
+    projects = collections.Counter()
+    for enc, cost in folders.items():
+        projects[_launch_folder(enc, home, names[enc.partition("--claude-worktrees")[0]])] += cost
+
+    def rows(tally):
+        ranked = [(n, c) for n, c in tally.most_common() if c >= .005]
+        out = [{"name": n, "cost": round(c, 2)} for n, c in ranked[:top]]
+        rest = ranked[top:]
+        if rest:
+            out.append({"name": f"{len(rest)} more", "cost": round(sum(c for _, c in rest), 2)})
+        return out
+    return {"projects": rows(projects), "models": rows(models)}
+
+
 def _compute_usage_claude():
     # Only today. The dashboard is a "what is happening right now" screen — the
     # 30-day chart, per-project spend and all-time totals live in the TUI.
@@ -7421,7 +7482,16 @@ def _compute_usage_claude():
     days = _empty_days()
     daily = [{"d": dd, "cost": round(cost.get(dd, 0.0), 2),
               "tokens": tokens.get(dd, 0)} for dd in days]
+    # An extra: cc_history lives outside this repo, so its absence or an older
+    # copy must cost this block, never the whole page.
+    try:
+        split = _usage_breakdown(HIST._dedupe(HIST._load_cache()), days[0],
+                                 projects_dir=HIST.PROJECTS, model_cost=HIST.model_cost)
+    except Exception as e:
+        print(f"  [usage] breakdown: {type(e).__name__}: {e}", flush=True)
+        split = None
     return {
+        **({"breakdown": split} if split else {}),
         "today": {"tokens": tokens.get(today, 0),
                   "cost": round(cost.get(today, 0.0), 2)},
         "daily": daily,

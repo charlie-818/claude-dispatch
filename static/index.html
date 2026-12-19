@@ -1667,14 +1667,14 @@
   .hitems{margin:0 0 10px 2px;padding-left:14px;border-left:1px solid var(--line2)}
   .hitems .htitle{font-weight:500;color:var(--fg2)}
   .hgroup.open > .hrow .htitle{color:var(--blue)}
-  #usage-body{padding:22px 16px calc(env(safe-area-inset-bottom) + 28px)}
+  #usage-body{padding:18px 16px calc(env(safe-area-inset-bottom) + 14px)}
   /* a block that is one big button into its page */
   .u-tap{display:block;width:100%;border:0;color:var(--fg);text-align:left;cursor:pointer;
     padding:14px;-webkit-tap-highlight-color:transparent}
   .u-tap:active{background:var(--panel2)}
   .u-head{display:flex;justify-content:space-between;gap:10px}
   .u-head > span:last-child:not(:first-child){font-weight:400}
-  .u-win + .u-win{margin-top:18px}
+  .u-win + .u-win{margin-top:15px}
   .u-top{display:flex;align-items:baseline;justify-content:space-between;font:600 14px var(--ui)}
   .u-top b{font:600 20px var(--ui);font-variant-numeric:tabular-nums}
   .u-win .s-meter{display:block;width:100%;height:7px;margin:7px 0;border-radius:4px}
@@ -1688,7 +1688,7 @@
   .u-trio em{display:block;font:500 12px var(--ui);color:var(--dim)}
   .u-trio b{display:block;margin:3px 0 1px;font:600 18px var(--ui);font-variant-numeric:tabular-nums}
   .u-trio small{font:12px var(--ui);color:var(--dim)}
-  .u-bars{display:flex;align-items:flex-end;gap:3px;height:44px;margin-top:14px}
+  .u-bars{display:flex;align-items:flex-end;gap:3px;height:40px;margin-top:12px}
   .u-bars i{flex:1;min-width:0;border-radius:2px;background:var(--blue);opacity:.4}
   .u-bars i.none{background:var(--line2)}
   .u-bars i.on{opacity:1}
@@ -1702,6 +1702,17 @@
   .u-day b{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
   .u-day[aria-pressed="true"]{color:var(--blue)}
   .s-cap.need{color:var(--amber)}
+  .u-line{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+  .u-line + .u-line{margin-top:8px;padding-top:0;border:0}
+  .u-line > span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .u-line > span:last-child{flex:none}
+  .u-where{display:flex;align-items:center;gap:11px}
+  .u-where + .u-where{margin-top:12px}
+  .u-where .s-name{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .u-where em{flex:none;width:34px;font:13px var(--ui);color:var(--dim);text-align:right}
+  .u-where b{flex:none;min-width:52px;font:600 14px var(--ui);text-align:right;font-variant-numeric:tabular-nums}
+  .u-where em + b{min-width:72px}
+  .u-where.full .s-meter{width:44px}
   .u-foot{margin:0 14px;text-align:center}
 
   /* ── lock screen ───────────────────────────────────
@@ -9931,7 +9942,7 @@ async function loadUsage(p, force){
    numbers: one that was never reported shows as "—", never 0; one that outlived its
    window or its refresh says so; cost is always called an estimate, because it is
    tokens at API list prices, not a bill. */
-const USAGE_PAGES = {limits: 'Limits', spend: 'Spend', chats: 'Open chats'};
+const USAGE_PAGES = {limits: 'Limits', spend: 'Spend', where: 'Where it went', chats: 'Open chats'};
 let USAGE_PAGE = '', USAGE_ERR = '', usageTop = 0, USAGE_DAY = null, USAGE_METRIC = 'cost', ACCT_BUSY = null, ACCT_ERR = '';
 function setUsagePage(page){
   page = USAGE_PAGES[page] ? page : '';
@@ -10036,30 +10047,56 @@ function pickUsageDay(e, el){
 function setUsageDay(i){ USAGE_DAY = i; buzz(5); renderUsage(); document.getElementById('usage-body').scrollTop = 0; }
 function setUsageMetric(m){ USAGE_METRIC = m; buzz(8); renderUsage(); }
 
+// the accounts not in use: is there room to switch to?
+function otherAccounts(){
+  const read = w => w && w.used_percentage != null && !(w.resets_at && w.resets_at * 1000 <= Date.now()) ? pct(w.used_percentage) : '—';
+  return ((USAGE_D && USAGE_D.accounts) || []).filter(a => !a.active).map(a =>
+    `<span class="u-sub u-line"><span>${esc(acctName(a))}</span><span>${a.usage_status === 'ok'
+      ? `5-hour ${read(a.five_hour)} · weekly ${read(a.seven_day)}` : 'No figures'}</span></span>`).join('');
+}
+/* Two spans of seven whole days. Today is left out: part of a day against a full
+   one would always look like a drop. */
+function usageWeeks(daily, key){
+  if (daily.length < 15) return null;
+  const sum = (a, b) => daily.slice(a, b).reduce((n, d) => n + (d[key] || 0), 0);
+  const now = sum(-8, -1), was = sum(-15, -8), by = was ? Math.round((now - was) / was * 100) : null;
+  return {now, was, text: by == null ? '' : by === 0 ? 'Same as the 7 before'
+    : by >= 200 ? `${(now / was).toFixed(1)}× the 7 before` : `${Math.abs(by)}% ${by > 0 ? 'more' : 'less'} than the 7 before`};
+}
+function whereRows(rows, total, full){
+  return rows.map(r => {
+    const p = total ? r.cost / total * 100 : 0;
+    return `<span class="u-where${full ? ' full' : ''}"><span class="s-name">${esc(r.name)}</span>
+      <span class="s-meter"><i style="width:${Math.min(100, p).toFixed(1)}%;background:var(--blue)"></i></span>
+      ${full ? `<em>${p < 1 ? '&lt;1' : Math.round(p)}%</em>` : ''}<b>${full ? usd(r.cost) : usd0(r.cost)}</b></span>`;
+  }).join('');
+}
+
 const uTitle = (a, b) => `<div class="s-title u-head"><span>${a}</span>${b ? `<span>${b}</span>` : ''}</div>`;
 const COST_NOTE = 'Estimated from tokens at API list prices. Not what your plan bills.';
 const USAGE_VIEWS = {
   '': () => {
     const acct = ((USAGE_D && USAGE_D.accounts) || []).find(a => a.active);
-    const {daily, hasCost, cells} = usageTotals(), all = usageChats(), act = all.filter(c => c.rank < 2);
+    const {daily, hasCost, cells} = usageTotals(), all = usageChats(),
+      need = all.filter(c => c.rank === 0).slice(0, 3), busy = all.filter(c => c.rank === 1).length;
     const cost = all.reduce((a, c) => a + (c.r.cost || 0), 0);
+    const split = USAGE_D && USAGE_D.breakdown, wk = usageWeeks(daily, hasCost ? 'cost' : 'tokens');
     return uTitle('Limits', acct ? esc([acctName(acct), acct.plan].filter(Boolean).join(' · ')) : '')
-      + `<button class="s-block u-tap" onclick="openUsage('limits')">${usageWindows(acct).map(w => usageWindow(w)).join('')}</button>`
+      + `<button class="s-block u-tap" onclick="openUsage('limits')">${usageWindows(acct).map(w => usageWindow(w)).join('')}${otherAccounts()}</button>`
       + uTitle('Spend', hasCost ? 'estimate at API prices' : '')
       + `<button class="s-block u-tap" onclick="openUsage('spend')"><span class="u-trio">${cells.map(([k, v]) =>
           `<span><em>${k}</em><b>${v ? hasCost ? usd0(v.cost) : toks(v.tokens) : '—'}</b><small>${
             v ? hasCost ? toks(v.tokens) + ' tokens' : 'tokens' : ''}</small></span>`).join('')}</span>
-        ${daily.length ? usageBars(daily, hasCost ? 'cost' : 'tokens', daily.length - 1) : ''}</button>`
-      + uTitle(act.length ? 'Running now' : 'Chats', act.some(c => c.rank === 1 && ctxKnown(c.r)) ? 'context used' : '')
-      + `<div class="s-block">${act.map(({r, rank}) => `<div class="s-item"><button class="s-row" onclick="openSession('${esc(r.uuid)}')">
-          <span class="s-dot" style="background:${chatDot(rank)}"></span>
-          <span class="s-main"><span class="s-name">${esc(r.name)}</span><span class="s-cap${rank ? '' : ' need'}">${rank
-            ? [chatState(r, rank), r.cost ? usd(r.cost) : ''].filter(Boolean).join(' · ')
-            : esc(r.prompt.question || 'Needs an answer')}</span></span>
-          ${rank && ctxKnown(r) ? `<span class="s-meter"><i style="width:${Math.min(100, r.ctx)}%;background:${loadColor(r.ctx)}"></i></span>
-            <span class="s-val">${r.ctx}%</span>` : ''}<span class="s-chev go">${S_CHEV}</span></button></div>`).join('')}
-        <div class="s-item"><button class="s-row" onclick="openUsage('chats')">${sText('All open chats')}
-          <span class="m-val">${all.length}${cost ? ` · ${usd0(cost)}` : ''}</span><span class="s-chev go">${S_CHEV}</span></button></div></div>`;
+        ${daily.length ? usageBars(daily, hasCost ? 'cost' : 'tokens', daily.length - 1) : ''}${wk && wk.text ? `<span class="u-sub u-line"><span>Last 7 full days ${
+          hasCost ? usd0(wk.now) : toks(wk.now)}</span><span>${wk.text}</span></span>` : ''}</button>`
+      + (split && split.projects.length ? uTitle('Where it went', `last ${daily.length} days`)
+        + `<button class="s-block u-tap" onclick="openUsage('where')">${whereRows(split.projects.slice(0, 3), cells[1][1].cost)}</button>` : '')
+      + `<div class="s-block">${need.map(({r}) => `<div class="s-item"><button class="s-row" onclick="openSession('${esc(r.uuid)}')">
+          <span class="s-dot" style="background:${chatDot(0)}"></span>
+          <span class="s-main"><span class="s-name">${esc(r.name)}</span><span class="s-cap need">${esc(r.prompt.question || 'Needs an answer')}</span></span>
+          <span class="s-chev go">${S_CHEV}</span></button></div>`).join('')}
+        <div class="s-item"><button class="s-row" onclick="openUsage('chats')">${sText('Open chats')}
+          <span class="m-val">${[all.length, busy ? busy + ' working' : '', cost ? usd0(cost) : ''].filter(x => x !== '').join(' · ')}</span><span class="s-chev go">${S_CHEV}</span></button></div></div>`;
   },
   limits: () => {
     const accts = (USAGE_D && USAGE_D.accounts) || [];
@@ -10079,19 +10116,28 @@ const USAGE_VIEWS = {
   spend: () => {
     const {daily, at, hasCost, cells} = usageTotals(), m = hasCost ? USAGE_METRIC : 'tokens';
     const on = USAGE_DAY == null ? daily.length - 1 : Math.min(USAGE_DAY, daily.length - 1), day = daily[on];
-    const month = cells[1][1];
+    const month = cells[1][1], wk = usageWeeks(daily, m), amt = v => m === 'cost' ? usd(v) : toks(v);
     return (day ? `<div class="s-block u-acct"><div class="u-pick"><span class="u-trio" style="display:block"><em>${esc(dayName(day.d))}${on === daily.length - 1 ? ' · today so far' : ''}</em>
           <b>${m === 'cost' ? usd(day.cost) : toks(day.tokens) + ' tokens'}</b><small>${m === 'cost' ? toks(day.tokens) + ' tokens' : hasCost ? usd(day.cost) : ''}</small></span>
         ${hasCost ? `<div class="sys-seg">${[['cost', 'Cost'], ['tokens', 'Tokens']].map(([k, t]) =>
           `<button class="${k === m ? 'on' : ''}" onclick="setUsageMetric('${k}')">${t}</button>`).join('')}</div>` : ''}</div>
         ${usageBars(daily, m, on, true)}
         <div class="u-axis"><span>${esc(dayName(daily[0].d))}</span><span>Today</span></div></div>` : '')
-      + sBlock(`<div class="s-facts">${hasCost ? sysRow(`last ${daily.length} days`, usd(month.cost)) : ''}${sysRow(hasCost ? 'tokens' : `last ${daily.length} days`, toks(month.tokens))}</div>`, 'Period')
+      + sBlock(`<div class="s-facts">${hasCost ? sysRow(`last ${daily.length} days`, usd(month.cost)) : ''}${sysRow(hasCost ? 'tokens' : `last ${daily.length} days`, toks(month.tokens))}${
+          wk ? sysRow('last 7 full days', amt(wk.now)) + sysRow('the 7 before', amt(wk.was)) : ''}</div>`, 'Period')
       + sBlock(`<div class="s-facts">${(hasCost ? sysRow('cost', usd(at && at.cost)) : '') + sysRow('tokens', toks(at && at.tokens))
           + sysRow('sessions, with subagents', at ? at.sessions.toLocaleString('en-US') : '—') + sysRow('active days', at ? at.active_days : '—')}</div>`, 'All time')
       + (daily.length ? sBlock(daily.map((d, i) => `<button class="u-day" aria-pressed="${i === on}" onclick="setUsageDay(${i})">${esc(dayName(d.d))}<span>${
           d.tokens ? toks(d.tokens) : '—'}</span><b>${hasCost ? d.cost ? usd(d.cost) : '—' : ''}</b></button>`).reverse().join(''), 'By day') : '')
       + `<p class="st-note u-foot">${hasCost ? COST_NOTE + ' ' : ''}Tokens are input, output and cache writes; cache reads are left out. All time covers the transcripts still on this Mac.</p>`;
+  },
+  where: () => {
+    const split = USAGE_D && USAGE_D.breakdown, {daily, cells} = usageTotals();
+    if (!split) return sBlock('<p class="st-note" style="padding:12px 0 4px">No breakdown yet.</p>');
+    const total = cells[1][1].cost;
+    return uTitle('Projects', `${usd(total)} in ${daily.length} days`) + `<div class="s-block u-acct">${whereRows(split.projects, total, true)}</div>`
+      + uTitle('Models') + `<div class="s-block u-acct">${whereRows(split.models, total, true)}</div>`
+      + `<p class="st-note u-foot">${COST_NOTE} A chat counts toward the folder it started in, with its subagents and worktrees.</p>`;
   },
   chats: () => {
     const all = usageChats(), cost = all.reduce((a, c) => a + (c.r.cost || 0), 0);
@@ -10101,7 +10147,7 @@ const USAGE_VIEWS = {
       return `<div class="s-item"><button class="s-row" aria-expanded="${open}" onclick="toggleSysItem('${esc(key)}')">
           <span class="s-dot" style="background:${chatDot(rank)}"></span>
           <span class="s-main"><span class="s-name">${esc(r.name)}</span><span class="s-cap${rank ? '' : ' need'}">${chatState(r, rank)}${
-            r.gist ? ' · ' + esc(r.gist) : ''}</span></span>
+            rank === 1 && ctxKnown(r) ? ` · ${r.ctx}% context` : ''}${r.gist ? ' · ' + esc(r.gist) : ''}</span></span>
           <span class="s-val">${r.cost ? usd(r.cost) : '—'}</span><span class="s-chev">${S_CHEV}</span></button>
         ${open ? `<div class="s-body">${sysRow('model', esc([r.model, r.effort].filter(Boolean).join(' · ') || '—'))
           + sysRow('context used', ctxKnown(r) ? `${r.ctx}% · ${toks(r.tokens)} tokens` : 'no reading yet')

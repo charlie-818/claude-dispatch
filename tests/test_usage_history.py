@@ -454,3 +454,38 @@ def test_history_record_filters_provider(tmp_path, monkeypatch):
     assert rec["provider"] == "codex"
     assert rec["cwd"] == "/tmp/c"
     assert srv._history_record(sid, "grok") is None
+
+
+def test_model_name_is_readable():
+    assert srv._model_name("claude-opus-5-5") == "Opus 5.5"
+    assert srv._model_name("claude-haiku-4-5-20251001") == "Haiku 4.5"
+    assert srv._model_name("claude-sonnet-5") == "Sonnet 5"
+
+
+def test_usage_breakdown_adds_up_and_groups_by_launch_folder(tmp_path):
+    home = str(tmp_path / "me")
+    root = home + "/.claude/projects"
+    enc = "".join(c if c.isalnum() else "-" for c in home)
+
+    def rec(proj, cost, days, model="claude-opus-5-5"):
+        return {"proj": proj, "cost": cost, "models": {model: [cost, 0, 0, 0]},
+                "days": {d: [n, 0, 0, 0, 1] for d, n in days.items()}}
+    files = {
+        f"{root}/{enc}-my-app/a.jsonl": rec("my-app", 10, {"2026-12-10": 1, "2026-11-01": 1}),
+        f"{root}/{enc}-my-app/a/subagents/b.jsonl": rec("agent-a52f", 4, {"2026-12-11": 5}),
+        f"{root}/{enc}-my-app--claude-worktrees-fix/c.jsonl": rec("fix", 3, {"2026-12-11": 5}),
+        f"{root}/{enc}--tools-deck/d.jsonl": rec("deck", 2, {"2026-12-12": 5}, "claude-sonnet-5"),
+        f"{root}/{enc}/e.jsonl": rec("me", 1, {"2026-12-12": 5}),
+        f"{root}/-private-tmp-x/f.jsonl": rec("x", .5, {"2026-12-12": 5}),
+        f"{root}/{enc}--claude-plugins-x-6-96-0/h.jsonl": rec("6.96.0", .5, {"2026-12-12": 5}),
+        f"{root}/{enc}-old/g.jsonl": rec("old", 99, {"2026-11-01": 5}),
+    }
+    kw = dict(home=home, projects_dir=root, model_cost=lambda m, i, o, cc, cr: i)
+    out = srv._usage_breakdown(files, "2026-12-01", **kw)
+    assert out["projects"] == [{"name": "my-app", "cost": 12.0},
+                               {"name": "deck", "cost": 2.0},
+                               {"name": "No project", "cost": 2.0}]
+    assert out["models"] == [{"name": "Opus 5.5", "cost": 14.0},
+                             {"name": "Sonnet 5", "cost": 2.0}]
+    capped = srv._usage_breakdown(files, "2026-12-01", top=1, **kw)["projects"]
+    assert capped == [{"name": "my-app", "cost": 12.0}, {"name": "2 more", "cost": 4.0}]
