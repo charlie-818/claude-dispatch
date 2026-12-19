@@ -115,3 +115,30 @@ def test_api_browse_empty_path_returns_recents(command_api, monkeypatch):
     assert body["recents"] == fake
     assert body["path"] == ""
     assert body["roots"] == []
+
+
+def test_most_used_repo_leads_then_recency(tmp_path, recents_file, allow_tmp, monkeypatch):
+    now = srv.time.time()
+    used, mid, new = (tmp_path / n for n in ("used", "mid", "new"))
+    for d in (used, mid, new):
+        d.mkdir()
+    recents_file.write_text(json.dumps([
+        {"path": str(used), "last": 10}, {"path": str(mid), "last": 20},
+        {"path": str(new), "last": 30}]))
+    chats = [{"cwd": str(used), "last": now},
+             {"cwd": f"{used}/.claude/worktrees/x", "last": now},
+             {"cwd": str(new), "last": now}]
+    chats += [{"cwd": str(mid), "last": now - srv.USES_WINDOW - 99}] * 5   # too old to count
+    monkeypatch.setattr(srv, "_dir_uses", srv._count_dir_uses(chats))
+    assert [d["path"] for d in srv._recent_dirs()] == [str(used), str(new), str(mid)]
+
+
+def test_open_chat_ranks_by_last_prompt_not_redraw(tmp_path, recents_file, allow_tmp, monkeypatch):
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.mkdir()
+    b.mkdir()
+    monkeypatch.setattr(srv, "_dir_uses", {})
+    monkeypatch.setattr(srv, "read_fleet_files", lambda: {
+        "A": {"cwd": str(a), "mtime": 99, "last_prompt": 10},
+        "B": {"cwd": str(b), "mtime": 98, "last_prompt": 20}})
+    assert [d["path"] for d in srv._recent_dirs()] == [str(b), str(a)]

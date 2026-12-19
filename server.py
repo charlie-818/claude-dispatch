@@ -1829,6 +1829,8 @@ def session_ops(path):
                     ts = _parse_ts(o.get("timestamp"))
                     if ts and ts > (st.get("pat") or 0):
                         st["pat"] = ts
+                    if not txt.startswith("This session is being continued"):
+                        st["ptxt"] = " ".join(human_prompt(txt).split())[:90]
             m = o.get("message")
             if not isinstance(m, dict):
                 continue
@@ -2932,6 +2934,7 @@ def read_fleet_files():
             row["prompts"] = pcount
             row["action"] = (_OPS.get(tp) or {}).get("action") if tp else None
             row["last_prompt"] = (_OPS.get(tp) or {}).get("pat") if tp else None
+            row["prompt_text"] = (_OPS.get(tp) or {}).get("ptxt") if tp else None
             # subagents currently alive for this pane — one pet each on the yard
             row["subs"] = live_subagents(tp, now) if tp else []
             # background subagents Claude still counts as running — quiet ones
@@ -4008,7 +4011,8 @@ async def _fleet_row(uuid, s, files):
             "subs": (f or {}).get("subs") or [],  # in-flight subagents → yard pets
             # background subagents still running (None: provider has no count)
             "bga": (f or {}).get("bga"),
-            **_row_brief(uuid, (f or {}).get("prompts")),
+            **_row_brief(uuid, (f or {}).get("prompts"), (f or {}).get("transcript"),
+                         (f or {}).get("prompt_text")),
             # Enough lines that the current `⏺ Tool(args)` action line is in the
             # window — it sits several lines above the bottom, behind its `⎿`
             # result, the spinner and the prompt box. The bubble distiller scans
@@ -4278,13 +4282,23 @@ def _real_summary(text):
     return text if text and not _NO_SUMMARY.search(text) else None
 
 
-def _row_brief(uuid, pcount):
-    """The saved gist/need for a fleet row, only when it describes this exact,
-    finished turn — so the list never leans on a copy it fetched earlier."""
-    e = _summaries.get(uuid) or {}
-    if not pcount or e.get("prompts") != pcount or e.get("running") is not False:
+def _row_brief(uuid, pcount, path=None, prompt_text=None):
+    """The subject (gist) and need for a fleet row. A row with a prompt always
+    gets a subject: the brief for this finished turn, else this session's last
+    saved one, else the prompt itself. `need` is sent only when the brief covers
+    this exact turn — an old one would ask for something already answered."""
+    if not pcount:
         return {}
-    return {"gist": _real_summary(e.get("gist")), "need": e.get("need")}
+    sid = pathlib.Path(path).stem if path else None
+    e = _summaries.get(uuid) or {}
+    if sid and e.get("sid", sid) != sid:
+        e = {}                          # the pane has moved on to another session
+    if e.get("prompts") == pcount and e.get("running") is False:
+        return {"gist": _real_summary(e.get("gist")) or prompt_text, "need": e.get("need")}
+    if not e and sid:                   # a resumed chat: its brief is under the old pane
+        e = max((x for x in _summaries.values() if x.get("sid") == sid),
+                key=lambda x: x.get("at") or 0, default={})
+    return {"gist": _real_summary(e.get("gist")) or prompt_text}
 
 
 async def _ensure_summary(uuid, path, pcount, running, provider=DEFAULT_PROVIDER, cwd=None):
@@ -4314,7 +4328,8 @@ async def _ensure_summary(uuid, path, pcount, running, provider=DEFAULT_PROVIDER
             return entry
         entry = {"prompts": pcount, "summary": summary, "success": success,
                  "gist": gist, "need": need, "next": nxt,
-                 "running": running, "at": time.time()}
+                 "running": running, "at": time.time(),
+                 "sid": pathlib.Path(path).stem}
         _summaries[uuid] = entry
         await asyncio.to_thread(_save_summaries)
         print(f"  [summary] {uuid[:8]} summarised at prompt #{pcount}", flush=True)
@@ -5856,8 +5871,31 @@ def _note_recent_dir(path):
         pass
 
 
+USES_WINDOW = 30 * 86400
+_dir_uses = {}        # repo dir -> chats in the last USES_WINDOW, set by _build_history
+
+
+def _count_dir_uses(entries):
+    """Chats per repo lately. A worktree's chats count toward its repo."""
+    since = time.time() - USES_WINDOW
+    uses = collections.Counter()
+    for e in entries:
+        if e.get("cwd") and (e.get("last") or 0) > since:
+            uses[e["cwd"].split("/.claude/worktrees/")[0].rstrip("/")] += 1
+    return dict(uses)
+
+
+def _most_used_dir():
+    home = os.path.expanduser("~").rstrip("/")
+    for path, _ in sorted(_dir_uses.items(), key=lambda kv: (-kv[1], kv[0])):
+        if _is_real_dir(path, home) and os.path.isdir(path):
+            return path
+    return None
+
+
 def _recent_dirs():
-    """Dirs the picker should offer first — newest `last` wins, existing only.
+    """Dirs the picker should offer first: the most used repo, then newest
+    `last` first, existing only.
 
     Merges the recents file, live fleet cwds, and cached history. When history
     has never been built we also unquote ~/.grok/sessions/* names so a project
@@ -5883,7 +5921,10 @@ def _recent_dirs():
     for r in _load_recent_dirs():
         take(r.get("path"), r.get("last") or 0, r.get("name"))
     for rec in read_fleet_files().values():
-        take(rec.get("cwd"), rec.get("mtime") or rec.get("state_since") or 0)
+        # mtime moves on every statusline redraw, so it only stands in when no
+        # prompt time is known — else every open chat looks used this second.
+        take(rec.get("cwd"), rec.get("last_prompt") or rec.get("mtime")
+             or rec.get("state_since") or 0)
     hist = _history_result.get("data")
     if isinstance(hist, list):
         for e in hist:
@@ -5902,7 +5943,10 @@ def _recent_dirs():
         except OSError:
             continue
         take(unquote(name), mt)
-    return sorted(by_path.values(), key=lambda d: d["last"], reverse=True)[:RECENTS_MAX]
+    top = _most_used_dir()
+    take(top, 0)
+    return sorted(by_path.values(), key=lambda d: (d["path"] == top, d["last"]),
+                  reverse=True)[:RECENTS_MAX]
 
 
 @guard
@@ -8042,6 +8086,8 @@ def _build_history(limit=60):
     for gone in [p for p in _hist_cache if p not in live]:
         _hist_cache.pop(gone, None)
     out.sort(key=lambda e: e["last"] or 0, reverse=True)
+    global _dir_uses
+    _dir_uses = _count_dir_uses(out)        # before the cap below hides older chats
     kept, n = [], {}
     for e in out:
         p = e.get("provider") or DEFAULT_PROVIDER

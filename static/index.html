@@ -7763,15 +7763,12 @@ function renderDirPicker(data){
 
   // Which agent to launch is picked in Settings (Default agent), not here.
 
-  // The two most recent folders get big side-by-side tiles; the rest of the
-  // recents list below. Both are shown A–Z, not by recency: sorted by recency
-  // they swapped places every time another pane wrote — claude-dispatch and
-  // tokenized-staking traded spots — so a tap from muscle memory opened the
-  // wrong repo.
-  const byName = (a, b) => (a.name || '').localeCompare(b.name || '', undefined, {sensitivity: 'base'});
+  // The server orders these: most used repo first, then most recent. The first
+  // two get big side-by-side tiles. Keep its order — the most used repo holding
+  // the first tile is what stops the top spot moving under a tap.
   const allRecents = atRoot ? (data.recents || []) : [];
-  const tiles = allRecents.slice(0, 2).sort(byName);
-  const recents = allRecents.slice(2).sort(byName);
+  const tiles = allRecents.slice(0, 2);
+  const recents = allRecents.slice(2);
   const rows = atRoot ? (data.roots || []) : (data.dirs || []);
 
   // filter box — only worth showing once the list is long enough to scan
