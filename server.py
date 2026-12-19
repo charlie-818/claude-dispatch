@@ -4294,10 +4294,17 @@ def _row_brief(uuid, pcount, path=None, prompt_text=None):
     """The subject (gist) and need for a fleet row. A row with a prompt always
     gets a subject: the brief for this finished turn, else this session's last
     saved one, else the prompt itself. `need` is sent only when the brief covers
-    this exact turn — an old one would ask for something already answered."""
-    if not pcount:
-        return {}
+    this exact turn — an old one would ask for something already answered.
+
+    A zero count is either a new chat or a long one after a restart, when
+    session_ops reads only the tail and may find no prompt in it. Only a brief
+    saved under this very session tells them apart."""
     sid = pathlib.Path(path).stem if path else None
+    if not pcount:
+        e = max((x for x in _summaries.values() if sid and x.get("sid") == sid),
+                key=lambda x: x.get("at") or 0, default={})
+        gist = _real_summary(e.get("gist"))
+        return {"gist": gist} if gist else {}
     e = _summaries.get(uuid) or {}
     if sid and e.get("sid", sid) != sid:
         e = {}                          # the pane has moved on to another session
@@ -4314,15 +4321,23 @@ async def _ensure_summary(uuid, path, pcount, running, provider=DEFAULT_PROVIDER
     moved (a new prompt = a new run to describe). One claude call per pane.
     Entries from before the list-view gist/need lines count as stale, once."""
     # A brief written mid-turn has no NEED yet — redo it once the turn ends.
+    sid = pathlib.Path(path).stem
+
+    def mine():
+        # The pane may have moved on to another session: never hand back that
+        # one's brief. Entries from before `sid` was saved count only with prompts.
+        e = _summaries.get(uuid)
+        return e if e and e.get("sid", sid if pcount else None) == sid else None
+
     fresh = lambda e: (e and e.get("prompts") == pcount and "need" in e
                        and e.get("running") == running
                        and (running or "next" in e))
-    entry = _summaries.get(uuid)
+    entry = mine()
     if fresh(entry):
         return entry
     lock = _summary_locks.setdefault(uuid, asyncio.Lock())
     async with lock:
-        entry = _summaries.get(uuid)          # recheck after waiting on the lock
+        entry = mine()                        # recheck after waiting on the lock
         if fresh(entry):
             return entry
         digest = await asyncio.to_thread(_transcript_digest, path)
@@ -4337,7 +4352,7 @@ async def _ensure_summary(uuid, path, pcount, running, provider=DEFAULT_PROVIDER
         entry = {"prompts": pcount, "summary": summary, "success": success,
                  "gist": gist, "need": need, "next": nxt,
                  "running": running, "at": time.time(),
-                 "sid": pathlib.Path(path).stem}
+                 "sid": sid}
         _summaries[uuid] = entry
         await asyncio.to_thread(_save_summaries)
         print(f"  [summary] {uuid[:8]} summarised at prompt #{pcount}", flush=True)
