@@ -50,6 +50,7 @@ from aiohttp import web
 import auth
 import pins
 import signing
+import storage
 import connlog
 import frequent_prompts
 import orchestrator
@@ -8364,7 +8365,8 @@ async def api_resume(request):
 # ── resume recent: reopen every chat active since the last reboot ──────────
 RESUME_RECENT_DEFAULT_MINUTES = 60
 RESUME_RECENT_MIN_MINUTES = 1
-RESUME_RECENT_MAX_MINUTES = 240
+RESUME_RECENT_MAX_MINUTES = 3 * 1440
+RESUME_RECENT_PERIODS = (60, 240, 720, 1440, 4320)     # offered on the phone
 RESUME_RECENT_STAGGER = 1.5
 RESUME_RECENT_READY_TIMEOUT = 30
 
@@ -8381,6 +8383,22 @@ def _live_claude_session_ids():
         if tp.endswith(".jsonl"):
             ids.add(os.path.basename(tp)[:-6].upper())
     return ids
+
+
+_resume_info_cache = {}     # path -> ((mtime, size), info)
+
+
+def _resume_info(path):
+    """_resume_candidate_info, read once per version of the transcript."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    key = (st.st_mtime, st.st_size)
+    hit = _resume_info_cache.get(path)
+    if not hit or hit[0] != key:
+        hit = _resume_info_cache[path] = (key, _resume_candidate_info(path))
+    return hit[1]
 
 
 def _resume_candidate_info(path):
@@ -8438,20 +8456,34 @@ def _scan_resume_recent(minutes):
         session_id = os.path.basename(path)[:-6]
         if not _UUID_RE.match(session_id):
             continue
-        info = _resume_candidate_info(path)
+        info = _resume_info(path)
         if info is None:
             skipped.append({"session_id": session_id, "reason": "not an interactive cli session"})
             continue
         if session_id.upper() in live:
             skipped.append({"session_id": session_id, "reason": "already open"})
             continue
-        rec = _history_record(session_id, "claude")
+        rec = _claude_hist_cached(path)     # this one file, not the whole history
         if not rec or not rec.get("cwd"):
             skipped.append({"session_id": session_id, "reason": "no history record"})
             continue
-        out.append({"session_id": session_id, "cwd": rec["cwd"],
+        out.append({"session_id": session_id, "cwd": rec["cwd"], "last": mt,
                     "title": rec.get("title") or "", "mid_task": info["mid_task"]})
+    out.sort(key=lambda c: -c["last"])
     return out, skipped
+
+
+async def api_resume_recent_preview(request):
+    """What each period would reopen, so the choice is made knowing the count."""
+    if not authed(request):
+        return web.json_response({"error": "locked"}, status=401)
+    rows, _ = await asyncio.to_thread(_scan_resume_recent, max(RESUME_RECENT_PERIODS))
+    now = time.time()
+    return web.json_response({"periods": list(RESUME_RECENT_PERIODS), "chats": [
+        {"session_id": c["session_id"], "last": c["last"], "age": round(now - c["last"]),
+         "mid_task": c["mid_task"], "project": os.path.basename(c["cwd"].rstrip("/")),
+         "name": _chat_names.get(c["session_id"])
+         or " ".join(c["title"].split()[:7]) or "untitled"} for c in rows]})
 
 
 async def _await_resume_ready(sess, provider, timeout=RESUME_RECENT_READY_TIMEOUT):
@@ -8484,6 +8516,8 @@ async def api_resume_recent(request):
         minutes = RESUME_RECENT_DEFAULT_MINUTES
     minutes = max(RESUME_RECENT_MIN_MINUTES, min(RESUME_RECENT_MAX_MINUTES, minutes))
     candidates, skipped = await asyncio.to_thread(_scan_resume_recent, minutes)
+    if isinstance(body.get("sids"), list):      # exactly the chats the phone listed
+        candidates = [c for c in candidates if c["session_id"] in body["sids"]]
     resumed = []
     for i, c in enumerate(candidates):
         if i:
@@ -10530,6 +10564,30 @@ def _sysinfo_dep(provider):
     return None
 
 
+async def api_storage(request):
+    if not authed(request):
+        return web.json_response({"error": "locked"}, status=401)
+    return web.json_response(await asyncio.to_thread(storage.state))
+
+
+@writes("storage_scan")
+async def api_storage_scan(request):
+    storage.start("scan")               # already running: the caller polls either way
+    return web.json_response({"ok": True})
+
+
+@writes("storage_clear")
+async def api_storage_clear(request):
+    """Delete items the last scan listed as safe. Ids only, never paths."""
+    body = request.get("_body") or {}
+    group, ids = body.get("group"), body.get("ids")
+    if not storage.valid(group, ids):
+        return web.json_response({"error": "that list is out of date; scan again"}, status=409)
+    if not storage.start("clear", group, set(ids)):
+        return web.json_response({"error": "storage is busy; try again in a moment"}, status=409)
+    return web.json_response({"ok": True})
+
+
 async def api_sysinfo(request):
     """Host diagnostics for the settings/diagnostics page."""
     if not authed(request):
@@ -10836,6 +10894,10 @@ async def main(connection):
     app.router.add_get("/api/mute", api_mute)
     app.router.add_post("/api/mute", api_mute)
     app.router.add_get("/api/sysinfo", api_sysinfo)
+    app.router.add_get("/api/storage", api_storage)
+    app.router.add_post("/api/storage/scan", api_storage_scan)
+    app.router.add_post("/api/storage/clear", api_storage_clear)
+    app.router.add_get("/api/resume-recent", api_resume_recent_preview)
     app.router.add_get("/api/ping", api_ping)
     app.router.add_get("/api/history", api_history)
     app.router.add_get("/api/deliverable", api_deliverable)

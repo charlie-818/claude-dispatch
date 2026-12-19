@@ -1932,9 +1932,10 @@ def test_codex_initial_prompt_uses_bracketed_paste(monkeypatch):
 def test_system_metric_actions_use_prompted_spawn_and_pending_pane():
     source = (srv.HERE / "static" / "index.html").read_text()
     assert source.count("${sysActionButton('") == 4
-    assert "post('/api/spawn', {provider: SPAWN_AGENT, initial_prompt: SYS_ACTION_PROMPTS[kind]})" in source
+    assert "initial_prompt: kind === 'storage' ? storagePrompt() : SYS_ACTION_PROMPTS[kind]})" in source
+    assert "Delete nothing until I approve the list." in source
     assert "PENDING_PANE = r.uuid" in source
-    for phrase in ("energy drain", "Mac’s temperature", "CPU use", "free disk space"):
+    for phrase in ("energy drain", "Mac’s temperature", "CPU use", "Free disk space"):
         assert phrase in source
 
 

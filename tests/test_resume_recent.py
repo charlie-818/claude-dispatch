@@ -92,8 +92,8 @@ def test_scan_skips_old_files_and_live_sessions(tmp_path, monkeypatch):
     monkeypatch.setattr(srv, "_PROJECTS_DIR", str(tmp_path))
     monkeypatch.setattr(srv, "_live_claude_session_ids",
                         lambda: {os.path.basename(str(live))[:-6].upper()})
-    monkeypatch.setattr(srv, "_history_record",
-                        lambda sid, provider=None: {"cwd": str(tmp_path), "title": "t"})
+    monkeypatch.setattr(srv, "_claude_hist_cached",
+                        lambda path: {"cwd": str(tmp_path), "title": "t"})
 
     out, skipped = srv._scan_resume_recent(15)
 
@@ -117,10 +117,36 @@ def test_scan_reports_mid_task_flag(tmp_path, monkeypatch):
 
     monkeypatch.setattr(srv, "_PROJECTS_DIR", str(tmp_path))
     monkeypatch.setattr(srv, "_live_claude_session_ids", lambda: set())
-    monkeypatch.setattr(srv, "_history_record",
-                        lambda sid, provider=None: {"cwd": str(tmp_path), "title": "t"})
+    monkeypatch.setattr(srv, "_claude_hist_cached",
+                        lambda path: {"cwd": str(tmp_path), "title": "t"})
 
     out, skipped = srv._scan_resume_recent(15)
     by_id = {c["session_id"]: c["mid_task"] for c in out}
     assert by_id[os.path.basename(str(midp))[:-6]] is True
     assert by_id[os.path.basename(str(idlep))[:-6]] is False
+
+
+def test_preview_counts_and_resume_takes_only_the_listed_chats(monkeypatch):
+    import asyncio
+    from aiohttp.test_utils import make_mocked_request
+    now = time.time()
+    rows = [{"session_id": s, "cwd": "/x/proj", "last": now - a, "title": "t", "mid_task": m}
+            for s, a, m in (("aaaaaaaa", 60, True), ("bbbbbbbb", 7200, False))]
+    seen = []
+    monkeypatch.setattr(srv, "authed", lambda r: True)
+    monkeypatch.setattr(srv, "_scan_resume_recent", lambda m: (seen.append(m), (list(rows), []))[1])
+    r = asyncio.run(srv.api_resume_recent_preview(make_mocked_request("GET", "/")))
+    d = json.loads(r.body)
+    assert seen == [max(srv.RESUME_RECENT_PERIODS)] and max(d["periods"]) <= srv.RESUME_RECENT_MAX_MINUTES
+    assert [(c["project"], c["mid_task"]) for c in d["chats"]] == [("proj", True), ("proj", False)]
+
+    opened = []
+
+    async def fake_open(sid, provider, cwd):
+        opened.append(sid)
+        return None, "stub", 500
+    monkeypatch.setattr(srv, "_open_resume_pane", fake_open)
+    req = make_mocked_request("POST", "/")
+    req["_body"] = {"minutes": 240, "sids": ["bbbbbbbb"]}
+    asyncio.run(srv.api_resume_recent.write[1](req))
+    assert opened == ["bbbbbbbb"]

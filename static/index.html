@@ -1502,6 +1502,7 @@
     color:var(--fg2);background:var(--panel3);border:1px solid var(--line2);
     border-radius:var(--r);padding:11px 0;margin-top:8px;cursor:pointer}
   .sys-btn:active{background:var(--panel2)}
+  .sys-btn:disabled{opacity:.5;cursor:default}
   .sys-btn.danger{color:var(--red);border-color:rgba(255,107,97,.4)}
 
   /* The four primary metrics share one flat 2×2 field. Hairlines separate
@@ -1538,7 +1539,51 @@
   .sys-cap b.warn{color:var(--amber)}
   .sys-cap b.bad{color:var(--red)}
   .sys-cap b.good{color:var(--green)}
-  /* split bar: user vs system, one row, legend below */
+  /* ── storage ── */
+  .st-head{display:flex;align-items:center;justify-content:space-between;min-height:28px;
+    margin-bottom:12px}
+  .st-head .sys-h{margin:0}
+  .st-link{padding:6px 0;border:0;background:none;color:var(--dim);cursor:pointer;
+    font:12px var(--ui)}
+  .st-link:disabled{cursor:default}
+  .st-bar{display:flex;gap:2px;height:18px;border-radius:2px;overflow:hidden;
+    background:var(--line2);margin-bottom:8px}
+  .st-bar i{display:block;min-width:2px}
+  .st-row{display:flex;align-items:center;gap:9px;width:100%;padding:10px 0;border:0;
+    background:none;color:var(--fg2);font:13px var(--ui);text-align:left;cursor:pointer;
+    -webkit-tap-highlight-color:transparent}
+  .st-row > span:nth-child(2){flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;
+    white-space:nowrap}
+  .st-row b{flex:none;font:13px var(--mono);color:var(--fg)}
+  .st-row svg,.st-clear svg{flex:none;width:14px;height:14px;color:var(--dim);
+    transition:transform .15s}
+  .st-row[aria-expanded="true"] svg{transform:rotate(180deg)}
+  .st-key{flex:none;width:8px;height:8px;border-radius:2px}
+  .st-sub{padding:0 0 10px 17px}
+  .st-sub .sys-row{padding:4px 0}
+  .st-sub .sys-row > span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;
+    white-space:nowrap}
+  .st-sub .sys-row > span:last-child{flex:none}
+  .st-note{font:12px/1.45 var(--ui);color:var(--dim);margin:0 0 8px}
+  .st-note.bad{color:var(--red)} .st-note.good{color:var(--green)}
+  .st-group + .st-group{border-top:1px solid var(--line)}
+  .st-item{display:flex;align-items:center;gap:9px;width:100%;padding:8px 0;border:0;
+    background:none;color:var(--fg2);font:12px var(--ui);text-align:left;cursor:pointer}
+  .st-item > span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .st-item b{flex:none;font:12px var(--mono)}
+  .st-item i{flex:none;width:15px;height:15px;border-radius:4px;border:1px solid var(--line2);
+    display:flex;align-items:center;justify-content:center;font:700 10px var(--ui);color:var(--bg)}
+  .st-item[aria-checked="true"] i{background:var(--blue);border-color:var(--blue)}
+  .st-item[aria-checked="false"]{opacity:.5}
+  .st-list{max-height:44vh;overflow-y:auto;-webkit-overflow-scrolling:touch}
+  .rr{margin:8px 0 16px}
+  .rr .sys-seg button{flex:1;padding:8px 0;min-width:0}
+  .rr .sys-seg em{display:block;margin-top:2px;font:400 12px var(--mono);font-style:normal}
+  .rr-list{margin:10px 0 2px;max-height:38vh;overflow-y:auto}
+  .rr-list .sys-row{padding:5px 0}
+  .rr-list .sys-row > span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;
+    white-space:nowrap;color:var(--fg2)}
+  .rr-list .sys-row > span:last-child{flex:none;font-size:12px;color:var(--dim)}
 
   /* Usage is a monitor screen: it SCROLLS, most-urgent first. The running-agent
      cards up top are the point, so they get real room; the account totals sit
@@ -9052,6 +9097,7 @@ function showSys(){
   if (SYS) renderSys(); else document.getElementById('sys-body').innerHTML = skelSys();
   // Keep revisits instant while allowing a stale page to refresh on return.
   if (!SYS || Date.now()/1000 - SYS_AT >= SYS_EVERY) loadSys();
+  loadStorage(true);
   if (DEVICES && Date.now()/1000 - DEV_AT < SYS_EVERY) {
     renderDevList();
     probePeers();                   // refresh peer liveness without refetching the list
@@ -9156,7 +9202,6 @@ const SYS_ACTION_PROMPTS = {
   battery: 'Diagnose and reduce energy drain on this Mac. Spawn an agent to investigate and implement safe fixes, verify the results, and avoid destructive actions.',
   temperature: 'Diagnose and safely lower this Mac’s temperature. Spawn an agent to investigate and implement safe fixes, verify the results, and avoid destructive actions.',
   cpu: 'Diagnose and safely reduce CPU use on this Mac. Spawn an agent to investigate and implement safe fixes, verify the results, and avoid destructive actions.',
-  storage: 'Diagnose and safely free disk space without deleting important data. Spawn an agent to investigate and implement safe fixes, verify the results, and avoid destructive actions.'
 };
 const SYS_FIX_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5 5L3 18v3h3l6.7-6.7a4 4 0 0 0 5-5l-2.4 2.4-3-3 2.4-2.4Z"/></svg>';
 const SYS_ACTION_LABELS = {battery:'Reduce energy drain', temperature:'Lower Mac temperature', cpu:'Reduce CPU usage', storage:'Free storage'};
@@ -9172,7 +9217,7 @@ async function startSysAction(kind, btn){
   buzz(14);
   toast('starting system fix…');
   try {
-    const r = await post('/api/spawn', {provider: SPAWN_AGENT, initial_prompt: SYS_ACTION_PROMPTS[kind]});
+    const r = await post('/api/spawn', {provider: SPAWN_AGENT, initial_prompt: kind === 'storage' ? storagePrompt() : SYS_ACTION_PROMPTS[kind]});
     PENDING_PANE = r.uuid;
     showFleet();
   } catch(e){
@@ -9243,6 +9288,9 @@ function renderSys(){
   const diskCol = diskPct == null ? 'var(--dim)' : limitColor(diskPct);
   const diskCap = disk.free != null ? `${fmtBytes(disk.free)} free` : '—';
 
+  // the page repaints on a timer: keep the place in any open list
+  const lists = () => body.querySelectorAll('.st-list,.rr-list');
+  const tops = [...lists()].map(l => l.scrollTop);
   body.innerHTML = `
     <div class="sys-grid">
       <div class="sys-cell">
@@ -9289,6 +9337,8 @@ function renderSys(){
         ld.swap_total ? `<b>${fmtBytes(ld.swap_total)}</b>` : '')}
     </div>
 
+    <div class="sys-sec rule" id="sys-storage">${storageHTML()}</div>
+
     <div class="sys-sec rule" id="sys-devices"${devListHTML() ? '' : ' hidden'}>
       <div class="sys-h">Devices</div>
       <div class="devlist" id="sys-devlist">${devListHTML()}</div>
@@ -9334,13 +9384,14 @@ function renderSys(){
       </div>
     </div>
     <div class="sys-sec">
-      <button class="sys-btn" id="sys-btn-resume-recent" onclick="sysResumeRecent()">Resume recent chats</button>
+      <div id="sys-resume">${resumeHTML()}</div>
       <button class="sys-btn danger" onclick="sysSleepNow()">Sleep Mac now</button>
       <button class="sys-btn" onclick="showAuth()">Auth &amp; integrations<i class="tabdot" id="authdot"></i></button>
       <button class="sys-btn" onclick="hardReload()">Hard reload</button>
       <button class="sys-btn" onclick="sysClearCaches()">Clear caches &amp; unregister SW</button>
       <button class="sys-btn danger" onclick="sysLogout()">Log out</button>
     </div>`;
+  lists().forEach((l, i) => l.scrollTop = tops[i] || 0);
   paintSysSettings();
   syncSysMute();
 }
@@ -9389,37 +9440,193 @@ async function sysSleepNow(){
   try { await fetch('/api/sleep-now', {method: 'POST'}); } catch(_){}
 }
 
-/* No window.confirm here — tapping once arms the button ("tap again to
-   confirm"), a second tap within a few seconds fires it. Anything else
-   (nav away, a timeout) disarms it, same spirit as the sleep confirm but
-   in-app rather than a browser dialog. */
-let resumeRecentArmed = false, resumeRecentArmTimer = null;
-async function sysResumeRecent(){
-  const btn = document.getElementById('sys-btn-resume-recent');
-  if (!btn) return;
-  if (!resumeRecentArmed){
-    resumeRecentArmed = true; buzz(8);
-    btn.textContent = 'Tap again to confirm';
-    clearTimeout(resumeRecentArmTimer);
-    resumeRecentArmTimer = setTimeout(() => {
-      resumeRecentArmed = false;
-      if (btn.textContent === 'Tap again to confirm') btn.textContent = 'Resume recent chats';
-    }, 4000);
-    return;
-  }
-  clearTimeout(resumeRecentArmTimer);
-  resumeRecentArmed = false;
-  btn.disabled = true; btn.textContent = 'Resuming…';
+/* Resume recent chats: pick how far back to go, with the count on each choice and
+   the chats listed, then one button that reopens exactly those. */
+const RR = {open: false, data: null, minutes: 60, busy: false, error: ''};
+const rrLabel = m => m < 1440 ? `${m / 60}h` : `${m / 1440}d`;
+const rrIn = m => ((RR.data && RR.data.chats) || []).filter(c => c.age <= m * 60);
+function resumeHTML(){
+  const head = `<button class="sys-btn" style="margin-top:0" aria-expanded="${RR.open}" onclick="toggleResume()">Resume recent chats</button>`;
+  if (!RR.open) return head;
+  if (RR.error) return head + `<div class="rr"><p class="st-note bad">${esc(RR.error)}</p></div>`;
+  if (!RR.data) return head + `<div class="rr"><p class="st-note">counting chats${DOTS}</p></div>`;
+  const list = rrIn(RR.minutes), mid = list.filter(c => c.mid_task).length;
+  return head + `<div class="rr">
+    <div class="sys-seg">${RR.data.periods.map(m => `<button class="${m === RR.minutes ? 'on' : ''}"
+      onclick="pickResume(${m})"${RR.busy ? ' disabled' : ''}>${rrLabel(m)}<em>${rrIn(m).length}</em></button>`).join('')}</div>
+    ${list.length ? `<div class="rr-list">${list.map(c => `<div class="sys-row"><span>${esc(c.name)}</span>
+        <span>${c.mid_task ? 'mid-task · ' : ''}${esc(histWhen(c.last))}</span></div>`).join('')}</div>
+      ${mid ? `<p class="st-note">${mid} stopped mid-task and will be told to continue.</p>` : ''}
+      <button class="sys-btn" onclick="sysResumeRecent()"${RR.busy ? ' disabled' : ''}>${
+        RR.busy ? 'Resuming…' : `Resume ${list.length} chat${list.length === 1 ? '' : 's'}`}</button>`
+      : `<p class="st-note" style="margin-top:10px">No closed chats from the last ${rrLabel(RR.minutes)}. Chats already open don't count.</p>`}
+  </div>`;
+}
+function paintResume(){
+  const el = document.getElementById('sys-resume');
+  if (!el) return;
+  const l = el.querySelector('.rr-list'), top = l ? l.scrollTop : 0;
+  el.innerHTML = resumeHTML();
+  const n = el.querySelector('.rr-list');
+  if (n) n.scrollTop = top;
+}
+async function toggleResume(){
   buzz(8);
+  RR.open = !RR.open;
+  if (!RR.open || RR.busy){ paintResume(); return; }
+  RR.data = null; RR.error = ''; paintResume();
   try {
-    const d = await post('/api/resume-recent', {});
+    const r = await fetch('/api/resume-recent');
+    if (r.status === 401){ authState().then(relock); return; }
+    if (!r.ok) throw new Error('server returned ' + r.status);
+    RR.data = await r.json();
+    // start on the shortest period that has anything in it
+    RR.minutes = RR.data.periods.find(m => rrIn(m).length) || RR.data.periods[0];
+  } catch(e){ RR.error = String(e.message); }
+  paintResume();
+}
+function pickResume(m){ RR.minutes = m; buzz(8); paintResume(); }
+async function sysResumeRecent(){
+  const list = rrIn(RR.minutes);
+  if (RR.busy || !list.length) return;
+  RR.busy = true; buzz(14); paintResume();
+  try {
+    const d = await post('/api/resume-recent', {minutes: RR.minutes, sids: list.map(c => c.session_id)});
     const n = (d.resumed || []).length, m = (d.resumed || []).filter(r => r.continued).length;
     toast(`Resumed ${n}, continued ${m}`);
-  } catch(e){
-    toast(String(e.message), true);
-  } finally {
-    btn.disabled = false; btn.textContent = 'Resume recent chats';
+    RR.open = false; RR.data = null;
+  } catch(e){ toast(String(e.message), true); }
+  RR.busy = false; paintResume();
+}
+
+/* ── storage ───────────────────────────────────────────
+   Where the disk went, then what can be cleared right here. Clearing is limited
+   to what the server's scan marked safe; anything else goes to an agent, which
+   has to ask before it deletes. */
+const ST = {d: null, open: new Set(), skip: new Set(), arm: null, armT: 0, timer: null, seen: 0, msg: ''};
+const ST_HUES = {claude: 'var(--c-orange)', apps: 'var(--c-blue)', appdata: 'var(--cyan)',
+                 dev: 'var(--violet)', files: 'var(--green)', system: 'var(--dimmer)'};
+const ST_CHEV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>';
+const stPicked = g => g.items.filter(i => !ST.skip.has(i.id));
+const stSum = items => items.reduce((a, i) => a + i.size, 0);
+function storageHTML(){
+  const d = ST.d, job = (d && d.job) || {}, s = d && d.scan;
+  const busy = !!job.kind;
+  const head = `<div class="st-head"><div class="sys-h">Storage</div>
+    <button class="st-link" onclick="scanStorage()"${busy || !d ? ' disabled' : ''}>${
+      busy ? esc(job.step) + DOTS : s ? `scanned ${esc(tlAgo(Math.max(0, Math.round(Date.now()/1000 - s.at))))} ago · rescan` : 'scan'}</button></div>`;
+  const note = job.error ? `<p class="st-note bad">${esc(job.error)}</p>`
+    : ST.msg ? `<p class="st-note good">${esc(ST.msg)}</p>` : '';
+  if (!s) return head + note + `<p class="st-note">${busy
+    ? 'First scan takes about two minutes. You can leave this page.' : 'No scan yet.'}</p>`;
+  const cats = s.categories.map(c => {
+    const open = ST.open.has(c.key);
+    return `<button class="st-row" aria-expanded="${open}" onclick="toggleStorage('${c.key}')">
+        <span class="st-key" style="background:${ST_HUES[c.key]}"></span><span>${esc(c.title)}</span>
+        <b>${fmtBytes(c.size)}</b>${ST_CHEV}</button>
+      ${open ? `<div class="st-sub">${c.items.map(i => sysRow(i.name, fmtBytes(i.size))).join('')}
+        ${c.key === 'system' ? '' : `<button class="sys-btn" onclick="storageAgent('${c.key}', this)">Ask an agent to free space here</button>`}
+      </div>` : ''}`;}).join('');
+  const groups = Object.entries(s.groups).map(([k, g]) => {
+    const open = ST.open.has('g-' + k), pick = stPicked(g), size = stSum(pick);
+    const kept = g.kept.filter(x => x.why !== 'gone');
+    return `<div class="st-group"><button class="st-row" aria-expanded="${open}" onclick="toggleStorage('g-${k}')">
+        <span class="st-key" style="background:${g.items.length ? 'var(--green)' : 'var(--line2)'}"></span>
+        <span>${esc(g.title)}</span><b>${fmtBytes(g.size)}</b>${ST_CHEV}</button>
+      ${open ? `<div class="st-sub"><p class="st-note">${esc(g.note)}</p>
+        <div class="st-list" data-g="${k}">${g.items.map(i => `<button class="st-item" role="checkbox"
+          aria-checked="${!ST.skip.has(i.id)}" onclick="skipStorage('${i.id}')" title="${esc(i.where)}">
+          <i>✓</i><span>${esc(i.name)}</span><b>${fmtBytes(i.size)}</b></button>`).join('')}</div>
+        ${kept.length ? `<p class="st-note" style="margin-top:8px">Left alone: ${kept.map(x =>
+          `${fmtBytes(x.size)} ${esc(x.why)}`).join(', ')}.</p>` : ''}
+        ${g.items.length ? `<button class="sys-btn danger" onclick="clearStorage('${k}')"${
+          busy || !pick.length ? ' disabled' : ''}>${ST.arm === k
+            ? `Tap again to delete ${fmtBytes(size)} for good`
+            : `Clear ${fmtBytes(size)}${pick.length < g.items.length ? ` (${pick.length} of ${g.items.length})` : ''}`}</button>` : ''}
+      </div>` : ''}</div>`;}).join('');
+  return head + note + `<div class="st-bar" aria-hidden="true">${s.categories.map(c =>
+      `<i style="width:${(c.size / s.total * 100).toFixed(2)}%;background:${ST_HUES[c.key]}"></i>`).join('')}</div>
+    <p class="st-note">${fmtBytes(s.used)} used of ${fmtBytes(s.total)}</p>
+    ${cats}
+    <div class="sys-subsec" style="border-top:1px solid var(--line);margin-top:10px;padding-top:18px">
+      <div class="sys-h" style="margin-bottom:4px">Can clear now · ${
+        fmtBytes(Object.values(s.groups).reduce((a, g) => a + g.size, 0))}</div>${groups}</div>`;
+}
+function paintStorage(){
+  const el = document.getElementById('sys-storage');
+  if (!el) return;
+  const tops = {};
+  el.querySelectorAll('.st-list').forEach(l => tops[l.dataset.g] = l.scrollTop);
+  el.innerHTML = storageHTML();
+  el.querySelectorAll('.st-list').forEach(l => l.scrollTop = tops[l.dataset.g] || 0);
+}
+async function loadStorage(auto){
+  clearTimeout(ST.timer);
+  try {
+    const r = await fetch('/api/storage');
+    if (!r.ok) return;                     // sysinfo owns the relock and the error text
+    ST.d = await r.json();
+  } catch(_){ return; }
+  const {job, scan} = ST.d;
+  if (job.done && job.done.at > ST.seen){
+    if (ST.seen){
+      const k = job.done, left = k.kept.length + k.failed.length;
+      ST.msg = `Cleared ${fmtBytes(k.size)}, ${fmtBytes(k.free)} free now.`
+        + (left ? ` ${left} left alone (in use or changed since the scan).` : '');
+    }
+    ST.seen = job.done.at;
   }
+  if (!ST.seen) ST.seen = 1;
+  paintStorage();
+  if (job.kind){
+    if (document.getElementById('s-sys').classList.contains('on'))
+      ST.timer = setTimeout(() => loadStorage(false), 1500);
+  } else if (auto && !job.error && (!scan || Date.now()/1000 - scan.at > 86400)) scanStorage();
+}
+async function scanStorage(){
+  ST.msg = ''; ST.arm = null;
+  try { await post('/api/storage/scan', {}); } catch(e){ toast(String(e.message), true); return; }
+  loadStorage(false);
+}
+function toggleStorage(k){
+  if (ST.open.has(k)) ST.open.delete(k); else ST.open.add(k);
+  ST.arm = null; buzz(8); paintStorage();
+}
+function skipStorage(id){
+  if (ST.skip.has(id)) ST.skip.delete(id); else ST.skip.add(id);
+  ST.arm = null; paintStorage();           // the amount changed: confirm it afresh
+}
+async function clearStorage(k){
+  const g = ST.d.scan.groups[k], ids = stPicked(g).map(i => i.id);
+  clearTimeout(ST.armT);
+  buzz(14);
+  if (ST.arm !== k){
+    ST.arm = k; paintStorage();
+    ST.armT = setTimeout(() => { ST.arm = null; paintStorage(); }, 4000);
+    return;
+  }
+  ST.arm = null; ST.msg = '';
+  try { await post('/api/storage/clear', {group: k, ids}); } catch(e){ toast(String(e.message), true); }
+  loadStorage(false);
+}
+/* The agent gets the numbers already measured, and may only look until told. */
+function storagePrompt(key){
+  const s = ST.d && ST.d.scan, cats = s ? s.categories.filter(c => !key || c.key === key) : [];
+  const gb = b => (b / 1e9).toFixed(1) + ' GB';
+  return 'Free disk space on this Mac' + (key && cats[0] ? `, only in "${cats[0].title}"` : '') + '. '
+    + (s ? `${gb(s.free)} of ${gb(s.total)} is free. Measured: ` + cats.map(c => `${c.title} ${gb(c.size)} (`
+        + c.items.slice(0, 8).map(i => `${i.name} ${gb(i.size)}`).join(', ') + ')').join('; ') + '. ' : '')
+    + 'First only look: find what can go, and show me a short list with size, what it is, and what is lost if it goes, biggest first. '
+    + 'Delete nothing until I approve the list. Never touch keys, keypairs, wallets, .env files, uncommitted or unpushed work, '
+    + 'worktrees or folders another chat or a running process uses. After I approve, delete only that, then report the space freed.';
+}
+async function storageAgent(key, btn){
+  if (btn.disabled) return;
+  btn.disabled = true; buzz(14); toast('starting agent…');
+  try {
+    const r = await post('/api/spawn', {provider: SPAWN_AGENT, initial_prompt: storagePrompt(key)});
+    PENDING_PANE = r.uuid; showFleet();
+  } catch(e){ btn.disabled = false; toast(String(e.message), true); }
 }
 function setSysAgent(a){
   SPAWN_AGENT = a;
