@@ -1598,7 +1598,19 @@
   .hsec .sys-h{margin-bottom:4px}
   .hrow{display:block;width:100%;padding:11px 0;border:0;background:none;
     color:inherit;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent}
-  .hrow + .hrow,.hgroup + .hgroup{border-top:1px solid var(--line)}
+  .hchat + .hchat,.hgroup + .hgroup{border-top:1px solid var(--line)}
+  /* a chat row plus the chevron that opens its prompts underneath */
+  .hline{display:flex;align-items:stretch}
+  .hline .hrow{flex:1;min-width:0}
+  .hx{flex:none;width:40px;margin-right:-10px;display:flex;align-items:center;
+    justify-content:center;border:0;background:none;color:var(--dimmer);cursor:pointer;
+    -webkit-tap-highlight-color:transparent}
+  .hx svg{width:16px;height:16px;transition:transform .15s}
+  .hx[aria-expanded="true"]{color:var(--blue)}
+  .hx[aria-expanded="true"] svg{transform:rotate(180deg)}
+  .htl{max-height:60vh;overflow-y:auto;-webkit-overflow-scrolling:touch;
+    margin-bottom:12px;padding:10px 0;border-top:1px solid var(--line);
+    font:13px/1.45 var(--ui);color:var(--fg2)}
   .hrow:active{background:var(--panel)}
   .hrow.busy{opacity:.55;pointer-events:none}
   .hrow .htop{display:flex;align-items:baseline;gap:10px}
@@ -7119,54 +7131,59 @@ async function loadTimeline(first){
   TL.sig = sig; TL.data = d; TL_CACHE.set(uuid, d);
   renderTimeline(first);
 }
+/* The turns themselves, shared with the history page. `foot(t)` adds markup under
+   a prompt (the rewind button here, nothing there). */
+function timelineHtml(d, expanded, foot){
+  if (!d) return `<div class="tl-note">reading this chat${DOTS}</div>`;
+  if (d.error) return `<div class="tl-note warn">${esc(d.error)}</div>`;
+  if (!d.supported) return '<div class="tl-note">the timeline reads Claude chats</div>';
+  if (!d.turns.length) return '<div class="tl-note">no prompts in this chat yet</div>';
+  const T = d.turns, now = Date.now() / 1000;
+  let add = 0, del = 0, tok = 0;
+  T.forEach(t => { add += t.add; del += t.del; tok += t.total; });
+  let h = `<div class="tl-head"><span>${T.length} prompt${T.length === 1 ? '' : 's'}</span>`
+     + `<span><b class="tl-add">+${add}</b> <b class="tl-del">−${del}</b></span>`
+     + `<span>${fmtTok(tok)} tokens</span></div>`;
+  T.forEach((t, i) => {
+    const live = i === T.length - 1 && d.running;
+    const size = t.add + t.del;
+    const sz = !size ? 'none' : size < 20 ? 's' : size < 150 ? 'm' : size < 600 ? 'l' : 'xl';
+    const exp = expanded.has(t.id);
+    const cls = ['tl-row', i === 0 ? 'first' : '', i === T.length - 1 ? 'last' : '',
+                 live ? 'live' : ''].filter(Boolean).join(' ');
+    h += `<div class="${cls}" data-id="${esc(t.id)}">`
+      + `<div class="tl-rail"><span class="tl-dot sz-${sz}"></span></div><div class="tl-body">`
+      + `<div class="tl-meta"><span>#${i + 1}</span>`
+      + (t.at ? `<span>${esc(tlAgo(Math.max(0, Math.round(now - t.at))))} ago</span>` : '')
+      + (t.secs ? `<span>took ${esc(fmtAge(t.secs))}</span>` : '')
+      + (live ? '<span class="tl-run">working</span>' : '') + '</div>'
+      + `<div class="tl-prompt${exp ? ' exp' : ''}" data-act="expand">${esc(t.prompt)}</div>`
+      + (t.reply ? `<div class="tl-reply${exp ? ' exp' : ''}" data-act="expand">${esc(t.reply)}</div>` : '')
+      + '<div class="tl-stats">'
+      + (size ? `<span><b class="tl-add">+${t.add}</b> <b class="tl-del">−${t.del}</b>`
+                + ` · ${t.nfiles} file${t.nfiles === 1 ? '' : 's'}</span>`
+              : '<span class="tl-dimmer">no edits</span>')
+      + `<span title="${t.total} tokens in all, ${t.out} written">${fmtTok(t.total)} tok · ${fmtTok(t.out)} out</span>`
+      + (t.tools ? `<span>${t.tools} tool${t.tools === 1 ? '' : 's'}</span>` : '')
+      + '</div>'
+      + (exp && t.files.length
+          ? `<div class="tl-files">${t.files.map(esc).join(' · ')}${t.nfiles > t.files.length ? ' …' : ''}</div>` : '')
+      + foot(t) + '</div></div>';
+  });
+  return h;
+}
 function renderTimeline(jump){
   const el = document.getElementById('timeline');
   if (!el || !TL.open) return;
   const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
   const d = TL.data;
-  let h = '';
-  if (!d) h = `<div class="tl-note">reading this chat${DOTS}</div>`;
-  else if (d.error) h = `<div class="tl-note warn">${esc(d.error)}</div>`;
-  else if (!d.supported) h = '<div class="tl-note">the timeline reads Claude chats</div>';
-  else if (!d.turns.length) h = '<div class="tl-note">no prompts in this chat yet</div>';
-  else {
-    const T = d.turns, now = Date.now() / 1000;
-    const can = !!(current && current.sendable) && !d.running && !TL.busy;
-    let add = 0, del = 0, tok = 0;
-    T.forEach(t => { add += t.add; del += t.del; tok += t.total; });
-    h += `<div class="tl-head"><span>${T.length} prompt${T.length === 1 ? '' : 's'}</span>`
-       + `<span><b class="tl-add">+${add}</b> <b class="tl-del">−${del}</b></span>`
-       + `<span>${fmtTok(tok)} tokens</span></div>`;
-    T.forEach((t, i) => {
-      const live = i === T.length - 1 && d.running;
-      const size = t.add + t.del;
-      const sz = !size ? 'none' : size < 20 ? 's' : size < 150 ? 'm' : size < 600 ? 'l' : 'xl';
-      const exp = TL.expanded.has(t.id), armed = TL.arm === t.id;
-      const cls = ['tl-row', i === 0 ? 'first' : '', i === T.length - 1 ? 'last' : '',
-                   live ? 'live' : ''].filter(Boolean).join(' ');
-      h += `<div class="${cls}" data-id="${esc(t.id)}">`
-        + `<div class="tl-rail"><span class="tl-dot sz-${sz}"></span></div><div class="tl-body">`
-        + `<div class="tl-meta"><span>#${i + 1}</span>`
-        + (t.at ? `<span>${esc(tlAgo(Math.max(0, Math.round(now - t.at))))} ago</span>` : '')
-        + (t.secs ? `<span>took ${esc(fmtAge(t.secs))}</span>` : '')
-        + (live ? '<span class="tl-run">working</span>' : '') + '</div>'
-        + `<div class="tl-prompt${exp ? ' exp' : ''}" data-act="expand">${esc(t.prompt)}</div>`
-        + (t.reply ? `<div class="tl-reply${exp ? ' exp' : ''}" data-act="expand">${esc(t.reply)}</div>` : '')
-        + '<div class="tl-stats">'
-        + (size ? `<span><b class="tl-add">+${t.add}</b> <b class="tl-del">−${t.del}</b>`
-                  + ` · ${t.nfiles} file${t.nfiles === 1 ? '' : 's'}</span>`
-                : '<span class="tl-dimmer">no edits</span>')
-        + `<span title="${t.total} tokens in all, ${t.out} written">${fmtTok(t.total)} tok · ${fmtTok(t.out)} out</span>`
-        + (t.tools ? `<span>${t.tools} tool${t.tools === 1 ? '' : 's'}</span>` : '')
-        + '</div>'
-        + (exp && t.files.length
-            ? `<div class="tl-files">${t.files.map(esc).join(' · ')}${t.nfiles > t.files.length ? ' …' : ''}</div>` : '')
-        + `<button class="tl-rw${armed ? ' armed' : ''}" data-act="rewind"${can ? '' : ' disabled'}>`
-        + (TL.busy === t.id ? 'rewinding…' : armed ? 'tap again: rewind to before this prompt' : '↺ rewind here')
-        + '</button></div></div>';
-    });
-  }
-  el.innerHTML = h;
+  const can = !!(current && current.sendable) && !!d && !d.running && !TL.busy;
+  el.innerHTML = timelineHtml(d, TL.expanded, t => {
+    const armed = TL.arm === t.id;
+    return `<button class="tl-rw${armed ? ' armed' : ''}" data-act="rewind"${can ? '' : ' disabled'}>`
+      + (TL.busy === t.id ? 'rewinding…' : armed ? 'tap again: rewind to before this prompt' : '↺ rewind here')
+      + '</button>';
+  });
   if (jump || nearBottom) el.scrollTop = el.scrollHeight;
 }
 document.getElementById('timeline').addEventListener('click', e => {
@@ -9566,7 +9583,7 @@ function setHistView(v){
   document.getElementById('hist-body').scrollTop = 0;
 }
 function skelHistory(){
-  return `<div class="hsec">${`<div class="hrow"><div class="sk-line tall w60"></div>
+  return `<div class="hsec">${`<div class="hchat hrow"><div class="sk-line tall w60"></div>
     <div class="sk-line w40" style="margin-top:8px"></div></div>`.repeat(8)}</div>`;
 }
 
@@ -9652,6 +9669,34 @@ const histLiveLabel = r => r.prompt ? 'needs you' : r.state === 'working' ? 'wor
 const histLiveSig = () => (SESSIONS || []).map(r => r.sid + histLiveLabel(r)).sort().join();
 let HIST_LIVE = '';
 
+/* One chat's prompts, opened under its row: the in-chat timeline, read by session
+   id so it works for closed chats too. One open at a time. */
+const HTL = {sid: null, data: null, expanded: new Set()};
+async function toggleHistTl(sid){
+  buzz(8);
+  HTL.data = null; HTL.expanded.clear();
+  HTL.sid = HTL.sid === sid ? null : sid;
+  renderHistory();
+  if (!HTL.sid) return;
+  let d;
+  try {
+    const r = await fetch('/api/timeline?sid=' + encodeURIComponent(sid));
+    if (r.status === 401){ authState().then(relock); return; }
+    d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.status);
+  } catch(e){ d = {error: String(e.message)}; }
+  if (HTL.sid !== sid) return;            // closed, or another one opened meanwhile
+  HTL.data = d;
+  paintHistTl(true);
+}
+function paintHistTl(jump){
+  const p = document.getElementById('htl');
+  if (!p) return;
+  const top = p.scrollTop;
+  p.innerHTML = timelineHtml(HTL.data, HTL.expanded, () => '');
+  p.scrollTop = jump ? p.scrollHeight : top;      // newest prompt first in view
+}
+
 /* One chat: name and when, then folder and cost. Tap goes to its pane if it is
    still open, else resumes it. */
 function histRow(h, {folder = true, toks = []} = {}){
@@ -9671,7 +9716,33 @@ function histRow(h, {folder = true, toks = []} = {}){
     const r = histLive(h);        // looked up on tap: it may have closed since
     if (r) openSession(r.uuid); else resumeSession(h, b);
   };
-  return b;
+  const box = document.createElement('div'), line = document.createElement('div');
+  box.className = 'hchat'; line.className = 'hline';
+  line.appendChild(b); box.appendChild(line);
+  if ((h.provider || 'claude') === 'claude'){      // only Claude chats keep a timeline
+    const open = HTL.sid === h.session_id, x = document.createElement('button');
+    x.className = 'hx';
+    x.setAttribute('aria-expanded', open);
+    x.setAttribute('aria-label', 'prompts in this chat');
+    x.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" '
+      + 'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>';
+    x.onclick = () => toggleHistTl(h.session_id);
+    line.appendChild(x);
+    if (open){
+      const p = document.createElement('div');
+      p.className = 'htl'; p.id = 'htl';
+      p.innerHTML = timelineHtml(HTL.data, HTL.expanded, () => '');
+      p.onclick = e => {
+        const act = e.target.closest('[data-act]'), row = e.target.closest('.tl-row');
+        if (!act || !row) return;
+        const id = row.dataset.id;
+        if (HTL.expanded.has(id)) HTL.expanded.delete(id); else HTL.expanded.add(id);
+        paintHistTl(false);
+      };
+      box.appendChild(p);
+    }
+  }
+  return box;
 }
 function histMore(total){
   const b = document.createElement('button');
@@ -9681,7 +9752,14 @@ function histMore(total){
   return b;
 }
 
+// a repaint rebuilds the rows, so carry the open chat's own scroll across it
 function renderHistory(){
+  const was = document.getElementById('htl'), top = was ? was.scrollTop : 0;
+  paintHistory();
+  const p = document.getElementById('htl');
+  if (p) p.scrollTop = top;
+}
+function paintHistory(){
   const body = document.getElementById('hist-body');
   const meta = document.getElementById('hist-meta');
   HIST_LIVE = histLiveSig();

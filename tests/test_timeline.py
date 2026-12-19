@@ -1,5 +1,8 @@
 """Per-chat timeline: live branch only, edit size, tokens, reply gist."""
+import asyncio
 import json
+
+from aiohttp.test_utils import make_mocked_request
 
 import server as srv
 
@@ -72,3 +75,30 @@ def test_timeline_walks_through_compaction_with_rewritten_uuid(tmp_path):
     ])
     assert [r["prompt"] for r in srv._claude_timeline(str(p))] == [
         "before compact", "after compact"]
+
+
+def _get(monkeypatch, projects, query, fleet=None):
+    monkeypatch.setattr(srv, "authed", lambda r: True)
+    monkeypatch.setattr(srv, "_PROJECTS_DIR", str(projects))
+    monkeypatch.setattr(srv, "read_fleet_files", lambda: fleet or {})
+    r = asyncio.run(srv.api_timeline(make_mocked_request("GET", "/api/timeline?" + query)))
+    return r.status, json.loads(r.body)
+
+
+SID = "0b8ad6c3-7a52-4f0e-9d53-2f1f4f3f9a11"
+
+
+def test_timeline_by_session_id_reads_a_closed_chat(tmp_path, monkeypatch):
+    (tmp_path / "proj").mkdir()
+    _w(tmp_path / "proj" / f"{SID}.jsonl", [_user("u1", None, "hello")])
+    status, d = _get(monkeypatch, tmp_path, "sid=" + SID)
+    assert status == 200 and d["supported"] and not d["running"]
+    assert [t["prompt"] for t in d["turns"]] == ["hello"]
+    _, d = _get(monkeypatch, tmp_path, "sid=" + SID, {"P": {"sid": SID, "state": "working"}})
+    assert d["running"]
+
+
+def test_timeline_refuses_a_session_id_that_is_not_one(tmp_path, monkeypatch):
+    for bad in ("..%2F..%2Fetc", "*", SID + "%2F.."):
+        assert _get(monkeypatch, tmp_path, "sid=" + bad)[0] == 400
+    assert _get(monkeypatch, tmp_path, "sid=" + SID)[1] == {"turns": [], "supported": False}

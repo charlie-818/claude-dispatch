@@ -4669,9 +4669,17 @@ def _claude_timeline(path):
 async def api_timeline(request):
     if not authed(request):
         return web.json_response({"error": "locked"}, status=401)
-    uuid = (request.query.get("uuid") or "").upper()
-    f = read_fleet_files().get(uuid) or {}
-    path = f.get("transcript")
+    sid = request.query.get("sid") or ""
+    if sid:
+        # the history page: by session id, so a closed chat reads too
+        if not _UUID_RE.match(sid):
+            return web.json_response({"error": "bad session id"}, status=400)
+        f = next((r for r in read_fleet_files().values() if r.get("sid") == sid), {})
+        path = next(iter(glob.glob(os.path.join(_PROJECTS_DIR, "*", f"{sid}.jsonl"))), "")
+    else:
+        uuid = (request.query.get("uuid") or "").upper()
+        f = read_fleet_files().get(uuid) or {}
+        path = f.get("transcript")
     if (f.get("provider") or DEFAULT_PROVIDER) != DEFAULT_PROVIDER or not path:
         return web.json_response({"turns": [], "supported": False})
     real = os.path.realpath(path)
