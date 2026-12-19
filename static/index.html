@@ -1447,10 +1447,41 @@
   #sys-body{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;
     -webkit-overflow-scrolling:touch;background:var(--bg);
     padding:22px 16px calc(env(safe-area-inset-bottom) + 28px)}
-  /* Sections are whitespace, not cards — one hairline reserved for the two
-     list-type sections (Diagnostics, Settings) via .sys-sec.rule. */
-  .sys-sec{margin-bottom:28px}
-  .sys-sec.rule{border-top:1px solid var(--line);padding-top:20px}
+  /* Settings: a short menu of rounded blocks; each row opens its own page. */
+  .sys-back{flex:none;display:flex;align-items:center;justify-content:center;width:44px;height:44px;
+    margin:-8px -8px -8px -12px;padding:0;border:0;background:none;color:var(--fg);cursor:pointer}
+  .sys-back[hidden],#sys-logo[hidden]{display:none}
+  .sys-back svg{width:24px;height:24px}
+  .s-block{background:var(--panel);border-radius:var(--r3);padding:2px 14px;margin-bottom:18px}
+  .s-block > .sys-btn{margin:10px 0 12px}
+  #sys-resume{padding:14px}
+  #sys-resume .st-note:last-child{margin-bottom:0}
+  .s-title{font:600 13px var(--ui);color:var(--dim);margin:0 14px 8px}
+  .s-err{margin:0 14px 12px}
+  .m-row{display:flex;align-items:center;gap:13px;width:calc(100% + 28px);min-height:52px;
+    margin:0 -14px;padding:0 14px;border:0;background:none;color:var(--fg);text-align:left;
+    cursor:pointer;-webkit-tap-highlight-color:transparent}
+  .m-row:active{background:var(--panel2)}
+  .m-item{position:relative}
+  .m-item + .m-item::before{content:'';position:absolute;top:0;left:43px;right:-14px;
+    border-top:1px solid var(--line);z-index:1}
+  .s-block.menu{overflow:hidden}
+  .m-ico{flex:none;display:flex;align-items:center;justify-content:center;width:30px;height:30px;
+    border-radius:8px;color:var(--bg)}
+  .m-ico svg{width:18px;height:18px}
+  .m-row .s-name{flex:1;min-width:0;font:500 16px/1.3 var(--ui)}
+  .m-val{flex:none;font:14px var(--ui);color:var(--dim)}
+  .m-val.bad{color:var(--red)}
+  .m-row .tabdot{position:static;margin:0}
+  .m-row.danger .s-name{color:var(--red)}
+  .m-strip{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:14px;width:100%;
+    margin-bottom:18px;padding:14px;border:0;border-radius:var(--r3);background:var(--panel);
+    color:var(--fg);text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent}
+  .m-strip:active{background:var(--panel2)}
+  .m-strip > span{min-width:0}
+  .m-strip em{display:block;font:500 12px var(--ui);color:var(--dim)}
+  .m-strip b{display:block;margin:3px 0 8px;font:600 17px var(--ui);font-variant-numeric:tabular-nums}
+  .m-strip .s-meter{display:block;width:100%;height:4px}
   /* One row shape for the whole page, the home list's: dot, name, dim caption,
      value, chevron. What a row holds opens underneath it. */
   .s-item + .s-item{border-top:1px solid var(--line)}
@@ -1480,8 +1511,7 @@
   .s-body .sys-row > span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;
     white-space:nowrap}
   .s-body .sys-row > span:last-child{flex:none}
-  .s-list .sys-h{margin-bottom:4px}
-  .s-row .tabdot{position:static;margin:0}
+  .s-facts{padding:8px 0}
   .sys-h{font:700 10px var(--ui);letter-spacing:.13em;text-transform:uppercase;
     color:var(--dim);margin-bottom:12px}
   .sys-row{display:flex;align-items:center;justify-content:space-between;gap:10px;
@@ -1511,14 +1541,14 @@
   .sys-btn.danger{color:var(--red);border-color:rgba(255,107,97,.4)}
 
   /* ── storage ── */
-  .st-head{display:flex;align-items:center;justify-content:space-between;min-height:28px;
-    margin-bottom:12px}
-  .st-head .sys-h{margin:0}
+  .st-head{display:flex;align-items:center;justify-content:space-between;min-height:44px}
+  .st-free{font:600 17px var(--ui);color:var(--fg)}
+  .st-free small{font:13px var(--ui);color:var(--dim)}
   .st-link{display:flex;align-items:center;color:var(--dim);font:12px var(--ui)}
   .st-link.busy{gap:7px}
   /* finger-sized, but the glyph lines up with the chevrons below */
   .st-scan{display:flex;align-items:center;justify-content:flex-end;width:40px;height:44px;
-    margin:-8px 0;padding:0;border:0;background:none;color:var(--dim);cursor:pointer}
+    padding:0;border:0;background:none;color:var(--dim);cursor:pointer}
   .st-scan svg{width:15px;height:15px}
   .st-scan:active{color:var(--fg)}
   .st-link.busy::before{content:'';width:7px;height:7px;border-radius:50%;background:var(--blue);
@@ -1526,8 +1556,8 @@
   /* first scan: the finished section's own bar and rows, waiting for numbers */
   .s-val.sk-line{width:58px;margin-right:25px}
   .st-wait .s-name{color:var(--dim)}
-  .st-bar{display:flex;gap:2px;height:18px;border-radius:2px;overflow:hidden;
-    background:var(--line2);margin-bottom:8px}
+  .st-bar{display:flex;gap:2px;height:14px;border-radius:7px;overflow:hidden;
+    background:var(--line2);margin:2px 0 14px}
   .st-bar i{display:block;min-width:2px}
   .st-bar.sk-line{background:linear-gradient(90deg,var(--panel2) 0%,var(--line2) 35%,var(--panel2) 70%);
     background-size:200% 100%}
@@ -1905,8 +1935,9 @@
 
 <div class="screen" id="s-sys">
   <header>
-    <div class="brand"><span class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><rect class="body" x="2.5" y="6.5" width="19" height="14" rx="4.5"/><rect class="body" x="5" y="2" width="2.6" height="5" rx="1.3"/><rect class="body" x="16.4" y="2" width="2.6" height="5" rx="1.3"/><rect class="eye" x="7.4" y="11" width="3.6" height="5" rx="1.4"/><rect class="eye" x="13" y="11" width="3.6" height="5" rx="1.4"/></svg></span>
-      <span class="wm">SYSTEM</span></div>
+    <button class="sys-back" id="sys-back" onclick="window.history.back()" aria-label="back to settings" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg></button>
+    <div class="brand"><span class="logo" id="sys-logo"><svg viewBox="0 0 24 24" aria-hidden="true"><rect class="body" x="2.5" y="6.5" width="19" height="14" rx="4.5"/><rect class="body" x="5" y="2" width="2.6" height="5" rx="1.3"/><rect class="body" x="16.4" y="2" width="2.6" height="5" rx="1.3"/><rect class="eye" x="7.4" y="11" width="3.6" height="5" rx="1.4"/><rect class="eye" x="13" y="11" width="3.6" height="5" rx="1.4"/></svg></span>
+      <span class="wm" id="sys-title">SETTINGS</span></div>
     <div class="meta" id="sys-age"></div>
   </header>
   <div id="sys-body"></div>
@@ -4696,7 +4727,8 @@ window.addEventListener('popstate', e => {
     } else if (st.v === 'auth'){
       if (!document.getElementById('s-auth').classList.contains('on')) showAuth();
     } else if (st.v === 'sys'){
-      if (!document.getElementById('s-sys').classList.contains('on')) showSys();
+      if (!document.getElementById('s-sys').classList.contains('on')) showSys(st.page);
+      else setSysPage(st.page);
     } else if (st.v === 'sign'){
       showSign(st.pane);
     } else {
@@ -9053,15 +9085,40 @@ function paintSysAge(){
   if (txt !== _sysAgeTxt){ el.textContent = _sysAgeTxt = txt; }
 }
 
-function showSys(){
-  pushNav({v: 'sys'});
+/* The menu is page ''. Every other page is one tap in and one back out, on the
+   same history stack as the rest of the app. */
+const SYS_PAGES = {mac: 'This Mac', storage: 'Storage', devices: 'Devices', resume: 'Resume chats',
+  chats: 'Chats & terminal', phone: 'Alerts & sound', server: 'Server'};
+let SYS_PAGE = '', sysMenuTop = 0, SYS_ERR = '';
+function setSysPage(page){
+  page = SYS_PAGES[page] ? page : '';
+  const body = document.getElementById('sys-body');
+  if (!SYS_PAGE) sysMenuTop = body.scrollTop;
+  if (page !== SYS_PAGE){ SYS_OPEN.clear(); ST.arm = null; ST.msg = ''; }
+  SYS_PAGE = page;
+  document.getElementById('sys-title').textContent = (SYS_PAGES[page] || 'Settings').toUpperCase();
+  document.getElementById('sys-back').hidden = !page;
+  document.getElementById('sys-logo').hidden = !!page;
+  renderSys();
+  body.scrollTop = page ? 0 : sysMenuTop;
+  if (page === 'storage') loadStorage(true);
+  if (page === 'resume') loadResume();
+  if (page === 'phone') syncSysMute();
+}
+function openSys(page){
+  buzz(8);
+  pushNav({v: 'sys', page});
+  setSysPage(page);
+}
+
+function showSys(page = ''){
+  pushNav({v: 'sys', page});
   hideScreens();
   document.getElementById('s-sys').classList.add('on');
   setThemeColor('#14171b');
-  if (SYS) renderSys(); else document.getElementById('sys-body').innerHTML = skelSys();
+  setSysPage(page);
   // Keep revisits instant while allowing a stale page to refresh on return.
   if (!SYS || Date.now()/1000 - SYS_AT >= SYS_EVERY) loadSys();
-  loadStorage(true);
   if (DEVICES && Date.now()/1000 - DEV_AT < SYS_EVERY) {
     renderDevList();
     probePeers();                   // refresh peer liveness without refetching the list
@@ -9081,12 +9138,11 @@ async function loadSys(){
     const d = await r.json();
     SYS = d;
     SYS_AT = Date.now()/1000;
+    SYS_ERR = '';
     renderSys();
   } catch(e){
-    const body = document.getElementById('sys-body');
-    // a render error must surface too, or the skeleton just sits there forever
-    if (!SYS || body.querySelector('.sk')) body.innerHTML =
-      '<div class="empty">'+esc(String(e.message))+'</div>';
+    SYS_ERR = String(e.message);
+    if (!SYS) renderSys();
     console.error('sys', e);
   }
 }
@@ -9100,15 +9156,6 @@ function batColor(bat){
   if (bat.state === 'charging' || bat.state === 'charged' || (p != null && p > 50)) return 'var(--green)';
   if (p != null && p >= 20) return 'var(--amber)';
   return 'var(--red)';
-}
-
-/* Loading state drawn in the page's own rows, so nothing jumps when the real
-   numbers land. */
-function skelSys(){
-  const row = `<div class="s-item"><div class="s-row"><span class="s-dot"></span>
-    <span class="s-main"><div class="sk-line w40"></div></span></div></div>`;
-  return ['This Mac', 'Storage', 'Settings'].map((t, i) =>
-    `<div class="sys-sec s-list${i ? ' rule' : ''}"><div class="sys-h">${t}</div>${row.repeat(4)}</div>`).join('');
 }
 
 function sysRow(label, value){
@@ -9147,7 +9194,7 @@ function sItem({key, color, name, cap = '', val = '', pct = null, body}){
       ${pct != null ? `<span class="s-meter" aria-hidden="true"><i style="width:${
         Math.max(0, Math.min(100, pct)).toFixed(0)}%;background:${color}"></i></span>` : ''}
       ${val ? `<span class="s-val">${val}</span>` : ''}<span class="s-chev">${S_CHEV}</span></button>
-    ${open ? `<div class="s-body">${body()}</div>` : ''}</div>`;
+    ${open ? `<div class="s-body"${color ? '' : ' style="padding-left:0"'}>${body()}</div>` : ''}</div>`;
 }
 function sAction(name, cap, onclick, {danger = false, go = false, extra = '', id = ''} = {}){
   return `<div class="s-item"><button class="s-row${danger ? ' danger' : ''}"${id ? ` id="${id}"` : ''} onclick="${onclick}">
@@ -9160,6 +9207,24 @@ function sSwitch(name, cap, id, onclick){
 function sChoice(name, id, buttons){
   return `<div class="s-item"><div class="s-row">${sText(name)}<div class="sys-seg" id="${id}">${buttons}</div></div></div>`;
 }
+const M_ICONS = {
+  storage: '<path d="M22 12H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><path d="M6 16h.01M10 16h.01"/>',
+  devices: '<rect x="4" y="4" width="16" height="12" rx="2"/><path d="M2 20h20"/>',
+  resume: '<path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/>',
+  chats: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+  phone: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+  auth: '<circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.3-9.3"/><path d="m16 7 3 3"/>',
+  server: '<rect x="2" y="3" width="20" height="8" rx="2"/><rect x="2" y="13" width="20" height="8" rx="2"/><path d="M6 7h.01M6 17h.01"/>',
+  sleep: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+  logout: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/>',
+};
+function mRow(icon, hue, name, onclick, {val = '', bad = false, extra = '', danger = false} = {}){
+  return `<div class="m-item"><button class="m-row${danger ? ' danger' : ''}" onclick="${onclick}">
+    <span class="m-ico" style="background:${hue}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${M_ICONS[icon]}</svg></span>
+    <span class="s-name">${esc(name)}</span>${extra}${val ? `<span class="m-val${bad ? ' bad' : ''}">${esc(val)}</span>` : ''}
+    ${danger ? '' : `<span class="s-chev go">${S_CHEV}</span>`}</button></div>`;
+}
+const sBlock = (html, title) => `${title ? `<div class="s-title">${title}</div>` : ''}<div class="s-block">${html}</div>`;
 function toggleSysItem(k){
   if (SYS_OPEN.has(k)) SYS_OPEN.delete(k); else SYS_OPEN.add(k);
   ST.arm = null; buzz(8);
@@ -9198,90 +9263,100 @@ function tempColor(c){
   return c >= 45 ? 'var(--red)' : c >= 38 ? 'var(--amber)' : 'var(--green)';
 }
 
+/* The four readings, once: the menu's strip and the This Mac page both draw them. */
+function sysReadings(){
+  const s = SYS || {}, bat = s.battery || {}, mem = s.memory || {}, cpu = s.cpu || {}, ld = s.load || {};
+  const noBat = bat.present === false, tC = ld.temp_c, cpuPct = ld.cpu_pct;
+  const memPct = mem.total && mem.used != null ? Math.round(mem.used / mem.total * 100) : null;
+  const pct = p => p != null ? Math.round(p) + '%' : '—';
+  return [
+    {key: 'battery', name: 'Battery', color: noBat ? 'var(--green)' : batColor(bat),
+      cap: noBat || bat.state === 'ac' ? 'On AC power' : bat.state === 'charging' ? 'Charging'
+        : bat.state === 'charged' ? 'Charged' : bat.state === 'discharging'
+        ? (bat.remaining ? `${bat.remaining} left` : 'On battery') : '',
+      pct: noBat ? null : bat.percent, val: noBat ? 'AC' : pct(bat.percent),
+      body: () => sysActionButton('battery')},
+    {key: 'cpu', name: 'CPU', color: loadColor(cpuPct),
+      cap: ld.thermal === 'throttled' ? `Throttled to ${ld.cpu_limit}%` : cpu.cores ? `${cpu.cores} cores` : '',
+      pct: cpuPct, val: pct(cpuPct), body: () => sysActionButton('cpu')},
+    {key: 'memory', name: 'Memory', color: loadColor(memPct),
+      cap: mem.used != null ? `${fmtBytes(mem.used)} of ${fmtBytes(mem.total)}` : '',
+      pct: memPct, val: pct(memPct),
+      body: () => (ld.mem_free_pct != null ? sysRow('available', ld.mem_free_pct + '%') : '')
+        + sysRow('swap', ld.swap_total ? `${fmtBytes(ld.swap_used)} of ${fmtBytes(ld.swap_total)}` : '—')},
+    ...(tC != null ? [{key: 'temperature', name: 'Temperature', short: 'Temp', color: tempColor(tC), cap: 'Battery sensor',
+      pct: (tC - 20) / 40 * 100, val: Math.round(tC) + '°C', body: () => sysActionButton('temperature')}] : []),
+  ];
+}
+
+function sysMenuHTML(){
+  const s = SYS || {}, server = s.server || {}, disk = s.disk || {};
+  const up = (DEVICES || []).filter(d => d.self || d.online).length;
+  return `<button class="m-strip" onclick="openSys('mac')" aria-label="This Mac">${sysReadings().map(r =>
+      `<span><em>${r.short || r.name}</em><b>${r.val}</b><span class="s-meter"><i style="width:${
+        Math.max(0, Math.min(100, r.pct ?? 0)).toFixed(0)}%;background:${r.color}"></i></span></span>`).join('')}</button>
+    <div class="s-block menu">
+      ${mRow('storage', 'var(--blue)', 'Storage', "openSys('storage')", disk.total
+        ? {val: `${Math.round(disk.free / 1e9)} GB free`, bad: disk.free / disk.total < .05} : {})}
+      ${(DEVICES || []).length > 1 ? mRow('devices', 'var(--cyan)', 'Devices', "openSys('devices')", {val: `${up} online`}) : ''}
+    </div>
+    <div class="s-block menu">
+      ${mRow('resume', 'var(--green)', 'Resume chats', "openSys('resume')")}
+      ${mRow('chats', 'var(--violet)', 'Chats & terminal', "openSys('chats')")}
+      ${mRow('phone', 'var(--amber)', 'Alerts & sound', "openSys('phone')")}
+    </div>
+    <div class="s-block menu">
+      ${mRow('auth', '#d77757', 'Auth & integrations', 'showAuth()', {extra: '<i class="tabdot" id="authdot"></i>'})}
+      ${mRow('server', 'var(--dim)', 'Server', "openSys('server')", !SYS ? {}
+        : server.iterm ? {val: `Up ${sysDur(server.uptime)}`} : {val: 'iTerm2 disconnected', bad: true})}
+    </div>
+    <div class="s-block menu">
+      ${mRow('sleep', 'var(--red)', 'Sleep Mac', 'sysSleepNow()', {danger: true})}
+      ${mRow('logout', 'var(--red)', 'Log out', 'sysLogout(this)', {danger: true})}
+    </div>`;
+}
+
+const SYS_VIEWS = {
+  mac: () => sBlock(sysReadings().map(sItem).join('')),
+  storage: () => `<div id="sys-storage">${storageHTML()}</div>`,
+  devices: () => `<div class="s-block" id="sys-devices"><div id="sys-devlist">${devListHTML()}</div></div>`,
+  resume: () => `<div class="s-block" id="sys-resume">${resumeHTML()}</div>`,
+  chats: () => sBlock(sChoice('New chats use', 'sys-seg-agent', ['claude','codex','grok'].map(a =>
+        `<button data-a="${a}" onclick="setSysAgent('${a}')">${esc(AGENT_LABEL[a] || a)}</button>`).join(''))
+      + sChoice('Terminal text', 'sys-seg-fit', `<button data-m="1" onclick="setSysFit(1)">wrap</button>
+        <button data-m="0" onclick="setSysFit(0)">fit</button>`)
+      + sSwitch('Show shortcut chips', '', 'sys-sw-chips', 'toggleSysChips()')),
+  phone: () => {
+    const push = (SYS && SYS.push) || {}, subs = push.subscribers ?? 0;
+    return sBlock(sSwitch('Notifications', !SYS ? '' : push.configured ? `${subs} device${subs === 1 ? '' : 's'} subscribed`
+        : 'Not set up on this Mac', 'sys-sw-push', 'sysTogglePush()')
+      + sSwitch('Haptics', '', 'sys-sw-haptics', 'toggleSysHaptics()')
+      + sSwitch('Mute Mac', '', 'sys-sw-mute', 'toggleSysMute()'));
+  },
+  server: () => {
+    const {server = {}, deps = {}} = SYS || {}, ok = !!server.iterm;
+    return (SYS ? sBlock(`<div class="s-facts">${sysRow('uptime', sysDur(server.uptime))
+        + sysRow('version', esc(server.sha ?? '—'))
+        + sysRow('iTerm2', sysDot(ok, ok ? 'connected' : 'disconnected'))
+        + sysRow('panes', esc(server.panes ?? '—'))
+        + sysRow('agents', sysDots([['claude', deps.claude], ['codex', deps.codex], ['grok', deps.grok]]))
+        + sysRow('tools', sysDots([['whisper', deps.whisper], ['ffmpeg', deps.ffmpeg], ['tailscale', deps.tailscale]]))}</div>`) : '')
+      + sBlock(sAction('Reload app', 'Get the newest version', 'hardReload()')
+        + sAction('Reset app cache', 'If the app looks stuck or out of date', 'sysClearCaches()'));
+  },
+};
+
 function renderSys(){
   paintSysAge();
   const body = document.getElementById('sys-body');
-  if (!SYS){ body.innerHTML = skelSys(); return; }
-  const s = SYS, bat = s.battery || {}, mem = s.memory || {}, cpu = s.cpu || {};
-  const server = s.server || {}, deps = s.deps || {}, push = s.push || {}, ld = s.load || {};
-
-  const noBat = bat.present === false;
-  const batCap = noBat ? 'On AC power'
-    : bat.state === 'charging' ? 'Charging' : bat.state === 'charged' ? 'Charged'
-    : bat.state === 'ac' ? 'On AC power'
-    : bat.state === 'discharging' ? (bat.remaining ? `${bat.remaining} left` : 'On battery') : '';
-  const cpuPct = ld.cpu_pct, tC = ld.temp_c, throttled = ld.thermal === 'throttled';
-  const memPct = mem.total && mem.used != null ? Math.round(mem.used / mem.total * 100) : null;
-  const ok = server.iterm;
-  const subs = push.subscribers ?? 0;
-
   // the page repaints on a timer: keep the place in any open list
   const lists = () => body.querySelectorAll('.st-list,.rr-list');
   const tops = [...lists()].map(l => l.scrollTop);
-  body.innerHTML = `
-    <div class="sys-sec s-list">
-      <div class="sys-h">This Mac</div>
-      ${sItem({key: 'battery', color: noBat ? 'var(--green)' : batColor(bat), name: 'Battery', cap: batCap,
-        pct: noBat ? null : bat.percent, val: noBat ? 'AC' : bat.percent != null ? Math.round(bat.percent) + '%' : '—',
-        body: () => sysActionButton('battery')})}
-      ${sItem({key: 'cpu', color: loadColor(cpuPct), name: 'CPU',
-        cap: throttled ? `Throttled to ${ld.cpu_limit}%` : cpu.cores ? `${cpu.cores} cores` : '',
-        pct: cpuPct, val: cpuPct != null ? cpuPct.toFixed(0) + '%' : '—',
-        body: () => sysActionButton('cpu')})}
-      ${sItem({key: 'memory', color: loadColor(memPct), name: 'Memory',
-        cap: mem.used != null ? `${fmtBytes(mem.used)} of ${fmtBytes(mem.total)}` : '',
-        pct: memPct, val: memPct != null ? memPct + '%' : '—',
-        body: () => (ld.mem_free_pct != null ? sysRow('available', ld.mem_free_pct + '%') : '')
-          + sysRow('swap', ld.swap_total ? `${fmtBytes(ld.swap_used)} of ${fmtBytes(ld.swap_total)}` : '—')})}
-      ${tC != null ? sItem({key: 'temperature', color: tempColor(tC), name: 'Temperature', cap: 'Battery sensor',
-        pct: (tC - 20) / 40 * 100, val: Math.round(tC) + '°C', body: () => sysActionButton('temperature')}) : ''}
-    </div>
-
-    <div class="sys-sec s-list rule" id="sys-storage">${storageHTML()}</div>
-
-    <div class="sys-sec s-list rule">
-      <div class="sys-h">Chats</div>
-      <div id="sys-resume">${resumeHTML()}</div>
-      ${sChoice('New chats use', 'sys-seg-agent', ['claude','codex','grok'].map(a =>
-        `<button data-a="${a}" onclick="setSysAgent('${a}')">${esc(AGENT_LABEL[a] || a)}</button>`).join(''))}
-      ${sChoice('Terminal text', 'sys-seg-fit', `<button data-m="1" onclick="setSysFit(1)">wrap</button>
-        <button data-m="0" onclick="setSysFit(0)">fit</button>`)}
-      ${sSwitch('Show shortcut chips', '', 'sys-sw-chips', 'toggleSysChips()')}
-    </div>
-
-    <div class="sys-sec s-list rule">
-      <div class="sys-h">Phone &amp; sound</div>
-      ${sSwitch('Notifications', push.configured ? `${subs} device${subs === 1 ? '' : 's'} subscribed` : 'Not set up on this Mac',
-        'sys-sw-push', 'sysTogglePush()')}
-      ${sSwitch('Haptics', '', 'sys-sw-haptics', 'toggleSysHaptics()')}
-      ${sSwitch('Mute Mac', '', 'sys-sw-mute', 'toggleSysMute()')}
-    </div>
-
-    <div class="sys-sec s-list rule" id="sys-devices"${devListHTML() ? '' : ' hidden'}>
-      <div class="sys-h">Devices</div>
-      <div id="sys-devlist">${devListHTML()}</div>
-    </div>
-
-    <div class="sys-sec s-list rule">
-      <div class="sys-h">Dispatch</div>
-      ${sItem({key: 'server', color: ok ? 'var(--green)' : 'var(--red)', name: 'Server',
-        cap: ok ? `Up ${sysDur(server.uptime)}` : 'iTerm2 disconnected',
-        body: () => sysRow('version', esc(server.sha ?? '—'))
-          + sysRow('iTerm2', sysDot(!!ok, ok ? 'connected' : 'disconnected'))
-          + sysRow('panes', esc(server.panes ?? '—'))
-          + sysRow('agents', sysDots([['claude', deps.claude], ['codex', deps.codex], ['grok', deps.grok]]))
-          + sysRow('tools', sysDots([['whisper', deps.whisper], ['ffmpeg', deps.ffmpeg], ['tailscale', deps.tailscale]]))})}
-      ${sAction('Auth & integrations', 'Keys and requests from agents', 'showAuth()',
-        {go: true, extra: '<i class="tabdot" id="authdot"></i>'})}
-      ${sAction('Reload app', 'Get the newest version', 'hardReload()')}
-      ${sAction('Reset app cache', 'If the app looks stuck or out of date', 'sysClearCaches()')}
-      ${sAction('Sleep Mac', 'Dispatch is unreachable until it wakes', 'sysSleepNow()', {danger: true})}
-      ${sAction('Log out', '', 'sysLogout(this)', {danger: true})}
-    </div>`;
+  body.innerHTML = (SYS_ERR && !SYS ? `<p class="st-note bad s-err">${esc(SYS_ERR)}</p>` : '')
+    + (SYS_VIEWS[SYS_PAGE] || sysMenuHTML)();
   lists().forEach((l, i) => l.scrollTop = tops[i] || 0);
   setAuthBadge(AUTH_WAITING);
   paintSysSettings();
-  syncSysMute();
 }
 
 /* Settings widgets reflect the same localStorage keys the rest of the app
@@ -9332,15 +9407,10 @@ async function sysSleepNow(){
 
 /* Resume recent chats: pick how far back to go, with the count on each choice and
    the chats listed, then one button that reopens exactly those. */
-const RR = {open: false, data: null, minutes: 60, busy: false, error: ''};
+const RR = {data: null, minutes: 60, busy: false, error: ''};
 const rrLabel = m => m < 1440 ? `${m / 60}h` : `${m / 1440}d`;
 const rrIn = m => ((RR.data && RR.data.chats) || []).filter(c => c.age <= m * 60);
 function resumeHTML(){
-  return `<div class="s-item"><button class="s-row" aria-expanded="${RR.open}" onclick="toggleResume()">
-      ${sText('Resume recent chats', 'Reopen chats that have closed')}<span class="s-chev">${S_CHEV}</span></button>
-    ${RR.open ? `<div class="s-body" style="padding-left:0">${resumeBody()}</div>` : ''}</div>`;
-}
-function resumeBody(){
   if (RR.error) return `<p class="st-note bad">${esc(RR.error)}</p>`;
   if (!RR.data) return `<p class="st-note">counting chats${DOTS}</p>`;
   const list = rrIn(RR.minutes), mid = list.filter(c => c.mid_task).length;
@@ -9363,10 +9433,8 @@ function paintResume(){
   const n = el.querySelector('.rr-list');
   if (n) n.scrollTop = top;
 }
-async function toggleResume(){
-  buzz(8);
-  RR.open = !RR.open;
-  if (!RR.open || RR.busy){ paintResume(); return; }
+async function loadResume(){
+  if (RR.busy) return;
   RR.data = null; RR.error = ''; paintResume();
   try {
     const r = await fetch('/api/resume-recent');
@@ -9387,9 +9455,8 @@ async function sysResumeRecent(){
     const d = await post('/api/resume-recent', {minutes: RR.minutes, sids: list.map(c => c.session_id)});
     const n = (d.resumed || []).length, m = (d.resumed || []).filter(r => r.continued).length;
     toast(`Resumed ${n}, continued ${m}`);
-    RR.open = false; RR.data = null;
-  } catch(e){ toast(String(e.message), true); }
-  RR.busy = false; paintResume();
+    RR.busy = false; loadResume();      // those chats are open now: count again
+  } catch(e){ toast(String(e.message), true); RR.busy = false; paintResume(); }
 }
 
 /* ── storage ───────────────────────────────────────────
@@ -9407,23 +9474,22 @@ const stSum = items => items.reduce((a, i) => a + i.size, 0);
 function storageHTML(){
   const d = ST.d, job = (d && d.job) || {}, s = d && d.scan;
   const busy = !!job.kind;
-  const head = `<div class="st-head"><div class="sys-h">Storage</div>
+  const disk = (SYS && SYS.disk) || {}, total = disk.total || (s && s.total);
+  const head = `<div class="st-head"><span class="st-free">${total
+      ? `${fmtBytes(disk.free ?? s.free)} <small>free of ${fmtBytes(total)}</small>` : ''}</span>
     <span class="st-link${busy ? ' busy' : ''}">${busy ? esc(job.kind === 'scan' ? 'scanning' : job.step)
       : (s ? `scanned ${esc(tlAgo(Math.max(0, Math.round(Date.now()/1000 - s.at))))} ago` : '')
         + (d ? `<button class="st-scan" type="button" onclick="scanStorage()" aria-label="Scan storage again" title="Scan again">${ST_SCAN_ICON}</button>` : '')}</span></div>`;
   const note = job.error ? `<p class="st-note bad">${esc(job.error)}</p>`
     : ST.msg ? `<p class="st-note good">${esc(ST.msg)}</p>` : '';
-  const disk = (SYS && SYS.disk) || {};
   if (!s){
-    const free = disk.total ? `${fmtBytes(disk.free)} free of ${fmtBytes(disk.total)}` : '';
-    if (d && !busy) return head + note + `<p class="st-note">${free}</p>`;
+    if (d && !busy) return sBlock(head + note);
     const row = (name, dot) => `<div class="s-item"><div class="s-row">${dot ? '<span class="s-dot"></span>' : ''}${
       sText(name)}<span class="s-val sk-line"></span></div></div>`;
-    return head + note + `<div class="st-wait" aria-busy="true"><div class="st-bar sk-line"></div>
-      <p class="st-note">${[free, busy ? 'first scan takes about 2 minutes' : ''].filter(Boolean).join(' · ') || '&nbsp;'}</p>
-      ${ST_NAMES.map(n => row(n, true)).join('')}
-      <div class="sys-h" style="margin-top:22px">Can clear now</div>
-      ${ST_CLEAR_NAMES.map(n => row(n)).join('')}</div>`;
+    return `<div class="st-wait" aria-busy="true">${sBlock(head + note + `<div class="st-bar sk-line"></div>
+      <p class="st-note">${busy ? 'First scan takes about 2 minutes.' : '&nbsp;'}</p>`)}
+      ${sBlock(ST_CLEAR_NAMES.map(n => row(n)).join(''), 'Can clear now')}
+      ${sBlock(ST_NAMES.map(n => row(n, true)).join(''), 'What uses it')}</div>`;
   }
   const cats = s.categories.map(c => sItem({key: 'st-' + c.key, color: ST_HUES[c.key], name: c.title,
     val: fmtBytes(c.size), body: () => c.items.map(i => sysRow(i.name, fmtBytes(i.size))).join('')
@@ -9441,14 +9507,11 @@ function storageHTML(){
             ? `Tap again to delete ${fmtBytes(stSum(pick))} for good`
             : `Clear ${fmtBytes(stSum(pick))}${pick.length < g.items.length ? ` (${pick.length} of ${g.items.length})` : ''}`}</button>` : ''}`});
   }).join('');
-  const total = Object.values(s.groups).reduce((a, g) => a + g.size, 0);
-  return head + note + `<div class="st-bar" aria-hidden="true">${s.categories.map(c =>
-      `<i style="width:${(c.size / s.total * 100).toFixed(2)}%;background:${ST_HUES[c.key]}"></i>`).join('')}</div>
-    <p class="st-note">${fmtBytes(disk.free ?? s.free)} free of ${fmtBytes(s.total)}</p>
-    ${cats}
-    <div class="sys-h" style="margin-top:22px">Can clear now · ${fmtBytes(total)}</div>
-    ${groups}
-    ${sysActionButton('storage')}`;
+  const clearable = Object.values(s.groups).reduce((a, g) => a + g.size, 0);
+  return sBlock(head + note + `<div class="st-bar" aria-hidden="true">${s.categories.map(c =>
+      `<i style="width:${(c.size / s.total * 100).toFixed(2)}%;background:${ST_HUES[c.key]}"></i>`).join('')}</div>`)
+    + sBlock(groups + sysActionButton('storage'), `Can clear now · ${fmtBytes(clearable)}`)
+    + sBlock(cats, 'What uses it');
 }
 function paintStorage(){
   const el = document.getElementById('sys-storage');
@@ -10310,9 +10373,11 @@ function devListHTML(){
    dots without yanking the rest of the page out from under a finger. */
 function renderDevList(){
   const sec = document.getElementById('sys-devices');
-  if(!sec) return;                                  // system page not rendered
+  if(!sec){                                         // the menu shows how many are online
+    if(document.getElementById('s-sys').classList.contains('on') && !SYS_PAGE) renderSys();
+    return;
+  }
   const html = devListHTML();
-  sec.hidden = !html;
   document.getElementById('sys-devlist').innerHTML = html;
 }
 /* Keep a warm TLS+DNS path open to each live peer so the hop lands on an already-
