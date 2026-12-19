@@ -1602,10 +1602,13 @@
   /* a chat row plus the chevron that opens its prompts underneath */
   .hline{display:flex;align-items:stretch}
   .hline .hrow{flex:1;min-width:0}
-  .hx{flex:none;width:40px;margin-right:-10px;display:flex;align-items:center;
-    justify-content:center;border:0;background:none;color:var(--dimmer);cursor:pointer;
-    -webkit-tap-highlight-color:transparent}
-  .hx svg{width:16px;height:16px;transition:transform .15s}
+  /* sits on the time's line, flush right, in the time's own colour; the tap
+     area is the row's full height and reaches left under the time */
+  .hx{flex:none;width:44px;margin-left:-24px;padding:14px 0 0;display:flex;
+    align-items:flex-start;justify-content:flex-end;border:0;background:none;
+    color:var(--dim);cursor:pointer;-webkit-tap-highlight-color:transparent}
+  .hx svg{width:14px;height:14px;transition:transform .15s}
+  .hline:not(:has(.hx)) .hrow{padding-right:20px}   /* keeps the times in one column */
   .hx[aria-expanded="true"]{color:var(--blue)}
   .hx[aria-expanded="true"] svg{transform:rotate(180deg)}
   .htl{max-height:60vh;overflow-y:auto;-webkit-overflow-scrolling:touch;
