@@ -1683,8 +1683,7 @@
   .u-sub .warn{color:var(--amber)} .u-sub .bad{color:var(--red)}
   .u-win.old .u-top b{color:var(--dim)}
   .u-acct{padding:14px}
-  .u-acct .sys-row{padding:4px 0}
-  .u-acct .s-facts{padding:12px 0 0}
+  .u-acct .sys-btn{margin-top:16px}
   .u-trio{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
   .u-trio em{display:block;font:500 12px var(--ui);color:var(--dim)}
   .u-trio b{display:block;margin:3px 0 1px;font:600 18px var(--ui);font-variant-numeric:tabular-nums}
@@ -9989,19 +9988,20 @@ function usageWindow([name, l, span, perDay], full){
   const p = l.used_percentage, has = p != null;
   const over = has && l.resets_at && l.resets_at * 1000 <= Date.now();      // a reading from a window that has ended
   const pace = has && !over && span != null ? paceLimit(p, l.resets_at, span, perDay) : null;
-  const early = !!(pace && p < 100 && pace.etaH != null && pace.etaH < pace.left);
+  // too soon to project from: the first tenth of a window
+  const early = !!(pace && pace.left < span * .9 && p < 100 && pace.etaH != null && pace.etaH < pace.left);
   const color = over ? 'var(--line2)' : early && p < 90 ? 'var(--amber)' : loadColor(p);
   const left = !has ? 'No reading yet'
     : over || l.stale ? 'Window has reset, no new reading yet'
-    : l.resets_at ? `Resets in ${hrs((l.resets_at - Date.now()/1000) / 3600)}` : 'Not started';
+    : !l.resets_at ? 'Not started'
+    : full ? 'Resets ' + esc(new Date(l.resets_at * 1000).toLocaleString([], {weekday: 'short', hour: 'numeric', minute: '2-digit'}))
+    : `Resets in ${hrs((l.resets_at - Date.now()/1000) / 3600)}`;
   const right = !has || over ? '' : p >= 100 ? '<span class="bad">Limit reached</span>'
-    : early ? `<span class="warn">Full in ${hrs(pace.etaH)} at this pace</span>`
-    : pace && pace.etaH != null ? '<span>Lasts at this pace</span>' : '';
+    : early ? `<span class="warn">Full in ~${hrs(pace.etaH)}</span>` : '';      // average pace so far
   return `<div class="u-win${over ? ' old' : ''}"><div class="u-top"><span>${name}</span><b>${pct(p)}</b></div>
     <span class="s-meter"><i style="width:${has ? Math.max(0, Math.min(100, p)) : 0}%;background:${color}"></i></span>
     <div class="u-sub"><span>${left}</span>${right}</div>
-    ${full && pace ? `<div class="s-facts">${sysRow('average pace', pace.unit.replace('%/d', '% a day').replace('%/h', '% an hour'))
-      + sysRow('resets', esc(new Date(l.resets_at * 1000).toLocaleString([], {weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'})))}</div>` : ''}</div>`;
+  </div>`;
 }
 
 function usageChats(){
@@ -10069,11 +10069,12 @@ const USAGE_VIEWS = {
       const ok = a.active || a.usage_status === 'ok', n = Number(a.number);
       return uTitle(esc([acctName(a), a.plan].filter(Boolean).join(' · ')), a.active ? 'in use' : '')
         + `<div class="s-block u-acct">${ok ? wins(a) : `<p class="st-note bad">No figures: ${esc(a.usage_status || 'unknown')}</p>`}
-          ${a.login_expires_at ? `<div class="s-facts">${sysRow('login expires', esc(new Date(a.login_expires_at * 1000).toLocaleDateString([], {month: 'short', day: 'numeric', year: 'numeric'})))}</div>` : ''}
+          ${a.login_expires_at && a.login_expires_at - Date.now()/1000 < 3 * 86400
+            ? `<p class="st-note bad" style="margin:14px 0 0">${a.login_expires_at * 1000 < Date.now() ? 'Login has expired'
+              : `Login expires in ${hrs((a.login_expires_at - Date.now()/1000) / 3600)}`}</p>` : ''}
           ${!a.active && a.number != null ? `<button class="sys-btn" onclick="switchClaudeAccount(${n})"${ACCT_BUSY != null ? ' disabled' : ''}>${
             ACCT_BUSY === n ? 'Switching…' : 'Use this account'}</button>` : ''}</div>`;
-    }).join('') + (ACCT_ERR ? `<p class="st-note bad u-foot">Switch failed: ${esc(ACCT_ERR)}</p>` : '')
-      + '<p class="st-note u-foot">Pace is the average since the window opened, so it is rough early on.</p>';
+    }).join('') + (ACCT_ERR ? `<p class="st-note bad u-foot">Switch failed: ${esc(ACCT_ERR)}</p>` : '');
   },
   spend: () => {
     const {daily, at, hasCost, cells} = usageTotals(), m = hasCost ? USAGE_METRIC : 'tokens';
