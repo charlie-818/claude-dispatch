@@ -1212,6 +1212,8 @@
   #orch{flex:none;display:none;background:var(--panel);border-bottom:1px solid var(--line);
     user-select:none;-webkit-user-select:none}
   #orch.on{display:block}
+  /* over the clawds it sits on the page itself; only the list gives it a panel */
+  #orch:has(+ #yard:not(.listing)){background:var(--bg);border-bottom-color:transparent}
   #orch .yl{background:none}
   #orch .yl:active{background:var(--panel2)}
   #orch .yl .yl-name{color:var(--fg)}
