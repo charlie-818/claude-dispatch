@@ -1469,6 +1469,7 @@
   /* how full, next to the number; one width so the rows' meters line up */
   .s-meter{flex:none;width:72px;height:5px;border-radius:3px;background:var(--line);overflow:hidden}
   .s-meter i{display:block;height:100%;border-radius:3px}
+  .s-meter + .s-val{min-width:4ch;text-align:right}
   .s-chev{flex:none;display:flex;color:var(--dim)}
   .s-chev svg{width:14px;height:14px;transition:transform .15s}
   [aria-expanded="true"] > .s-chev svg{transform:rotate(180deg)}
@@ -9140,9 +9141,9 @@ function sItem({key, color, name, cap = '', val = '', pct = null, body}){
   const open = SYS_OPEN.has(key);
   return `<div class="s-item" data-k="${key}"><button class="s-row" aria-expanded="${open}" onclick="toggleSysItem('${key}')">
       ${color ? `<span class="s-dot" style="background:${color}"></span>` : ''}${sText(name, cap)}
-      ${val ? `<span class="s-val">${val}</span>` : ''}
       ${pct != null ? `<span class="s-meter" aria-hidden="true"><i style="width:${
-        Math.max(0, Math.min(100, pct)).toFixed(0)}%;background:${color}"></i></span>` : ''}<span class="s-chev">${S_CHEV}</span></button>
+        Math.max(0, Math.min(100, pct)).toFixed(0)}%;background:${color}"></i></span>` : ''}
+      ${val ? `<span class="s-val">${val}</span>` : ''}<span class="s-chev">${S_CHEV}</span></button>
     ${open ? `<div class="s-body">${body()}</div>` : ''}</div>`;
 }
 function sAction(name, cap, onclick, {danger = false, go = false, extra = '', id = ''} = {}){
@@ -9230,7 +9231,7 @@ function renderSys(){
         body: () => (ld.mem_free_pct != null ? sysRow('available', ld.mem_free_pct + '%') : '')
           + sysRow('swap', ld.swap_total ? `${fmtBytes(ld.swap_used)} of ${fmtBytes(ld.swap_total)}` : '—')})}
       ${tC != null ? sItem({key: 'temperature', color: tempColor(tC), name: 'Temperature', cap: 'Battery sensor',
-        pct: (tC - 20) / 40 * 100, val: tC.toFixed(1) + '°C', body: () => sysActionButton('temperature')}) : ''}
+        pct: (tC - 20) / 40 * 100, val: Math.round(tC) + '°C', body: () => sysActionButton('temperature')}) : ''}
     </div>
 
     <div class="sys-sec s-list rule" id="sys-storage">${storageHTML()}</div>
