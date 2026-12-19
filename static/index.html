@@ -1514,10 +1514,13 @@
   .st-head{display:flex;align-items:center;justify-content:space-between;min-height:28px;
     margin-bottom:12px}
   .st-head .sys-h{margin:0}
-  .st-link{padding:6px 0;border:0;background:none;color:var(--dim);cursor:pointer;
-    font:12px var(--ui)}
-  .st-link:disabled{cursor:default}
-  .st-link.busy{display:flex;align-items:center;gap:7px}
+  .st-link{display:flex;align-items:center;color:var(--dim);font:12px var(--ui)}
+  .st-link.busy{gap:7px}
+  /* finger-sized, but the glyph lines up with the chevrons below */
+  .st-scan{display:flex;align-items:center;justify-content:flex-end;width:40px;height:44px;
+    margin:-8px 0;padding:0;border:0;background:none;color:var(--dim);cursor:pointer}
+  .st-scan svg{width:15px;height:15px}
+  .st-scan:active{color:var(--fg)}
   .st-link.busy::before{content:'';width:7px;height:7px;border-radius:50%;background:var(--blue);
     animation:pulse 1.3s infinite}
   /* first scan: the finished section's own bar and rows, waiting for numbers */
@@ -9396,6 +9399,7 @@ async function sysResumeRecent(){
 const ST = {d: null, skip: new Set(), arm: null, armT: 0, timer: null, seen: 0, msg: ''};
 const ST_HUES = {claude: 'var(--c-orange)', apps: 'var(--c-blue)', appdata: 'var(--cyan)',
                  dev: 'var(--violet)', files: 'var(--green)', system: 'var(--dimmer)'};
+const ST_SCAN_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>';
 const ST_NAMES = ['macOS & other', 'Made by Claude', 'Projects & files', 'Applications', 'Developer tools & caches', 'App data'];
 const ST_CLEAR_NAMES = ['Old build files', 'Old chat scratch', 'Download caches'];
 const stPicked = g => g.items.filter(i => !ST.skip.has(i.id));
@@ -9404,8 +9408,9 @@ function storageHTML(){
   const d = ST.d, job = (d && d.job) || {}, s = d && d.scan;
   const busy = !!job.kind;
   const head = `<div class="st-head"><div class="sys-h">Storage</div>
-    <button class="st-link${busy ? ' busy' : ''}" onclick="scanStorage()"${busy || !d ? ' disabled' : ''}>${
-      busy ? esc(job.kind === 'scan' ? 'scanning' : job.step) : s ? `scanned ${esc(tlAgo(Math.max(0, Math.round(Date.now()/1000 - s.at))))} ago · rescan` : 'scan'}</button></div>`;
+    <span class="st-link${busy ? ' busy' : ''}">${busy ? esc(job.kind === 'scan' ? 'scanning' : job.step)
+      : (s ? `scanned ${esc(tlAgo(Math.max(0, Math.round(Date.now()/1000 - s.at))))} ago` : '')
+        + (d ? `<button class="st-scan" type="button" onclick="scanStorage()" aria-label="Scan storage again" title="Scan again">${ST_SCAN_ICON}</button>` : '')}</span></div>`;
   const note = job.error ? `<p class="st-note bad">${esc(job.error)}</p>`
     : ST.msg ? `<p class="st-note good">${esc(ST.msg)}</p>` : '';
   const disk = (SYS && SYS.disk) || {};
