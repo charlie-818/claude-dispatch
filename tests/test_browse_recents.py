@@ -142,3 +142,34 @@ def test_open_chat_ranks_by_last_prompt_not_redraw(tmp_path, recents_file, allow
         "A": {"cwd": str(a), "mtime": 99, "last_prompt": 10},
         "B": {"cwd": str(b), "mtime": 98, "last_prompt": 20}})
     assert [d["path"] for d in srv._recent_dirs()] == [str(b), str(a)]
+
+
+def test_worktrees_fold_into_their_repo(tmp_path, recents_file, allow_tmp, monkeypatch):
+    repo, other = tmp_path / "repo", tmp_path / "other"
+    inside = repo / ".claude" / "worktrees" / "pot-adds" / "packages" / "watch"
+    beside = tmp_path / "repo-orch"
+    for d in (repo / ".git", other, inside, beside):
+        d.mkdir(parents=True)
+    (beside / ".git").write_text(f"gitdir: {repo}/.git/worktrees/repo-orch\n")
+    gone = f"{repo}/.claude/worktrees/deleted"
+    assert srv._worktree_repo(f"{repo}/.claude/worktrees") == str(repo)
+    now = srv.time.time()
+    chats = [{"cwd": str(p), "last": now} for p in (inside, beside, gone)]
+    chats += [{"cwd": str(other), "last": now}] * 2
+    uses = srv._count_dir_uses(chats)
+    assert uses == {str(repo): 3, str(other): 2}
+    monkeypatch.setattr(srv, "_dir_uses", {})
+    recents_file.write_text(json.dumps([
+        {"path": str(repo), "name": "repo", "last": 10},
+        {"path": str(other), "name": "other", "last": 20},
+        {"path": str(inside), "name": "watch", "last": 30},
+        {"path": str(beside), "name": "repo-orch", "last": 40}]))
+    out = srv._recent_dirs()
+    assert [(d["name"], d["last"]) for d in out] == [("repo", 40), ("other", 20)]
+
+
+def test_submodule_is_not_a_worktree(tmp_path):
+    sub = tmp_path / "sub"
+    sub.mkdir()
+    (sub / ".git").write_text("gitdir: ../.git/modules/sub\n")
+    assert srv._worktree_repo(str(sub)) == str(sub)

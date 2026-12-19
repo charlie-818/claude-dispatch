@@ -5904,13 +5904,37 @@ USES_WINDOW = 30 * 86400
 _dir_uses = {}        # repo dir -> chats in the last USES_WINDOW, set by _build_history
 
 
+def _worktree_repo(path):
+    """The main repo when `path` is in a git worktree, else `path` unchanged.
+    The .claude/worktrees path rule also covers worktrees already deleted."""
+    head, mark, _ = (path + "/").partition("/.claude/worktrees/")
+    if mark:
+        return head
+    d = path
+    while d != os.path.dirname(d):
+        git = os.path.join(d, ".git")
+        if os.path.isdir(git):
+            break
+        if os.path.isfile(git):             # a worktree's .git is a pointer file
+            try:
+                with open(git) as fh:
+                    ref = fh.read(4096).strip()
+            except OSError:
+                break
+            repo, mark, _ = ref.removeprefix("gitdir:").strip().partition("/.git/worktrees/")
+            return repo if mark and os.path.isabs(repo) else path
+        d = os.path.dirname(d)
+    return path
+
+
 def _count_dir_uses(entries):
     """Chats per repo lately. A worktree's chats count toward its repo."""
     since = time.time() - USES_WINDOW
+    cwds = collections.Counter(e["cwd"].rstrip("/") for e in entries
+                               if e.get("cwd") and (e.get("last") or 0) > since)
     uses = collections.Counter()
-    for e in entries:
-        if e.get("cwd") and (e.get("last") or 0) > since:
-            uses[e["cwd"].split("/.claude/worktrees/")[0].rstrip("/")] += 1
+    for cwd, n in cwds.items():
+        uses[_worktree_repo(cwd)] += n
     return dict(uses)
 
 
@@ -5924,7 +5948,8 @@ def _most_used_dir():
 
 def _recent_dirs():
     """Dirs the picker should offer first: the most used repo, then newest
-    `last` first, existing only.
+    `last` first, existing only. A worktree never shows; using one counts as
+    using its repo.
 
     Merges the recents file, live fleet cwds, and cached history. When history
     has never been built we also unquote ~/.grok/sessions/* names so a project
@@ -5937,7 +5962,12 @@ def _recent_dirs():
         if not path:
             return
         path = os.path.abspath(os.path.expanduser(path))
-        if _is_scratch(path) or not os.path.isdir(path):
+        if _is_scratch(path):
+            return
+        repo = _worktree_repo(path)
+        if repo != path:
+            path, name = repo, None
+        if not os.path.isdir(path):
             return
         last = last or 0
         prev = by_path.get(path)
