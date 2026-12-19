@@ -1162,9 +1162,11 @@
   /* gist on the left, the background note right-aligned under icon + time */
   .yl-mid{display:flex;align-items:baseline;gap:10px;margin:2px 0 0 18px}
   .yl-mid .yl-sum{flex:1;min-width:0;margin:0}
-  /* pin: always there, outlined until used. A pinned row has no ✕ at all. */
-  .yl-pin{flex:none;display:flex;align-items:center;justify-content:flex-end;
-    width:32px;height:32px;margin:-9px 0 -9px auto;color:var(--dimmer);align-self:center}
+  /* pin: centred under the status dot on the second line, which every row keeps
+     for it. Outlined until used. A pinned row has no ✕ at all. */
+  .yl-mid{min-height:17px}
+  .yl-pin{position:absolute;left:3.5px;top:25px;width:32px;height:32px;
+    display:flex;align-items:center;justify-content:center;color:var(--dimmer)}
   .yl-pin svg{width:13px;height:13px}
   .yl-pin:active{color:var(--fg)}
   .yl.pinned .yl-pin{color:var(--fg)}
@@ -1172,7 +1174,7 @@
   /* quick kill: a small ✕ under the time, only on a chat with nothing still
      running behind it. Same 32px hit circle trick as the deliverable icon. */
   .yl-x{flex:none;display:none;align-items:center;justify-content:flex-end;
-    width:32px;height:32px;margin:-9px 0 -9px -10px;border-radius:50%;
+    width:32px;height:32px;margin:-9px 0 -9px auto;border-radius:50%;
     font:600 9px var(--ui);color:var(--dimmer);align-self:center}
   .yl-x.on{display:flex}
   .yl-x:active{color:var(--red)}
@@ -2992,10 +2994,10 @@ function renderYardList(rows){
         + '<span class="material-symbols-rounded" aria-hidden="true"></span></span>'
         + '<span class="yl-when"></span></div>'
         + '<div class="yl-mid"><div class="yl-sum"></div><span class="yl-bg"></span>'
-        + `<span class="yl-pin" role="button" tabindex="0">${PIN_SVG}</span>`
         + '<span class="yl-x" role="button" tabindex="0" aria-label="end session">✕</span></div>'
         + '<div class="yl-need"></div>'
-        + '<div class="yl-act"></div>';
+        + '<div class="yl-act"></div>'
+        + `<span class="yl-pin" role="button" tabindex="0">${PIN_SVG}</span>`;
     }
     const st = stateOf(r);
     n.className = 'yl ' + st + (r.pinned ? ' pinned' : '');
