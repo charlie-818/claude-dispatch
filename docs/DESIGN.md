@@ -55,6 +55,8 @@ All of these live in `static/index.html`. Use them before writing new CSS.
 | Choose one of a few | `sChoice(name, id, buttons)`, or `.sys-seg` |
 | Label and value | `sysRow(label, value)` inside `.s-facts` |
 | Strip of readings | `.m-strip` |
+| Reading over time | `trendChart(span, key, color, {lo, hi, cls})`: fixed scale, gaps left open |
+| What fills a total | `.st-bar` with a `.t-legend`; the parts must add up |
 | Block that is one big button | `.s-block.u-tap` |
 | Thin bar | `.s-meter`, coloured with `loadColor(pct)` |
 | Day bars | `usageBars(daily, metric, selected, big)` |

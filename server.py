@@ -51,6 +51,7 @@ import auth
 import pins
 import signing
 import storage
+import systrend
 import connlog
 import frequent_prompts
 import orchestrator
@@ -10491,7 +10492,33 @@ async def _load_sampler():
         except Exception:
             pass
 
+        try:
+            await _record_trend()
+        except Exception as e:
+            print(f"  [trend] {type(e).__name__}: {e}", flush=True)
+
         await asyncio.sleep(10)
+
+
+_TREND = systrend.Trend()
+_trend_at = {"cpu": 0, "slow": 0}
+
+
+async def _record_trend():
+    """Feed the settings charts from the sampler's latest pass."""
+    now = time.time()
+    if _LOAD.get("sampled", 0) > _trend_at["cpu"]:      # a failed pass adds nothing
+        _trend_at["cpu"] = _LOAD["sampled"]
+        _TREND.add(now, cpu=_LOAD.get("cpu_pct"), temp=_LOAD.get("temp_c"))
+    if now // 60 != _trend_at["slow"]:                  # these shell out: once a minute
+        _trend_at["slow"] = now // 60
+        mem, bat = await asyncio.gather(asyncio.to_thread(_sysinfo_memory),
+                                        asyncio.to_thread(_sysinfo_battery))
+        _TREND.add(now, mem=mem["used"] / mem["total"] * 100
+                   if mem["used"] is not None and mem["total"] else None,
+                   bat=bat["percent"],
+                   charging=bat["on_ac"] if bat["percent"] is not None else None)
+        _TREND.save()                                   # tens of KB; a restart loses a minute at most
 
 
 def _sysinfo_battery():
@@ -10539,29 +10566,31 @@ def _sysinfo_disk():
 
 
 def _sysinfo_memory():
-    total = None
-    used = None
+    """Memory in use, split the way Activity Monitor does: what apps hold, what the
+    system has wired, and what is compressed. The rest is free or file cache the
+    system hands back on demand, so it does not count as used."""
+    out = {"total": None, "used": None}
     try:
-        total = int(subprocess.run(["sysctl", "-n", "hw.memsize"],
-                                    capture_output=True, text=True,
-                                    timeout=3).stdout.strip())
+        out["total"] = int(subprocess.run(["sysctl", "-n", "hw.memsize"],
+                                          capture_output=True, text=True,
+                                          timeout=3).stdout.strip())
     except Exception:
         pass
     try:
         vm = subprocess.run(["vm_stat"], capture_output=True, text=True,
                              timeout=3).stdout
         m = re.search(r"page size of (\d+) bytes", vm)
-        pagesize = int(m.group(1)) if m else 4096
-        def _pages(label):
-            mm = re.search(re.escape(label) + r"\s*(\d+)\.", vm)
-            return int(mm.group(1)) if mm else 0
-        active = _pages("Pages active:")
-        wired = _pages("Pages wired down:")
-        compressor = _pages("Pages occupied by compressor:")
-        used = (active + wired + compressor) * pagesize
+        size = int(m.group(1)) if m else 4096
+
+        def _bytes(label):
+            return int(re.search(re.escape(label) + r":\s*(\d+)\.", vm).group(1)) * size
+        parts = {"apps": max(0, _bytes("Anonymous pages") - _bytes("Pages purgeable")),
+                 "wired": _bytes("Pages wired down"),
+                 "compressed": _bytes("Pages occupied by compressor")}
+        out.update(parts, used=sum(parts.values()))
     except Exception:
         pass
-    return {"total": total, "used": used}
+    return out
 
 
 def _sysinfo_cpu():
@@ -10720,6 +10749,7 @@ async def api_sysinfo(request):
             "battery": _sysinfo_battery(),
             "disk": _sysinfo_disk(),
             "memory": _sysinfo_memory(),
+            "trend": _TREND.payload(),
             "cpu": _sysinfo_cpu(),
             "host": {
                 "hostname": hostname,
@@ -11045,6 +11075,7 @@ async def main(connection):
     asyncio.create_task(_grow_janitor())       # never leave a pane maximized with nobody watching
     asyncio.create_task(_geometry_janitor())   # re-pin window width if pane cols drift off PANE_COLS
     _kick_history()                            # warm the history cache so first open is instant
+    _TREND.load()
     asyncio.create_task(_load_sampler())       # background CPU/GPU/thermal snapshot for /api/sysinfo
     asyncio.create_task(_bg_sampler())         # which chats still have a background shell alive
     asyncio.create_task(usage_suggest.notify_loop())  # spare-usage push, at most once per 6h
