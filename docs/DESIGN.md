@@ -89,7 +89,8 @@ that isn't yours through `esc()`.
   project colours: red means "needs you", and orange vanishes on the body.
 - State is the dot beside the name, as in the list: green working, red needs you,
   none when idle. Time and background work are quiet text, not chips.
-- The context arc stays grey until 75%, then amber, then red from 90%.
+- The platform he stands on is his context bar: grey until 75%, then amber, then red
+  from 90%. It stays put while he moves.
 
 ## Behaviour
 
