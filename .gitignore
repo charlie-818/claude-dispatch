@@ -29,6 +29,9 @@ vapid_public.txt
 .sign_queue.tmp
 .sign_panes.json
 .sign_panes.tmp
+# Which chats are pinned
+.pins.json
+.pins.tmp
 # Audit + runtime logs
 audit.log
 *.log

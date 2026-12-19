@@ -1115,6 +1115,12 @@
   .trash.on{opacity:1;transform:scale(1)}
   .trash.hot{border-color:var(--red);border-style:solid;color:#2a0606;
     background:var(--red);transform:scale(1.14)}
+  /* the pin target sits in the middle, between the trash and the + */
+  .trash.pindrop{left:50%;margin-left:-27px;color:var(--fg2);border-color:var(--line2)}
+  .trash.pindrop.hot{color:var(--bg);background:var(--fg);border-color:var(--fg)}
+  .pindrop svg{width:22px;height:22px}
+  .pindrop .slash{display:none}
+  .pindrop.un .slash{display:inline}
 
   /* List view: the same panes as plain rows, newest message first — for when
      the yard is too busy to scan. Same --bg as the header so the two read as
@@ -1156,11 +1162,17 @@
   /* gist on the left, the background note right-aligned under icon + time */
   .yl-mid{display:flex;align-items:baseline;gap:10px;margin:2px 0 0 18px}
   .yl-mid .yl-sum{flex:1;min-width:0;margin:0}
-  .yl-mid:has(.yl-sum:empty):not(:has(.yl-bg.on)):not(:has(.yl-x.on)){display:none}
+  /* pin: always there, outlined until used. A pinned row has no ✕ at all. */
+  .yl-pin{flex:none;display:flex;align-items:center;justify-content:flex-end;
+    width:32px;height:32px;margin:-9px 0 -9px auto;color:var(--dimmer);align-self:center}
+  .yl-pin svg{width:13px;height:13px}
+  .yl-pin:active{color:var(--fg)}
+  .yl.pinned .yl-pin{color:var(--fg)}
+  .yl.pinned .yl-pin svg{fill:currentColor}
   /* quick kill: a small ✕ under the time, only on a chat with nothing still
      running behind it. Same 32px hit circle trick as the deliverable icon. */
   .yl-x{flex:none;display:none;align-items:center;justify-content:flex-end;
-    width:32px;height:32px;margin:-9px 0 -9px auto;border-radius:50%;
+    width:32px;height:32px;margin:-9px 0 -9px -10px;border-radius:50%;
     font:600 9px var(--ui);color:var(--dimmer);align-self:center}
   .yl-x.on{display:flex}
   .yl-x:active{color:var(--red)}
@@ -1205,6 +1217,9 @@
   .critter.doomed .clawd .shade{fill:#a83a32}
   .critter .stage{position:relative;width:64px;height:58px}
   .critter.ended{opacity:.32;filter:grayscale(.7)}
+  .cpin{position:absolute;right:7px;top:3px;display:none;color:var(--fg)}
+  .cpin svg{width:13px;height:13px;fill:currentColor}
+  .critter.pinned .cpin{display:block}
 
   /* Context arc: the same half-hoop rising from his feet, but it used to be
      CLIPPED — the 20px-tall box sliced the top off in mid-air. The box is tall
@@ -1802,6 +1817,7 @@
     <div id="yard-list" role="list"></div>
     <div id="yard-status" class="quiet"><span class="dots"><i></i><i></i><i></i></span></div>
     <div class="trash" id="trash" aria-hidden="true">✕</div>
+    <div class="trash pindrop" id="pindrop" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/><path class="slash" d="M3 3l18 18"/></svg></div>
     <button class="fab" id="fab" onclick="spawnSession()" title="new session"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg></button>
     <button class="fab fab2" id="ideasfab" onclick="openIdeasSheet()" title="ideas" style="display:none">
       <span class="material-symbols-rounded" aria-hidden="true">lightbulb</span>
@@ -2845,7 +2861,7 @@ const buzz = n => { if (localStorage.getItem('haptics') === '0') return;
 let PENDING_PANE = '';
 let LIMITS = null;
 function renderFleet(rows){
-  rows = reconcileCodexSettings(rows);
+  rows = holdPins(reconcileCodexSettings(rows));
   SESSIONS = rows;
   // the usage screen reads the same live rows, so repaint it in place
   if (document.getElementById('s-usage').classList.contains('on')) renderUsage();
@@ -2873,6 +2889,37 @@ function renderFleet(rows){
   else { st.style.display = 'none'; }
   syncCritters(rows);
   if (yardListing()) renderYardList(rows);
+}
+
+/* ── pins ──────────────────────────────────────────────
+   A pinned chat leads the list and nothing here can end it until it is unpinned.
+   The server keeps the pins and does the refusing (pins.py); this only draws them.
+   A tap shows at once, and PINNING holds it until frames built before it are gone. */
+const PIN_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/>'
+    + '<path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>';
+const PINNING = new Map();          // uuid -> {on, until}
+function holdPins(rows){
+  rows.forEach(r => {
+    const h = PINNING.get(r.uuid);
+    if (!h) return;
+    if (Date.now() > h.until) PINNING.delete(r.uuid); else r.pinned = h.on;
+  });
+  return rows;
+}
+async function setPin(uuid, on){
+  const r = (SESSIONS || []).find(x => x.uuid === uuid);
+  if (!r) return;
+  buzz(14);
+  PINNING.set(uuid, {on, until: Infinity}); renderFleet(SESSIONS);
+  try {
+    await post('/api/pin', {uuid, on});
+    PINNING.set(uuid, {on, until: Date.now() + 1500});
+    toast(`${r.name} ${on ? 'pinned' : 'unpinned'}`);
+  } catch(e){
+    PINNING.set(uuid, {on: !on, until: 0});
+    SESSIONS.forEach(x => { if (x.uuid === uuid) x.pinned = !on; });
+    renderFleet(SESSIONS); toast(String(e.message), true);
+  }
 }
 
 /* ── list view ─────────────────────────────────────────
@@ -2928,12 +2975,12 @@ function pumpGist(){
    repaint never flickers, and only a real change of order moves anything. */
 function renderYardList(rows){
   const el = document.getElementById('yard-list');
-  // Running chats (green dot) lead; chats with only background agents still out
+  // Pinned chats lead, then running ones (green dot); chats with only background agents still out
   // come next, above ones that just finished. Shells don't count — a dev server
   // left up would pin its row forever.
   const list = [...(rows || SESSIONS)].map(r => ({r, t: lastMsg(r),
       bg: stateOf(r) === 'working' ? 2 : bgWait(r).agents > 0 ? 1 : 0}))
-    .sort((a, b) => b.bg - a.bg || b.t - a.t || a.r.name.localeCompare(b.r.name));
+    .sort((a, b) => !!b.r.pinned - !!a.r.pinned || b.bg - a.bg || b.t - a.t || a.r.name.localeCompare(b.r.name));
   const have = new Map([...el.children].map(n => [n.dataset.u, n]));
   list.forEach(({r, t}, i) => {
     let n = have.get(r.uuid); have.delete(r.uuid);
@@ -2945,12 +2992,15 @@ function renderYardList(rows){
         + '<span class="material-symbols-rounded" aria-hidden="true"></span></span>'
         + '<span class="yl-when"></span></div>'
         + '<div class="yl-mid"><div class="yl-sum"></div><span class="yl-bg"></span>'
+        + `<span class="yl-pin" role="button" tabindex="0">${PIN_SVG}</span>`
         + '<span class="yl-x" role="button" tabindex="0" aria-label="end session">✕</span></div>'
         + '<div class="yl-need"></div>'
         + '<div class="yl-act"></div>';
     }
     const st = stateOf(r);
-    n.className = 'yl ' + st;
+    n.className = 'yl ' + st + (r.pinned ? ' pinned' : '');
+    const pn = n.querySelector('.yl-pin');
+    pn.setAttribute('aria-label', r.pinned ? 'unpin chat' : 'pin chat');
     n.querySelector('.yl-name').textContent = r.name;
     n.querySelector('.yl-when').textContent = agoShort(t);
     wantGist(r, t);
@@ -2975,8 +3025,9 @@ function renderYardList(rows){
     bgEl.classList.toggle('on', !!bgTxt);
     // Quick-kill ✕: only when nothing is running — no turn in flight, no
     // background agent, shell or workflow — so it can't cut off live work.
+    // Never on a pinned chat.
     n.querySelector('.yl-x').classList.toggle('on',
-      st !== 'working' && !w.agents && !w.shells && !wfRunning(r));
+      !r.pinned && st !== 'working' && !w.agents && !w.shells && !wfRunning(r));
     // Deliverable icon: only touched when it actually changes, so a row that
     // never gets one never flickers on a fleet poll.
     const dv = r.deliv, dvEl = n.querySelector('.yl-deliv');
@@ -3026,20 +3077,27 @@ function setYardView(list){
   try { localStorage.setItem('yardView', list ? 'list' : 'yard'); } catch(e){}
   if (list) renderYardList();
 }
+function togglePinRow(pn){
+  const row = pn.closest('.yl');
+  setPin(row.dataset.u, !row.classList.contains('pinned'));
+}
 function toggleYardView(){ buzz(8); setYardView(!yardListing()); }
 document.getElementById('yard-list').addEventListener('click', e => {
   const dv = e.target.closest('.yl-deliv');
   if (dv){ e.stopPropagation(); openDeliverable(dv); return; }
+  const pn = e.target.closest('.yl-pin');
+  if (pn){ e.stopPropagation(); togglePinRow(pn); return; }
   const x = e.target.closest('.yl-x');
   if (x){ e.stopPropagation(); askKillRow(x.closest('.yl').dataset.u); return; }
   const c = e.target.closest('.yl'); if (c) openSession(c.dataset.u);
 });
 document.getElementById('yard-list').addEventListener('keydown', e => {
   if (e.key !== 'Enter' && e.key !== ' ') return;
-  const dv = e.target.closest('.yl-deliv'), x = e.target.closest('.yl-x');
-  if (!dv && !x) return;
+  const dv = e.target.closest('.yl-deliv'), x = e.target.closest('.yl-x'), pn = e.target.closest('.yl-pin');
+  if (!dv && !x && !pn) return;
   e.preventDefault(); e.stopPropagation();
-  if (x) askKillRow(x.closest('.yl').dataset.u); else openDeliverable(dv);
+  if (pn) togglePinRow(pn);
+  else if (x) askKillRow(x.closest('.yl').dataset.u); else openDeliverable(dv);
 });
 try { if (localStorage.getItem('yardView') === 'list') setYardView(true); } catch(e){}
 
@@ -3985,7 +4043,8 @@ function spawnCritter(s){
      <div class="bubble"></div>
      <div class="ctag"><span class="nm"></span></div>
      <div class="wtimer"></div>
-     <div class="cwait"></div>`;
+     <div class="cwait"></div>
+     <div class="cpin">${PIN_SVG}</div>`;
   el.onclick = () => tapClawd(CRITTERS.get(s.uuid));
   document.getElementById('yard').appendChild(el);
   const c = {
@@ -4008,18 +4067,20 @@ function spawnCritter(s){
 /* ── drag a clawd into the trash to end his session ────
    Press and hold picks him up (a plain tap still opens the pane); the bin only
    appears once you are actually holding one, and the drop asks before killing —
-   closing a pane cannot be undone. */
+   closing a pane cannot be undone. The pin target shows up with it; a pinned
+   clawd gets only that one, to unpin him, and no bin. */
 const HOLD_MS = 400;
 let dragEndedAt = 0;
 
-function overTrash(x, y){
-  const r = document.getElementById('trash').getBoundingClientRect();
+function overTrash(x, y, id = 'trash'){
+  const r = document.getElementById(id).getBoundingClientRect();
   const cx = r.left + r.width/2, cy = r.top + r.height/2;
   return Math.hypot(x - cx, y - cy) < r.width/2 + 26;   // generous for thumbs
 }
 
 function attachDrag(c){
-  const el = c.el, trash = document.getElementById('trash');
+  const el = c.el, trash = document.getElementById('trash'), pin = document.getElementById('pindrop');
+  let pinned = false;                              // as he was when picked up
   let hold = null, sx = 0, sy = 0, on = false;
   let lmx = 0, lmy = 0, lmt = 0, fvx = 0, fvy = 0;   // recent pointer velocity, for the fling
 
@@ -4040,7 +4101,9 @@ function attachDrag(c){
       on = true; c.drag = true; c._fling = false; buzz(30);
       lmx = sx; lmy = sy; lmt = Date.now(); fvx = fvy = 0;
       el.classList.add('dragging');
-      trash.classList.add('on');
+      pinned = !!c.s.pinned;
+      trash.classList.toggle('on', !pinned);
+      pin.classList.toggle('un', pinned); pin.classList.add('on');
       try { el.setPointerCapture(e.pointerId); } catch(_){}
       place(sx, sy);
     }, HOLD_MS);
@@ -4057,7 +4120,10 @@ function attachDrag(c){
     fvx = (e.clientX - lmx) / d; fvy = (e.clientY - lmy) / d;
     lmx = e.clientX; lmy = e.clientY; lmt = t;
     place(e.clientX, e.clientY);
-    const hot = overTrash(e.clientX, e.clientY);
+    const hot = !pinned && overTrash(e.clientX, e.clientY);
+    const onPin = overTrash(e.clientX, e.clientY, 'pindrop');
+    if (onPin !== pin.classList.contains('hot')) buzz(onPin ? 18 : 6);
+    pin.classList.toggle('hot', onPin);
     trash.classList.toggle('hot', hot);
     if (hot !== el.classList.contains('doomed')) buzz(hot ? 18 : 6);
     el.classList.toggle('doomed', hot);
@@ -4069,9 +4135,10 @@ function attachDrag(c){
     on = false; c.drag = false; dragEndedAt = Date.now();
     c.tx = c.ty = null;                    // dropped here — don't walk back to the old spot
     el.classList.remove('dragging', 'doomed');
-    trash.classList.remove('on', 'hot');
+    trash.classList.remove('on', 'hot'); pin.classList.remove('on', 'hot');
     if (e.type === 'pointercancel') return;
-    if (overTrash(e.clientX, e.clientY)){ askKill(c); return; }
+    if (overTrash(e.clientX, e.clientY, 'pindrop')){ setPin(c.uuid, !pinned); return; }
+    if (!pinned && overTrash(e.clientX, e.clientY)){ askKill(c); return; }
     // released in the open: hand him the flick's momentum so he skids to a stop
     const K = 16.7, cap = 15;                          // px/ms → px/frame, clamped
     if (Date.now() - lmt > 90){ fvx = fvy = 0; }       // a held-still release is not a throw
@@ -4109,12 +4176,13 @@ function askKill(c){
    ticks off) — NOT when the chat was started: a chat opened this morning that is
    still being driven is not stale, one left idle since lunch is. The button
    carries its own count, so the number is visible before the tap, and the server
-   re-derives the list at kill time rather than trusting this one. */
+   re-derives the list at kill time rather than trusting this one. Pinned chats
+   are never counted and never ended. */
 const REAP_H = 3;
 const reapClock = r => r.work_since || r.mtime || 0;
 function staleRows(rows){
   const cut = Date.now()/1000 - REAP_H * 3600;
-  return (rows || []).filter(r => reapClock(r) && reapClock(r) <= cut);
+  return (rows || []).filter(r => !r.pinned && reapClock(r) && reapClock(r) <= cut);
 }
 function paintReap(rows){
   const b = document.getElementById('reap');
@@ -4349,7 +4417,7 @@ function tick(t){
     const moving = Math.abs(c.vx) + Math.abs(c.vy) > 0.05;
     const resting = st === 'idle' && Math.abs(c.vx) + Math.abs(c.vy) < 0.03;
     const cls = 'critter p-' + c.prov + ' ' + st + (c.facing < 0 ? ' left' : '')
-              + (resting ? ' resting' : '') + (c._pet ? ' petting' : '');
+              + (resting ? ' resting' : '') + (c._pet ? ' petting' : '') + (s.pinned ? ' pinned' : '');
     if (cls !== c._cls){ c.el.className = cls; c._cls = cls; }
     const scl = 'stage' + (moving && st !== 'waiting' ? ' walk' : '')
                         + (st === 'waiting' ? ' hop' : '');

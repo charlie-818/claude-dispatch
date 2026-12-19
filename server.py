@@ -48,6 +48,7 @@ import iterm2
 from aiohttp import web
 
 import auth
+import pins
 import signing
 import connlog
 import frequent_prompts
@@ -4035,6 +4036,7 @@ async def build_fleet():
         rows += [r for r in _FLEET_CACHE if r["uuid"] not in have]
     else:
         _FLEET_CACHE = rows
+    pins.mark(rows)
     # anything blocked on a human answer outranks everything else
     rows.sort(key=lambda r: (0 if r.get("prompt") else 1,
                              {"working": 0, "idle": 1, "ended": 2}.get(r["state"], 3),
@@ -5050,10 +5052,14 @@ async def api_key(request):
     job = await s.async_get_variable("jobName") or ""
     # never type into a plain shell by accident — but identify the pane by its
     # Claude UI, not by jobName, which is often a child (caffeinate, bash, git)
-    if not is_agent_pane(uuid, job, await pane_text(s)):
+    screen = await pane_text(s)
+    if not is_agent_pane(uuid, job, screen):
         return web.json_response(
             {"error": f"pane is running {job!r} and shows no agent UI — refusing"},
             status=403)
+    why = pins.key_refused(uuid, k, screen)
+    if why:
+        return web.json_response({"error": why}, status=409)
     await s.async_send_text(KEYS[k])
     return web.json_response({"ok": True, "sent": k})
 
@@ -5123,6 +5129,9 @@ async def api_send(request):
     submit = bool(body.get("submit", True))
     if not text.strip():
         return web.json_response({"error": "empty"}, status=400)
+    why = pins.text_refused(uuid, text)
+    if why:
+        return web.json_response({"error": why}, status=409)
     s = (await all_sessions()).get(uuid)
     if not s:
         return web.json_response({"error": "no such pane"}, status=404)
@@ -5980,12 +5989,30 @@ async def api_kill(request):
         return web.json_response({"error": "no such pane"}, status=404)
     err = await kill_pane(uuid, s)
     if err:
-        return web.json_response({"error": err}, status=500)
+        return web.json_response({"error": err}, status=409 if pins.has(uuid) else 500)
     return web.json_response({"ok": True, "uuid": uuid})
+
+
+@writes("pin")
+async def api_pin(request):
+    """Pin a chat to the top of the main page, or unpin it. See pins.py."""
+    d = request.get("_body") or {}
+    uuid, on = str(d.get("uuid") or "").upper(), d.get("on")
+    if not uuid or not isinstance(on, bool):
+        return web.json_response({"error": "need a uuid and on: true or false"}, status=400)
+    if on and uuid not in await all_sessions():
+        return web.json_response({"error": "no such pane"}, status=404)
+    try:
+        pins.put(uuid, on)
+    except OSError as e:
+        return web.json_response({"error": f"could not save the pin: {e.strerror or e}"}, status=500)
+    return web.json_response({"ok": True, "uuid": uuid, "pinned": on})
 
 
 async def kill_pane(uuid, session):
     """Quit one agent and close its pane. Returns an error string, or None."""
+    if pins.has(uuid):
+        return pins.REFUSED
     try:
         await session.async_send_text("\x03")    # interrupt whatever is running
         await asyncio.sleep(0.2)
@@ -6032,7 +6059,7 @@ async def api_reap(request):
     killed, failed = [], []
     for r in sorted(rows, key=reap_clock):
         last = reap_clock(r)
-        if not last or last > cutoff:
+        if not last or last > cutoff or pins.has(r["uuid"]):
             continue
         s = sessions.get(r["uuid"])
         if not s:
@@ -10587,6 +10614,7 @@ async def main(connection):
     app.router.add_get("/api/browse", api_browse)
     app.router.add_post("/api/mkdir", api_mkdir)
     app.router.add_post("/api/kill", api_kill)
+    app.router.add_post("/api/pin", api_pin)
     app.router.add_post("/api/claude-account", api_claude_account)
     app.router.add_post("/api/reap", api_reap)
     app.router.add_post("/api/effort", api_effort)
