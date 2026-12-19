@@ -23,6 +23,7 @@ import shutil
 import subprocess
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 HOME = os.path.expanduser("~")
 STATE = pathlib.Path(__file__).resolve().parent / ".storage.json"
@@ -59,8 +60,18 @@ DEV_DIRS = ["~/.cache", "~/.npm", "~/.npm-packages", "~/.cargo", "~/.rustup", "~
             "~/.android", "~/.docker", "~/.local", "~/.bun", "~/.foundry", "~/.vscode", "~/.cursor",
             "~/.codex", "~/.grok", "~/Library/Developer", "~/Library/Android", "~/Library/Python",
             "~/Library/Caches", "/opt/homebrew", "/Library/Developer"]
-APP_DATA = ["~/Library/Application Support", "~/Library/Containers", "~/Library/Group Containers",
-            "/Library/Application Support"]
+APP_DATA = ["~/Library/Application Support", "/Library/Application Support"]
+# macOS guards these with a permission dialog on the Mac's own screen, and the process
+# that touched them hangs until someone answers it. Never walk into them: their size
+# ends up in the "private folders" row.
+PRIVATE = {"Desktop", "Documents", "Downloads", "Movies", "Music", "Pictures"}
+PRIVATE_LIB = {"Accounts", "Application Scripts", "Biome", "Calendars", "CloudStorage", "Contacts",
+               "Containers", "Cookies", "Daemon Containers", "Group Containers", "HomeKit", "Mail",
+               "Messages", "Metadata", "Mobile Documents", "Photos", "Reminders", "Safari",
+               "Suggestions"}
+# the same guard, on media folders that sit deeper (~/Library/Caches/com.apple.Music)
+PRIVATE_NAMES = ["com.apple.Music*", "com.apple.TV*", "com.apple.iTunes*", "com.apple.AMP*"]
+STALL = 120                             # seconds without one line from du = it is stuck
 
 _lock = threading.Lock()
 _job = {"kind": None, "step": "", "error": None, "done": None}
@@ -81,14 +92,38 @@ def measure(roots, want):
     roots, want, out = [r for r in roots if os.path.isdir(r)], set(want) | set(roots), {}
     if not roots:
         return out
-    with subprocess.Popen(["nice", "-n", "10", "du", "-xk", *roots], stdout=subprocess.PIPE,
+    last, stuck = [time.monotonic()], []
+
+    def watch(p):
+        while p.poll() is None:
+            if time.monotonic() - last[0] > STALL:
+                stuck.append(1)
+                p.kill()
+                return
+            time.sleep(1)
+
+    with subprocess.Popen(["nice", "-n", "10", "du", "-xk",
+                           *[a for n in PRIVATE_NAMES for a in ("-I", n)], *roots], stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL, text=True, errors="replace",
                           bufsize=1 << 20) as p:
+        threading.Thread(target=watch, args=(p,), daemon=True).start()
         for ln in p.stdout:
+            last[0] = time.monotonic()
             kb, _, path = ln.rstrip("\n").partition("\t")
             if path in want:
                 out[path] = int(kb) * 1024
+    if stuck:
+        raise RuntimeError("the disk scan got stuck; the Mac may be showing a permission dialog")
     return out
+
+
+def open_folders():
+    """The home folder's and ~/Library's folders, minus the ones macOS guards."""
+    def kids(d, skip):
+        return [e.path for e in os.scandir(d)
+                if e.is_dir(follow_symlinks=False) and e.name not in skip]
+    lib = os.path.join(HOME, "Library")
+    return kids(HOME, PRIVATE | {"Library"}) + (kids(lib, PRIVATE_LIB) if os.path.isdir(lib) else [])
 
 
 def inside(path, root):
@@ -358,19 +393,17 @@ def scan():
     data_paths = [c for d in APP_DATA
                   for c in glob.glob(os.path.join(os.path.expanduser(d), "*"))]
     dev_paths = [os.path.expanduser(d) for d in DEV_DIRS]
-    home_paths = [e.path for e in os.scandir(HOME) if e.is_dir(follow_symlinks=False)]
+    home_paths = open_folders()
     wt_paths = [w[0] for w in ctx["worktrees"] if not inside(w[0], TMP_ROOT)]
     dot = os.path.join(HOME, ".claude")
     want = {i["path"] for i in items}.union(app_paths, data_paths, dev_paths, home_paths,
                                            wt_paths, [dot, PROJECTS])
     outside = ["/Applications", TMP_ROOT, "/Library", "/opt/homebrew", "/private/var/folders",
                "/private/var/db"]
-    size = {}
-    side = threading.Thread(target=lambda: size.update(measure(outside, want)))
-    side.start()
-    home_sizes = measure([HOME], want)
-    side.join()
-    size.update(home_sizes)
+    with ThreadPoolExecutor(1) as side:
+        other_sizes = side.submit(measure, outside, want)
+        home_sizes = measure(home_paths, want)
+        size = {**other_sizes.result(), **home_sizes}
     _step("checking what is safe to clear")
     groups = {}
     for key, (title, note) in GROUPS.items():
@@ -410,7 +443,7 @@ def scan():
     files = {}
     for p, v in homes.items():
         base = os.path.basename(p)
-        if base in ("Library", "Applications", ".claude") or p in dev:
+        if base in ("Applications", ".claude") or inside(p, os.path.join(HOME, "Library")) or p in dev:
             continue
         files[_short(p)] = max(0, v - wt_in(p))
     projects = claude.get(PROJECTS, 0)
@@ -425,8 +458,7 @@ def scan():
         {"key": "apps", "title": "Applications", "items": _rows(
             {os.path.basename(p).removesuffix(".app"): v for p, v in apps.items()})},
         {"key": "appdata", "title": "App data", "items": _rows(
-            {os.path.basename(p) + (" (container)" if "ontainers" in p else ""): v
-             for p, v in data.items()})},
+            {os.path.basename(p): v for p, v in data.items()})},
         {"key": "dev", "title": "Developer tools & caches", "items": _rows(
             {_short(p): v for p, v in dev.items()})},
         {"key": "files", "title": "Projects & files", "items": _rows(files)},
@@ -444,7 +476,7 @@ def scan():
     sys_rows = _rows(known)
     gap = rest - sum(i["size"] for i in sys_rows)
     if gap > 0:
-        sys_rows.append({"name": "Photos, Mail, Messages and other private folders", "size": gap})
+        sys_rows.append({"name": "Documents, Downloads, Photos, Mail, other private folders", "size": gap})
         sys_rows.sort(key=lambda i: -i["size"])
     cats.append({"key": "system", "title": "macOS & other", "size": rest, "items": sys_rows})
     cats.sort(key=lambda c: -c["size"])

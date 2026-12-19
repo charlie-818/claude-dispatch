@@ -120,36 +120,20 @@
      hopping machines is a settings-shaped act, not something you do mid-glance.
      Each tailnet Mac is its own origin (own passkey/cookie), so picking one
      just navigates there. */
-  .devlist{display:flex;flex-direction:column;gap:6px}
-  .devrow{display:flex;align-items:center;gap:9px;padding:11px 12px;
-    border:1px solid var(--line2);border-radius:var(--r);background:var(--panel3);
-    cursor:pointer;color:var(--fg);font:600 13px var(--ui)}
-  .devrow:active{background:var(--panel2)}
-  .devrow.cur{border-color:var(--line);background:none}
+  .devrow{cursor:pointer}
   .devrow[aria-disabled=true]{cursor:default}
-  .devrow.off{color:var(--dim)}
-  .devrow .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  /* The global .tag pill is smaller than the wake/sleep button it sits next to;
-     match their box so "here" and "sleep" read as the same kind of thing. */
-  .devrow .tag{font:600 9.5px var(--mono);letter-spacing:.06em;color:var(--dimmer);
-    text-transform:uppercase;padding:5px 10px;border-radius:3px}
-  .devrow.cur .tag{color:var(--green)}
-  /* Peer charge level. Mono so the digits don't jiggle between probes; the
-     colour comes from the same batColor the hero ring uses. */
-  .devrow .devbat{flex:none;font:600 11px var(--mono);letter-spacing:.02em;
-    display:flex;align-items:center;gap:3px}
+  .devrow.off .s-name{color:var(--dim)}
+  /* Peer charge level. Mono so the digits don't jiggle between probes. */
+  .devrow .devbat{flex:none;font:13px var(--mono);display:flex;align-items:center;gap:4px}
   .devrow .devbat.ac::before{content:'';width:5px;height:5px;border-radius:50%;
     background:currentColor}
-  .devrow .host{display:block;font:400 10px var(--mono);color:var(--dimmer)}
   /* An asleep peer we know how to wake gets a button rather than a dead row —
      tapping the row itself would only navigate to a host that isn't answering. */
-  .devrow .devbtn{flex:none;margin-left:2px;padding:5px 10px;
-    font:600 9.5px var(--mono);letter-spacing:.06em;text-transform:uppercase;
-    color:var(--blue);background:none;border:1px solid var(--line2);
-    border-radius:3px;cursor:pointer}
+  .devrow .devbtn{flex:none;padding:6px 10px;font:700 11px var(--ui);color:var(--blue);
+    background:var(--panel3);border:1px solid var(--line2);border-radius:var(--r);cursor:pointer}
   .devrow .devbtn:active{background:var(--panel2)}
-  /* sleep is the quiet counterpart to wake: same pill, without the blue pull */
-  .devrow .devbtn.sleep{color:var(--dimmer)}
+  /* sleep is the quiet counterpart to wake: same button, without the blue pull */
+  .devrow .devbtn.sleep{color:var(--dim)}
   /* waking takes tens of seconds (magic packet, then the machine actually
      coming up) — pulse for the whole wait so it never looks hung */
   .devrow .devbtn[disabled]{color:var(--dimmer);cursor:default;
@@ -1467,14 +1451,33 @@
      list-type sections (Diagnostics, Settings) via .sys-sec.rule. */
   .sys-sec{margin-bottom:28px}
   .sys-sec.rule{border-top:1px solid var(--line);padding-top:20px}
-  .sys-disclosure-toggle{display:flex;align-items:center;justify-content:space-between;
-    width:100%;padding:0;margin:0;border:0;background:none;color:inherit;text-align:left;
-    cursor:pointer}
-  .sys-disclosure-toggle .sys-h{margin:0}
-  .sys-disclosure-toggle::after{content:'+';color:var(--dimmer);font:20px/1 var(--mono)}
-  .sys-disclosure-toggle[aria-expanded="true"]::after{content:'−'}
-  .sys-disclosure-body{margin-top:12px}
-  .sys-subsec + .sys-subsec{border-top:1px solid var(--line);margin-top:20px;padding-top:20px}
+  /* One row shape for the whole page, the home list's: dot, name, dim caption,
+     value, chevron. What a row holds opens underneath it. */
+  .s-item + .s-item{border-top:1px solid var(--line)}
+  .s-row{display:flex;align-items:center;gap:11px;width:100%;min-height:44px;padding:11px 0;
+    border:0;background:none;color:inherit;text-align:left;
+    -webkit-tap-highlight-color:transparent}
+  button.s-row{cursor:pointer}
+  button.s-row:active{background:var(--panel)}
+  .s-dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--line2)}
+  .s-main{flex:1;min-width:0}
+  .s-name,.s-cap{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .s-name{font:600 14px/1.35 var(--ui);color:var(--fg)}
+  .s-cap{margin-top:2px;font:12px/1.4 var(--ui);color:var(--dim)}
+  .s-cap.wrap{white-space:normal}
+  .s-val{flex:none;font:13px var(--mono);color:var(--fg)}
+  .s-chev{flex:none;display:flex;color:var(--dim)}
+  .s-chev svg{width:14px;height:14px;transition:transform .15s}
+  [aria-expanded="true"] > .s-chev svg{transform:rotate(180deg)}
+  .s-chev.go svg{transform:rotate(-90deg)}
+  .s-row.danger .s-name{color:var(--red)}
+  .s-body{padding:0 0 14px 18px}
+  .s-body .sys-row{padding:4px 0}
+  .s-body .sys-row > span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;
+    white-space:nowrap}
+  .s-body .sys-row > span:last-child{flex:none}
+  .s-list .sys-h{margin-bottom:4px}
+  .s-row .tabdot{position:static;margin:0}
   .sys-h{font:700 10px var(--ui);letter-spacing:.13em;text-transform:uppercase;
     color:var(--dim);margin-bottom:12px}
   .sys-row{display:flex;align-items:center;justify-content:space-between;gap:10px;
@@ -1486,8 +1489,6 @@
   .sys-dot.on{background:var(--green)}
   .sys-dot.off{background:var(--red)}
   .sys-dots{display:inline-flex;flex-wrap:wrap;gap:14px}
-  .sys-toggle{display:flex;align-items:center;justify-content:space-between;
-    gap:10px;padding:6px 0;font:13px var(--ui);color:var(--fg2)}
   .sys-sw{position:relative;width:42px;height:24px;flex:none;border-radius:12px;
     background:var(--panel3);border:1px solid var(--line2);cursor:pointer}
   .sys-sw i{position:absolute;top:2px;left:2px;width:18px;height:18px;
@@ -1505,40 +1506,6 @@
   .sys-btn:disabled{opacity:.5;cursor:default}
   .sys-btn.danger{color:var(--red);border-color:rgba(255,107,97,.4)}
 
-  /* The four primary metrics share one flat 2×2 field. Hairlines separate
-     related values without turning each metric into its own card. */
-  .sys-grid{display:grid;grid-template-columns:1fr 1fr;gap:0;margin-bottom:28px}
-  .sys-cell{min-width:0;padding:16px 14px;background:none;border:0;
-    border-radius:0;overflow:hidden}
-  .sys-cell:nth-child(odd){border-right:1px solid var(--line)}
-  .sys-cell:nth-child(-n+2){border-bottom:1px solid var(--line)}
-  .sys-cell .sys-h{margin-bottom:10px}
-  .sys-cell-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
-  .sys-fix{width:24px;height:24px;margin:-5px -7px 5px 0;padding:4px;border:0;
-    border-radius:50%;background:transparent;color:var(--dimmer);cursor:pointer}
-  .sys-fix svg{display:block;width:16px;height:16px}
-  .sys-fix:active{background:var(--panel3);color:var(--fg)}
-  .sys-fix:disabled{opacity:.3;cursor:default}
-  .sys-hero{display:flex;align-items:center;gap:12px;min-width:0;height:52px}
-  .sk-cell .sk-line{margin:0}
-  .sk-cell > .sk-line:first-child{height:10px;margin-bottom:10px}
-  .sk-cell > .sk-line:last-child{margin-top:8px}
-  .sk-ring{flex:none;width:52px;height:52px;border-radius:50%;
-    border:5px solid var(--line2);box-sizing:border-box}
-  .sk-cell .sys-hero .sk-line{flex:1}
-  #sys-body .meter .top .sk-line{height:10px;display:block}
-  .sys-hero .sys-viz{flex:none;display:block}
-  .sys-big{font:700 clamp(22px, 7.4vw, 30px)/1 var(--mono);color:var(--fg);
-    white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}
-  .sys-big .sys-unit{font:600 .52em var(--mono);color:var(--dim);margin-left:2px}
-  /* one caption line, dim label text with mono values, ellipsised rather
-     than wrapped so every cell stays the same height */
-  .sys-cap{font:12px var(--ui);color:var(--dim);margin-top:8px;
-    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .sys-cap b{font-family:var(--mono);color:var(--fg);font-weight:400}
-  .sys-cap b.warn{color:var(--amber)}
-  .sys-cap b.bad{color:var(--red)}
-  .sys-cap b.good{color:var(--green)}
   /* ── storage ── */
   .st-head{display:flex;align-items:center;justify-content:space-between;min-height:28px;
     margin-bottom:12px}
@@ -1549,24 +1516,8 @@
   .st-bar{display:flex;gap:2px;height:18px;border-radius:2px;overflow:hidden;
     background:var(--line2);margin-bottom:8px}
   .st-bar i{display:block;min-width:2px}
-  .st-row{display:flex;align-items:center;gap:9px;width:100%;padding:10px 0;border:0;
-    background:none;color:var(--fg2);font:13px var(--ui);text-align:left;cursor:pointer;
-    -webkit-tap-highlight-color:transparent}
-  .st-row > span:nth-child(2){flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;
-    white-space:nowrap}
-  .st-row b{flex:none;font:13px var(--mono);color:var(--fg)}
-  .st-row svg,.st-clear svg{flex:none;width:14px;height:14px;color:var(--dim);
-    transition:transform .15s}
-  .st-row[aria-expanded="true"] svg{transform:rotate(180deg)}
-  .st-key{flex:none;width:8px;height:8px;border-radius:2px}
-  .st-sub{padding:0 0 10px 17px}
-  .st-sub .sys-row{padding:4px 0}
-  .st-sub .sys-row > span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;
-    white-space:nowrap}
-  .st-sub .sys-row > span:last-child{flex:none}
   .st-note{font:12px/1.45 var(--ui);color:var(--dim);margin:0 0 8px}
   .st-note.bad{color:var(--red)} .st-note.good{color:var(--green)}
-  .st-group + .st-group{border-top:1px solid var(--line)}
   .st-item{display:flex;align-items:center;gap:9px;width:100%;padding:8px 0;border:0;
     background:none;color:var(--fg2);font:12px var(--ui);text-align:left;cursor:pointer}
   .st-item > span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1576,7 +1527,6 @@
   .st-item[aria-checked="true"] i{background:var(--blue);border-color:var(--blue)}
   .st-item[aria-checked="false"]{opacity:.5}
   .st-list{max-height:44vh;overflow-y:auto;-webkit-overflow-scrolling:touch}
-  .rr{margin:8px 0 16px}
   .rr .sys-seg button{flex:1;padding:8px 0;min-width:0}
   .rr .sys-seg em{display:block;margin-top:2px;font:400 12px var(--mono);font-style:normal}
   .rr-list{margin:10px 0 2px;max-height:38vh;overflow-y:auto}
@@ -1697,7 +1647,6 @@
 
   .meter{margin-bottom:11px;min-width:0}
   .meter:last-child{margin-bottom:0}
-  #sys-body .meter{margin-bottom:14px}
   .meter .top{display:flex;justify-content:space-between;align-items:baseline;
     gap:8px;margin-bottom:5px}
   .meter .top .k{font:600 10px var(--ui);color:var(--dim);letter-spacing:.09em;
@@ -4627,7 +4576,9 @@ function connectFleet(){
 }
 
 /* The red dot on the auth tab: how many agents are waiting on the owner. */
+let AUTH_WAITING = 0;       // kept: the settings page rebuilds the dot
 function setAuthBadge(n){
+  AUTH_WAITING = n;
   ['authdot'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.classList.toggle('on', n > 0);
@@ -9059,10 +9010,8 @@ function showUsage(){
    One GET /api/sysinfo covers machine/battery/storage/memory/server/deps/push,
    and /api/devices feeds the Devices hop-list; the settings section below it is
    purely client-side (localStorage),
-   mirroring the same keys the rest of the app already reads. The page leads
-   with the four readings worth glancing at — charge, temperature, CPU,
-   storage — each with its own mark, and everything else is diagnostics in
-   plain rows underneath. */
+   mirroring the same keys the rest of the app already reads. Everything is
+   one row shape (sItem and friends); details and actions open under their row. */
 const fmtBytes = n => n == null ? '—'
   : n >= 1e9 ? (n/1e9).toFixed(1)+' GB' : (n/1e6).toFixed(0)+' MB';
 
@@ -9077,7 +9026,6 @@ function sysDur(s){
 }
 
 let SYS = null, sysTimer = null, SYS_AT = 0, _sysAgeTxt = '';
-let sysDetailsOpen = false;
 const SYS_EVERY = 15;          // seconds between /api/sysinfo polls
 function paintSysAge(){
   const el = document.getElementById('sys-age');
@@ -9138,36 +9086,13 @@ function batColor(bat){
   return 'var(--red)';
 }
 
-/* generic fill-bar colour: red past 90%, amber past 75%, else blue */
-
-
-/* A usage-page meter: caps label + bold mono value on one line, the tall
-   track under it, and an optional dim mono footnote — the same shape the
-   rate-limit cards use, so the two screens read as one. */
-/* Loading state drawn in the page's own shapes: the 2×2 gauge field (ring,
-   number, caption) and four meters under a Load header, so nothing jumps when
-   the real numbers land. */
+/* Loading state drawn in the page's own rows, so nothing jumps when the real
+   numbers land. */
 function skelSys(){
-  const cell = `<div class="sys-cell sk-cell">
-      <div class="sk-line w40"></div>
-      <div class="sys-hero"><span class="sk-ring"></span><div class="sk-line tall w60"></div></div>
-      <div class="sk-line w75"></div>
-    </div>`;
-  const meter = `<div class="meter">
-      <div class="top"><span class="sk-line w40"></span><span class="sk-line" style="width:44px"></span></div>
-      <div class="track tall"></div>
-    </div>`;
-  return `<div class="sys-grid">${cell.repeat(4)}</div>
-    <div class="sys-sec"><div class="sys-h">Load</div>${meter.repeat(4)}</div>`;
-}
-
-function sysMeter(label, value, pctFill, color, foot){
-  const w = pctFill == null ? 0 : Math.max(0, Math.min(100, pctFill));
-  return `<div class="meter">
-    <div class="top"><span class="k">${esc(label)}</span><b>${esc(value)}</b></div>
-    <div class="track tall"><i style="width:${w}%;background:${color}"></i></div>
-    ${foot ? `<div class="mbot"><div class="pace">${foot}</div></div>` : ''}
-  </div>`;
+  const row = `<div class="s-item"><div class="s-row"><span class="s-dot"></span>
+    <span class="s-main"><div class="sk-line w40"></div></span></div></div>`;
+  return ['This Mac', 'Storage', 'Settings'].map((t, i) =>
+    `<div class="sys-sec s-list${i ? ' rule' : ''}"><div class="sys-h">${t}</div>${row.repeat(4)}</div>`).join('');
 }
 
 function sysRow(label, value){
@@ -9180,36 +9105,50 @@ function sysDot(on, label){
   return `<span class="sys-dot ${on ? 'on' : 'off'}"></span>${label != null ? ' '+esc(label) : ''}`;
 }
 
-/* ── sys marks ─────────────────────────────────────────
-   One ring for all four hero metrics — battery, temperature, CPU, storage —
-   so a share of a whole, a position on a scale and a plain percentage all
-   read the same way: a --line track, one filled stroke in a status hue,
-   round cap, no text inside. The number sits beside it, in mono. */
-const clamp01 = v => Math.max(0, Math.min(1, v));
-
-function sysRing(pct, color){
-  const size = 52, sw = 5, R = (size - sw) / 2, C = 2 * Math.PI * R;
-  const p = pct == null ? 0 : clamp01(pct / 100);
-  return `<svg class="sys-viz" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true">
-    <circle cx="${size/2}" cy="${size/2}" r="${R}" fill="none" stroke="var(--line)" stroke-width="${sw}"/>
-    ${p > 0 ? `<circle cx="${size/2}" cy="${size/2}" r="${R}" fill="none" stroke="${color}" stroke-width="${sw}"
-      stroke-linecap="round" transform="rotate(-90 ${size/2} ${size/2})"
-      stroke-dasharray="${(C * p).toFixed(1)} ${C.toFixed(1)}"/>` : ''}
-  </svg>`;
-}
-
 const SYS_ACTION_PROMPTS = {
   battery: 'Diagnose and reduce energy drain on this Mac. Spawn an agent to investigate and implement safe fixes, verify the results, and avoid destructive actions.',
   temperature: 'Diagnose and safely lower this Mac’s temperature. Spawn an agent to investigate and implement safe fixes, verify the results, and avoid destructive actions.',
   cpu: 'Diagnose and safely reduce CPU use on this Mac. Spawn an agent to investigate and implement safe fixes, verify the results, and avoid destructive actions.',
 };
-const SYS_FIX_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5 5L3 18v3h3l6.7-6.7a4 4 0 0 0 5-5l-2.4 2.4-3-3 2.4-2.4Z"/></svg>';
-const SYS_ACTION_LABELS = {battery:'Reduce energy drain', temperature:'Lower Mac temperature', cpu:'Reduce CPU usage', storage:'Free storage'};
+const SYS_ACTION_LABELS = {battery: 'Ask an agent to reduce energy drain', temperature: 'Ask an agent to cool it down',
+  cpu: 'Ask an agent to reduce CPU use', storage: 'Ask an agent to free space'};
 
 function sysActionButton(kind){
-  const label = SYS_ACTION_LABELS[kind];
-  return `<button class="sys-fix" type="button" onclick="startSysAction('${kind}', this)" aria-label="${label}" title="${label}">${SYS_FIX_ICON}</button>`;
+  return `<button class="sys-btn" type="button" onclick="startSysAction('${kind}', this)">${SYS_ACTION_LABELS[kind]}</button>`;
 }
+
+/* ── settings rows ─────────────────────────────────────
+   s.name and s.cap are plain text unless they come in as `html`. A row with a
+   body opens in place; `go` marks one that leads to another screen. */
+const SYS_OPEN = new Set();
+const S_CHEV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>';
+const sText = (name, cap) => `<span class="s-main"><span class="s-name">${esc(name)}</span>${
+  cap ? `<span class="s-cap">${esc(cap)}</span>` : ''}</span>`;
+function sItem({key, color, name, cap = '', val = '', body}){
+  const open = SYS_OPEN.has(key);
+  return `<div class="s-item" data-k="${key}"><button class="s-row" aria-expanded="${open}" onclick="toggleSysItem('${key}')">
+      ${color ? `<span class="s-dot" style="background:${color}"></span>` : ''}${sText(name, cap)}
+      ${val ? `<span class="s-val">${val}</span>` : ''}<span class="s-chev">${S_CHEV}</span></button>
+    ${open ? `<div class="s-body">${body()}</div>` : ''}</div>`;
+}
+function sAction(name, cap, onclick, {danger = false, go = false, extra = '', id = ''} = {}){
+  return `<div class="s-item"><button class="s-row${danger ? ' danger' : ''}"${id ? ` id="${id}"` : ''} onclick="${onclick}">
+    ${sText(name, cap)}${extra}${go ? `<span class="s-chev go">${S_CHEV}</span>` : ''}</button></div>`;
+}
+function sSwitch(name, cap, id, onclick){
+  return `<div class="s-item"><button class="s-row" role="switch" onclick="${onclick}">${
+    sText(name, cap)}<span class="sys-sw" id="${id}"><i></i></span></button></div>`;
+}
+function sChoice(name, id, buttons){
+  return `<div class="s-item"><div class="s-row">${sText(name)}<div class="sys-seg" id="${id}">${buttons}</div></div></div>`;
+}
+function toggleSysItem(k){
+  if (SYS_OPEN.has(k)) SYS_OPEN.delete(k); else SYS_OPEN.add(k);
+  ST.arm = null; buzz(8);
+  if (k.startsWith('st-')) paintStorage(); else renderSys();
+}
+/* Same severity steps as the limit meters, but quiet when all is well. */
+const loadColor = p => p == null ? 'var(--line2)' : p >= 90 ? 'var(--red)' : p >= 75 ? 'var(--amber)' : 'var(--green)';
 
 async function startSysAction(kind, btn){
   if (btn.disabled) return;
@@ -9245,153 +9184,84 @@ function renderSys(){
   paintSysAge();
   const body = document.getElementById('sys-body');
   if (!SYS){ body.innerHTML = skelSys(); return; }
-  const s = SYS;
-  const bat = s.battery || {};
-  const disk = s.disk || {};
-  const mem = s.memory || {};
-  const cpu = s.cpu || {};
-  const server = s.server || {};
-  const deps = s.deps || {};
-  const push = s.push || {};
-  const ld = s.load || {};
+  const s = SYS, bat = s.battery || {}, mem = s.memory || {}, cpu = s.cpu || {};
+  const server = s.server || {}, deps = s.deps || {}, push = s.push || {}, ld = s.load || {};
 
-  // ── battery
   const noBat = bat.present === false;
-  const batC = batColor(bat);
-  const batPct = noBat ? null : bat.percent;
-  const batCapMain = noBat ? 'no battery'
-    : bat.state === 'charging' ? 'charging'
-    : bat.state === 'charged' ? 'charged'
-    : bat.state === 'discharging' ? (bat.remaining ? `${esc(bat.remaining)} left` : 'on battery')
-    : bat.state === 'ac' ? 'on AC' : '—';
-  const batCap = batCapMain;
-
-  // ── temperature. The sensor is the battery gas gauge's, the only one a
-  // non-root process can read, so it is labelled as the pack and never as a
-  // die reading it is not.
-  const tC = ld.temp_c;
-  const tCol = tempColor(tC);
-  const tRingPct = tC == null ? null : clamp01((tC - 20) / (60 - 20)) * 100;
-  const throttled = ld.thermal === 'throttled';
-  const tCap = throttled ? `<b class="bad">throttled ${esc(ld.cpu_limit)}%</b>` : '';
-
-  // ── cpu
-  const cpuPct = ld.cpu_pct;
-  const cpuCol = cpuPct == null ? 'var(--dim)' : limitColor(cpuPct);
-  const memPct = (mem.total && mem.used != null) ? Math.round(mem.used / mem.total * 100) : null;
-  const swapPct = (ld.swap_total && ld.swap_used != null)
-    ? Math.round(ld.swap_used / ld.swap_total * 100) : null;
-  const cpuCap = `${cpu.cores ?? '—'} cores`;
-
-  // ── storage
-  const diskPct = (disk.total && disk.used != null) ? Math.round(disk.used / disk.total * 100) : null;
-  const diskCol = diskPct == null ? 'var(--dim)' : limitColor(diskPct);
-  const diskCap = disk.free != null ? `${fmtBytes(disk.free)} free` : '—';
+  const batCap = noBat ? 'On AC power'
+    : bat.state === 'charging' ? 'Charging' : bat.state === 'charged' ? 'Charged'
+    : bat.state === 'ac' ? 'On AC power'
+    : bat.state === 'discharging' ? (bat.remaining ? `${bat.remaining} left` : 'On battery') : '';
+  const cpuPct = ld.cpu_pct, tC = ld.temp_c, throttled = ld.thermal === 'throttled';
+  const memPct = mem.total && mem.used != null ? Math.round(mem.used / mem.total * 100) : null;
+  const ok = server.iterm;
+  const subs = push.subscribers ?? 0;
 
   // the page repaints on a timer: keep the place in any open list
   const lists = () => body.querySelectorAll('.st-list,.rr-list');
   const tops = [...lists()].map(l => l.scrollTop);
   body.innerHTML = `
-    <div class="sys-grid">
-      <div class="sys-cell">
-        <div class="sys-cell-head"><div class="sys-h">Battery</div>${sysActionButton('battery')}</div>
-        <div class="sys-hero">
-          ${sysRing(batPct, noBat ? 'var(--dim)' : batC)}
-          <div class="sys-big" style="color:${noBat ? 'var(--dim)' : batC}">${noBat ? 'AC' : (batPct != null ? Math.round(batPct) + '<span class="sys-unit">%</span>' : '—')}</div>
-        </div>
-        <div class="sys-cap">${batCap}</div>
-      </div>
-      <div class="sys-cell">
-        <div class="sys-cell-head"><div class="sys-h">Temperature</div>${sysActionButton('temperature')}</div>
-        <div class="sys-hero">
-          ${sysRing(tRingPct, tCol)}
-          <div class="sys-big" style="color:${tCol}">${tC != null ? tC.toFixed(1) + '<span class="sys-unit">°C</span>' : '—'}</div>
-        </div>
-        <div class="sys-cap">${tCap}</div>
-      </div>
-      <div class="sys-cell">
-        <div class="sys-cell-head"><div class="sys-h">CPU</div>${sysActionButton('cpu')}</div>
-        <div class="sys-hero">
-          ${sysRing(cpuPct, cpuCol)}
-          <div class="sys-big" style="color:${cpuCol}">${cpuPct != null ? cpuPct.toFixed(0) + '<span class="sys-unit">%</span>' : '—'}</div>
-        </div>
-        <div class="sys-cap">${cpuCap}</div>
-      </div>
-      <div class="sys-cell">
-        <div class="sys-cell-head"><div class="sys-h">Storage</div>${sysActionButton('storage')}</div>
-        <div class="sys-hero">
-          ${sysRing(diskPct, diskCol)}
-          <div class="sys-big" style="color:${diskCol}">${diskPct != null ? diskPct + '<span class="sys-unit">%</span>' : '—'}</div>
-        </div>
-        <div class="sys-cap">${diskCap}</div>
-      </div>
+    <div class="sys-sec s-list">
+      <div class="sys-h">This Mac</div>
+      ${sItem({key: 'battery', color: noBat ? 'var(--green)' : batColor(bat), name: 'Battery', cap: batCap,
+        val: noBat ? 'AC' : bat.percent != null ? Math.round(bat.percent) + '%' : '—',
+        body: () => sysActionButton('battery')})}
+      ${sItem({key: 'cpu', color: loadColor(cpuPct), name: 'CPU',
+        cap: throttled ? `Throttled to ${ld.cpu_limit}%` : cpu.cores ? `${cpu.cores} cores` : '',
+        val: cpuPct != null ? cpuPct.toFixed(0) + '%' : '—',
+        body: () => sysActionButton('cpu')})}
+      ${sItem({key: 'memory', color: loadColor(memPct), name: 'Memory',
+        cap: mem.used != null ? `${fmtBytes(mem.used)} of ${fmtBytes(mem.total)}` : '',
+        val: memPct != null ? memPct + '%' : '—',
+        body: () => (ld.mem_free_pct != null ? sysRow('available', ld.mem_free_pct + '%') : '')
+          + sysRow('swap', ld.swap_total ? `${fmtBytes(ld.swap_used)} of ${fmtBytes(ld.swap_total)}` : '—')})}
+      ${tC != null ? sItem({key: 'temperature', color: tempColor(tC), name: 'Temperature', cap: 'Battery sensor',
+        val: tC.toFixed(1) + '°C', body: () => sysActionButton('temperature')}) : ''}
     </div>
 
-    <div class="sys-sec">
-      <div class="sys-h">Load</div>
-      ${sysMeter('RAM', mem.used != null ? fmtBytes(mem.used) : '—', memPct,
-        memPct == null ? 'var(--dim)' : limitColor(memPct),
-        `<b>${mem.total != null ? fmtBytes(mem.total) : '—'}</b>` + (ld.mem_free_pct != null ? `<span class="pc-sep">·</span><b>${ld.mem_free_pct}%</b> free` : ''))}
-      ${sysMeter('Swap', ld.swap_total ? fmtBytes(ld.swap_used) : '—', swapPct,
-        swapPct == null ? 'var(--dim)' : limitColor(swapPct),
-        ld.swap_total ? `<b>${fmtBytes(ld.swap_total)}</b>` : '')}
-    </div>
+    <div class="sys-sec s-list rule" id="sys-storage">${storageHTML()}</div>
 
-    <div class="sys-sec rule" id="sys-storage">${storageHTML()}</div>
-
-    <div class="sys-sec rule" id="sys-devices"${devListHTML() ? '' : ' hidden'}>
-      <div class="sys-h">Devices</div>
-      <div class="devlist" id="sys-devlist">${devListHTML()}</div>
-    </div>
-    <div class="sys-sec rule" id="sys-details">
-      <button class="sys-disclosure-toggle" type="button" aria-expanded="${sysDetailsOpen}" aria-controls="sys-details-body" onclick="toggleSysDetails()">
-        <span class="sys-h">Diagnostics &amp; settings</span>
-      </button>
-      <div class="sys-disclosure-body" id="sys-details-body"${sysDetailsOpen ? '' : ' hidden'}>
-        <div class="sys-subsec">
-          <div class="sys-h">Diagnostics</div>
-        ${sysRow('server', `up ${sysDur(server.uptime)} · ${esc(server.sha ?? '—')}`)}
-        ${sysRow('iTerm2', sysDot(!!server.iterm, server.iterm ? 'connected' : 'disconnected'))}
-        ${sysRow('panes', esc(server.panes ?? '—'))}
-        <div class="sys-toggle"><span>push</span>
-          <span style="display:flex;align-items:center;gap:10px">
-            <span style="font:13px var(--mono);color:var(--fg)">${push.configured ? 'on' : 'off'} · ${push.subscribers ?? 0} subscriber${(push.subscribers ?? 0) === 1 ? '' : 's'}</span>
-            <div class="sys-sw" id="sys-sw-push" onclick="sysTogglePush()"><i></i></div>
-          </span>
-        </div>
-        ${sysRow('agents', sysDots([['claude', deps.claude], ['codex', deps.codex], ['grok', deps.grok]]))}
-        ${sysRow('tools', sysDots([['whisper', deps.whisper], ['ffmpeg', deps.ffmpeg], ['tailscale', deps.tailscale]]))}
-        </div>
-        <div class="sys-subsec">
-          <div class="sys-h">Settings</div>
-      <div class="sys-toggle"><span>default agent</span>
-        <div class="sys-seg" id="sys-seg-agent">
-          ${['claude','codex','grok'].map(a =>
-            `<button data-a="${a}" onclick="setSysAgent('${a}')">${esc(AGENT_LABEL[a] || a)}</button>`).join('')}
-        </div></div>
-      <div class="sys-toggle"><span>terminal</span>
-        <div class="sys-seg" id="sys-seg-fit">
-          <button data-m="1" onclick="setSysFit(1)">wrap</button>
-          <button data-m="0" onclick="setSysFit(0)">fit</button>
-        </div></div>
-      <div class="sys-toggle"><span>chips open by default</span>
-        <div class="sys-sw" id="sys-sw-chips" onclick="toggleSysChips()"><i></i></div></div>
-      <div class="sys-toggle"><span>haptics</span>
-        <div class="sys-sw" id="sys-sw-haptics" onclick="toggleSysHaptics()"><i></i></div></div>
-      <div class="sys-toggle"><span>mute Mac</span>
-        <div class="sys-sw" id="sys-sw-mute" onclick="toggleSysMute()"><i></i></div></div>
-        </div>
-      </div>
-    </div>
-    <div class="sys-sec">
+    <div class="sys-sec s-list rule">
+      <div class="sys-h">Chats</div>
       <div id="sys-resume">${resumeHTML()}</div>
-      <button class="sys-btn danger" onclick="sysSleepNow()">Sleep Mac now</button>
-      <button class="sys-btn" onclick="showAuth()">Auth &amp; integrations<i class="tabdot" id="authdot"></i></button>
-      <button class="sys-btn" onclick="hardReload()">Hard reload</button>
-      <button class="sys-btn" onclick="sysClearCaches()">Clear caches &amp; unregister SW</button>
-      <button class="sys-btn danger" onclick="sysLogout()">Log out</button>
+      ${sChoice('New chats use', 'sys-seg-agent', ['claude','codex','grok'].map(a =>
+        `<button data-a="${a}" onclick="setSysAgent('${a}')">${esc(AGENT_LABEL[a] || a)}</button>`).join(''))}
+      ${sChoice('Terminal text', 'sys-seg-fit', `<button data-m="1" onclick="setSysFit(1)">wrap</button>
+        <button data-m="0" onclick="setSysFit(0)">fit</button>`)}
+      ${sSwitch('Show shortcut chips', '', 'sys-sw-chips', 'toggleSysChips()')}
+    </div>
+
+    <div class="sys-sec s-list rule">
+      <div class="sys-h">Phone &amp; sound</div>
+      ${sSwitch('Notifications', push.configured ? `${subs} device${subs === 1 ? '' : 's'} subscribed` : 'Not set up on this Mac',
+        'sys-sw-push', 'sysTogglePush()')}
+      ${sSwitch('Haptics', '', 'sys-sw-haptics', 'toggleSysHaptics()')}
+      ${sSwitch('Mute Mac', '', 'sys-sw-mute', 'toggleSysMute()')}
+    </div>
+
+    <div class="sys-sec s-list rule" id="sys-devices"${devListHTML() ? '' : ' hidden'}>
+      <div class="sys-h">Devices</div>
+      <div id="sys-devlist">${devListHTML()}</div>
+    </div>
+
+    <div class="sys-sec s-list rule">
+      <div class="sys-h">Dispatch</div>
+      ${sItem({key: 'server', color: ok ? 'var(--green)' : 'var(--red)', name: 'Server',
+        cap: ok ? `Up ${sysDur(server.uptime)}` : 'iTerm2 disconnected',
+        body: () => sysRow('version', esc(server.sha ?? '—'))
+          + sysRow('iTerm2', sysDot(!!ok, ok ? 'connected' : 'disconnected'))
+          + sysRow('panes', esc(server.panes ?? '—'))
+          + sysRow('agents', sysDots([['claude', deps.claude], ['codex', deps.codex], ['grok', deps.grok]]))
+          + sysRow('tools', sysDots([['whisper', deps.whisper], ['ffmpeg', deps.ffmpeg], ['tailscale', deps.tailscale]]))})}
+      ${sAction('Auth & integrations', 'Keys and requests from agents', 'showAuth()',
+        {go: true, extra: '<i class="tabdot" id="authdot"></i>'})}
+      ${sAction('Reload app', 'Get the newest version', 'hardReload()')}
+      ${sAction('Reset app cache', 'If the app looks stuck or out of date', 'sysClearCaches()')}
+      ${sAction('Sleep Mac', 'Dispatch is unreachable until it wakes', 'sysSleepNow()', {danger: true})}
+      ${sAction('Log out', '', 'sysLogout(this)', {danger: true})}
     </div>`;
   lists().forEach((l, i) => l.scrollTop = tops[i] || 0);
+  setAuthBadge(AUTH_WAITING);
   paintSysSettings();
   syncSysMute();
 }
@@ -9411,6 +9281,8 @@ function paintSysSettings(){
   if (swPush) swPush.classList.toggle('on', document.getElementById('bell')?.classList.contains('on'));
   const swMute = document.getElementById('sys-sw-mute');
   if (swMute) swMute.classList.toggle('on', !!sysMuted);
+  document.querySelectorAll('#sys-body [role=switch]').forEach(b =>
+    b.setAttribute('aria-checked', b.querySelector('.sys-sw').classList.contains('on')));
 }
 
 /* Mac output mute lives on the server's machine, not in localStorage — read it
@@ -9446,12 +9318,15 @@ const RR = {open: false, data: null, minutes: 60, busy: false, error: ''};
 const rrLabel = m => m < 1440 ? `${m / 60}h` : `${m / 1440}d`;
 const rrIn = m => ((RR.data && RR.data.chats) || []).filter(c => c.age <= m * 60);
 function resumeHTML(){
-  const head = `<button class="sys-btn" style="margin-top:0" aria-expanded="${RR.open}" onclick="toggleResume()">Resume recent chats</button>`;
-  if (!RR.open) return head;
-  if (RR.error) return head + `<div class="rr"><p class="st-note bad">${esc(RR.error)}</p></div>`;
-  if (!RR.data) return head + `<div class="rr"><p class="st-note">counting chats${DOTS}</p></div>`;
+  return `<div class="s-item"><button class="s-row" aria-expanded="${RR.open}" onclick="toggleResume()">
+      ${sText('Resume recent chats', 'Reopen chats that have closed')}<span class="s-chev">${S_CHEV}</span></button>
+    ${RR.open ? `<div class="s-body" style="padding-left:0">${resumeBody()}</div>` : ''}</div>`;
+}
+function resumeBody(){
+  if (RR.error) return `<p class="st-note bad">${esc(RR.error)}</p>`;
+  if (!RR.data) return `<p class="st-note">counting chats${DOTS}</p>`;
   const list = rrIn(RR.minutes), mid = list.filter(c => c.mid_task).length;
-  return head + `<div class="rr">
+  return `<div class="rr">
     <div class="sys-seg">${RR.data.periods.map(m => `<button class="${m === RR.minutes ? 'on' : ''}"
       onclick="pickResume(${m})"${RR.busy ? ' disabled' : ''}>${rrLabel(m)}<em>${rrIn(m).length}</em></button>`).join('')}</div>
     ${list.length ? `<div class="rr-list">${list.map(c => `<div class="sys-row"><span>${esc(c.name)}</span>
@@ -9503,10 +9378,9 @@ async function sysResumeRecent(){
    Where the disk went, then what can be cleared right here. Clearing is limited
    to what the server's scan marked safe; anything else goes to an agent, which
    has to ask before it deletes. */
-const ST = {d: null, open: new Set(), skip: new Set(), arm: null, armT: 0, timer: null, seen: 0, msg: ''};
+const ST = {d: null, skip: new Set(), arm: null, armT: 0, timer: null, seen: 0, msg: ''};
 const ST_HUES = {claude: 'var(--c-orange)', apps: 'var(--c-blue)', appdata: 'var(--cyan)',
                  dev: 'var(--violet)', files: 'var(--green)', system: 'var(--dimmer)'};
-const ST_CHEV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>';
 const stPicked = g => g.items.filter(i => !ST.skip.has(i.id));
 const stSum = items => items.reduce((a, i) => a + i.size, 0);
 function storageHTML(){
@@ -9519,21 +9393,12 @@ function storageHTML(){
     : ST.msg ? `<p class="st-note good">${esc(ST.msg)}</p>` : '';
   if (!s) return head + note + `<p class="st-note">${busy
     ? 'First scan takes about two minutes. You can leave this page.' : 'No scan yet.'}</p>`;
-  const cats = s.categories.map(c => {
-    const open = ST.open.has(c.key);
-    return `<button class="st-row" aria-expanded="${open}" onclick="toggleStorage('${c.key}')">
-        <span class="st-key" style="background:${ST_HUES[c.key]}"></span><span>${esc(c.title)}</span>
-        <b>${fmtBytes(c.size)}</b>${ST_CHEV}</button>
-      ${open ? `<div class="st-sub">${c.items.map(i => sysRow(i.name, fmtBytes(i.size))).join('')}
-        ${c.key === 'system' ? '' : `<button class="sys-btn" onclick="storageAgent('${c.key}', this)">Ask an agent to free space here</button>`}
-      </div>` : ''}`;}).join('');
+  const cats = s.categories.map(c => sItem({key: 'st-' + c.key, color: ST_HUES[c.key], name: c.title,
+    val: fmtBytes(c.size), body: () => c.items.map(i => sysRow(i.name, fmtBytes(i.size))).join('')
+      + (c.key === 'system' ? '' : `<button class="sys-btn" onclick="storageAgent('${c.key}', this)">Ask an agent to free space here</button>`)})).join('');
   const groups = Object.entries(s.groups).map(([k, g]) => {
-    const open = ST.open.has('g-' + k), pick = stPicked(g), size = stSum(pick);
-    const kept = g.kept.filter(x => x.why !== 'gone');
-    return `<div class="st-group"><button class="st-row" aria-expanded="${open}" onclick="toggleStorage('g-${k}')">
-        <span class="st-key" style="background:${g.items.length ? 'var(--green)' : 'var(--line2)'}"></span>
-        <span>${esc(g.title)}</span><b>${fmtBytes(g.size)}</b>${ST_CHEV}</button>
-      ${open ? `<div class="st-sub"><p class="st-note">${esc(g.note)}</p>
+    const pick = stPicked(g), kept = g.kept.filter(x => x.why !== 'gone');
+    return sItem({key: 'st-g-' + k, name: g.title, val: fmtBytes(g.size), body: () => `<p class="st-note">${esc(g.note)}</p>
         <div class="st-list" data-g="${k}">${g.items.map(i => `<button class="st-item" role="checkbox"
           aria-checked="${!ST.skip.has(i.id)}" onclick="skipStorage('${i.id}')" title="${esc(i.where)}">
           <i>✓</i><span>${esc(i.name)}</span><b>${fmtBytes(i.size)}</b></button>`).join('')}</div>
@@ -9541,16 +9406,18 @@ function storageHTML(){
           `${fmtBytes(x.size)} ${esc(x.why)}`).join(', ')}.</p>` : ''}
         ${g.items.length ? `<button class="sys-btn danger" onclick="clearStorage('${k}')"${
           busy || !pick.length ? ' disabled' : ''}>${ST.arm === k
-            ? `Tap again to delete ${fmtBytes(size)} for good`
-            : `Clear ${fmtBytes(size)}${pick.length < g.items.length ? ` (${pick.length} of ${g.items.length})` : ''}`}</button>` : ''}
-      </div>` : ''}</div>`;}).join('');
+            ? `Tap again to delete ${fmtBytes(stSum(pick))} for good`
+            : `Clear ${fmtBytes(stSum(pick))}${pick.length < g.items.length ? ` (${pick.length} of ${g.items.length})` : ''}`}</button>` : ''}`});
+  }).join('');
+  const total = Object.values(s.groups).reduce((a, g) => a + g.size, 0);
+  const disk = (SYS && SYS.disk) || {};
   return head + note + `<div class="st-bar" aria-hidden="true">${s.categories.map(c =>
       `<i style="width:${(c.size / s.total * 100).toFixed(2)}%;background:${ST_HUES[c.key]}"></i>`).join('')}</div>
-    <p class="st-note">${fmtBytes(s.used)} used of ${fmtBytes(s.total)}</p>
+    <p class="st-note">${fmtBytes(disk.free ?? s.free)} free of ${fmtBytes(s.total)}</p>
     ${cats}
-    <div class="sys-subsec" style="border-top:1px solid var(--line);margin-top:10px;padding-top:18px">
-      <div class="sys-h" style="margin-bottom:4px">Can clear now · ${
-        fmtBytes(Object.values(s.groups).reduce((a, g) => a + g.size, 0))}</div>${groups}</div>`;
+    <div class="sys-h" style="margin-top:22px">Can clear now · ${fmtBytes(total)}</div>
+    ${groups}
+    ${sysActionButton('storage')}`;
 }
 function paintStorage(){
   const el = document.getElementById('sys-storage');
@@ -9587,10 +9454,6 @@ async function scanStorage(){
   ST.msg = ''; ST.arm = null;
   try { await post('/api/storage/scan', {}); } catch(e){ toast(String(e.message), true); return; }
   loadStorage(false);
-}
-function toggleStorage(k){
-  if (ST.open.has(k)) ST.open.delete(k); else ST.open.add(k);
-  ST.arm = null; buzz(8); paintStorage();
 }
 function skipStorage(id){
   if (ST.skip.has(id)) ST.skip.delete(id); else ST.skip.add(id);
@@ -9654,14 +9517,6 @@ function toggleSysHaptics(){
   paintSysSettings();
   navigator.vibrate && navigator.vibrate(8);   // direct — buzz() would honor the flag we just flipped off
 }
-function toggleSysDetails(){
-  sysDetailsOpen = !sysDetailsOpen;
-  const button = document.querySelector('#sys-details .sys-disclosure-toggle');
-  const body = document.getElementById('sys-details-body');
-  if (!button || !body) return;
-  button.setAttribute('aria-expanded', String(sysDetailsOpen));
-  body.hidden = !sysDetailsOpen;
-}
 async function sysTogglePush(){ await toggleNotify(); paintSysSettings(); }
 
 async function sysClearCaches(){
@@ -9672,8 +9527,17 @@ async function sysClearCaches(){
   } catch(e){}
   location.reload();
 }
-async function sysLogout(){
+let logoutArm = 0;
+async function sysLogout(btn){
   buzz(12);
+  // a row is easier to brush than a button was, so the first tap only arms it
+  if (Date.now() - logoutArm > 4000){
+    logoutArm = Date.now();
+    const n = btn.querySelector('.s-name');
+    n.textContent = 'Tap again to log out';
+    setTimeout(() => { n.textContent = 'Log out'; }, 4000);
+    return;
+  }
   try { await post('/auth/logout', {}); } catch(e){}
   location.reload();
 }
@@ -10378,10 +10242,8 @@ function devListHTML(){
   if(!DEVICES || DEVICES.length < 2) return '';
   return DEVICES.map(d => {
     const cur = d.self;
-    const cls = 'devrow' + (cur ? ' cur on' : (d.online ? '' : ' off'));
-    /* Only "here" earns a tag. An asleep peer already carries a wake button,
-       which says "offline" more usefully than the word does. */
-    const tag = cur ? 'here' : '';
+    const cls = 's-row devrow' + (cur ? ' cur on' : (d.online ? '' : ' off'));
+    const state = cur ? 'This one' : d.online ? 'Online' : 'Offline';
     /* A machine we know how to manage gets one control, and which one depends
        on where it is: asleep → wake it to use Dispatch; awake → sleep it, so a
        laptop isn't left spending battery once you're done with it. */
@@ -10403,10 +10265,11 @@ function devListHTML(){
           ? `<button class="devbtn sleep" data-host="${_esc(d.host)}" onclick="sleepDevice(event,this)">sleep</button>`
           : `<button class="devbtn" data-host="${_esc(d.host)}" onclick="wakeDevice(event,this)">wake</button>`)
       : '';
-    return `<div class="${cls}" data-url="${_esc(d.url||('https://'+d.host))}" data-self="${cur?1:0}"`
+    return `<div class="s-item"><div class="${cls}" data-url="${_esc(d.url||('https://'+d.host))}" data-self="${cur?1:0}"`
       + `${cur?' aria-disabled="true"':''} onclick="pickDevice(this)">`
-      + `<span class="nm">${_esc(d.name)}<span class="host">${_esc(d.host)}</span></span>`
-      + `${badge}${tag ? `<span class="tag">${_esc(tag)}</span>` : ''}${wake}</div>`;
+      + `<span class="s-dot"${d.online || cur ? ' style="background:var(--green)"' : ''}></span>`
+      + sText(d.name, `${state} · ${d.host}`) + `${badge}${wake}`
+      + `${cur ? '' : `<span class="s-chev go">${S_CHEV}</span>`}</div></div>`;
   }).join('');
 }
 /* Repaint in place: a probe finishing while the system page is open updates the

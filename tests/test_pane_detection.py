@@ -1931,7 +1931,7 @@ def test_codex_initial_prompt_uses_bracketed_paste(monkeypatch):
 
 def test_system_metric_actions_use_prompted_spawn_and_pending_pane():
     source = (srv.HERE / "static" / "index.html").read_text()
-    assert source.count("${sysActionButton('") == 4
+    assert source.count("sysActionButton('") == 4
     assert "initial_prompt: kind === 'storage' ? storagePrompt() : SYS_ACTION_PROMPTS[kind]})" in source
     assert "Delete nothing until I approve the list." in source
     assert "PENDING_PANE = r.uuid" in source
@@ -2033,10 +2033,8 @@ def test_dashboard_navigation_uses_material_symbols_and_flat_chrome():
     assert ".tabbar button.cur{color:var(--blue)}" in source
     assert "border-top-color:var(--blue)" not in source
     assert "box-shadow:0 0 0 2px var(--bg)" in source
-    assert ".sys-grid{display:grid;grid-template-columns:1fr 1fr;gap:0;" in source
-    assert ".sys-cell{min-width:0;padding:16px 14px;background:none;border:0;" in source
-    assert '<span class="sys-unit">°C</span>' in source
-    assert "<s>°C</s>" not in source
+    assert ".s-row{display:flex;align-items:center;gap:11px;width:100%;min-height:44px;" in source
+    assert "sys-grid" not in source and "sys-cell" not in source
 
 
 def test_grok_prompt_is_hoisted_above_faded_pane():

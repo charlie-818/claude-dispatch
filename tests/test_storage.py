@@ -175,3 +175,18 @@ def test_a_worktree_path_never_reaches_the_phone_as_a_path_to_send(home, monkeyp
     items = st.state()["scan"]["groups"]["builds"]["items"]
     assert items and all("path" not in i for i in items)
     json.dumps(st.state())
+
+
+def test_scan_stays_out_of_folders_macos_guards(tmp_path, monkeypatch):
+    for d in ("code", "Documents", "Music", "Library/Caches", "Library/Mail", "Library/Containers"):
+        (tmp_path / d).mkdir(parents=True)
+    monkeypatch.setattr(st, "HOME", str(tmp_path))
+    assert sorted(os.path.relpath(p, tmp_path) for p in st.open_folders()) == ["Library/Caches", "code"]
+
+
+def test_a_stuck_disk_walk_ends_in_an_error(tmp_path, monkeypatch):
+    real = subprocess.Popen
+    monkeypatch.setattr(st, "STALL", 0.2)
+    monkeypatch.setattr(st.subprocess, "Popen", lambda args, **kw: real(["sleep", "30"], **kw))
+    with pytest.raises(RuntimeError, match="stuck"):
+        st.measure([str(tmp_path)], [])
