@@ -1450,7 +1450,7 @@
   /* Settings: a short menu of rounded blocks; each row opens its own page. */
   .sys-back{flex:none;display:flex;align-items:center;justify-content:center;width:44px;height:44px;
     margin:-8px -8px -8px -12px;padding:0;border:0;background:none;color:var(--fg);cursor:pointer}
-  .sys-back[hidden],#sys-logo[hidden]{display:none}
+  .sys-back[hidden],.logo[hidden]{display:none}
   .sys-back svg{width:24px;height:24px}
   .s-block{background:var(--panel);border-radius:var(--r3);padding:2px 14px;margin-bottom:18px}
   .s-block > .sys-btn{margin:10px 0 12px}
@@ -1612,15 +1612,6 @@
   .hs:active{color:var(--fg)}
   /* blue marks the live choice here exactly as it does in the tab bar below */
   .hs.on{background:var(--panel3);color:var(--blue)}
-  /* Usage source tabs — segmented control sitting under the status bar so
-     the meters/charts below swap in place. Horizontal swipe on this screen
-     cycles Grok → Claude → Codex the same way tapping these does. */
-  .usorts{flex:none;display:flex;gap:3px;height:40px;background:var(--panel);
-    border:1px solid var(--line2);border-radius:var(--r3);padding:3px;margin:9px 12px 10px}
-  .acct-tabs{margin:0 0 10px;height:34px}
-  .acct-tabs .hs{text-transform:none;letter-spacing:.02em}
-  .rl-head{display:flex;justify-content:space-between;align-items:baseline}
-  .acct-switch{margin:0 0 0 auto;padding:0;background:none;border:0;color:var(--dim,#888);font-size:12px;text-transform:none;letter-spacing:0;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
   #s-usage{touch-action:pan-y}
   #s-usage .tabbar{touch-action:manipulation}
   #s-usage.swiping{user-select:none}
@@ -1676,98 +1667,43 @@
   .hitems{margin:0 0 10px 2px;padding-left:14px;border-left:1px solid var(--line2)}
   .hitems .htitle{font-weight:500;color:var(--fg2)}
   .hgroup.open > .hrow .htitle{color:var(--blue)}
-  .usec{padding:14px 14px 0;min-width:0}
-  .usec h3{display:flex;justify-content:space-between;align-items:baseline;gap:8px;
-    font:700 10px var(--ui);color:var(--dim);letter-spacing:.13em;
-    text-transform:uppercase;margin:0 0 10px}
-  .usec h3 em{font-style:normal;color:var(--dimmer);letter-spacing:.04em}
-  .tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px;min-width:0}
-  .tile{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);
-    padding:10px 12px;min-width:0;overflow:hidden}
-  .tile .k{font:600 10px var(--ui);color:var(--dim);letter-spacing:.09em;
-    text-transform:uppercase}
-  .tile .v{font:700 20px/1.15 var(--mono);color:var(--fg);margin-top:4px;
-    overflow-wrap:anywhere}
-  .tile .s{font:11px/1.4 var(--mono);color:var(--dimmer);margin-top:2px;
-    overflow-wrap:anywhere}
-
-  .meter{margin-bottom:11px;min-width:0}
-  .meter:last-child{margin-bottom:0}
-  .meter .top{display:flex;justify-content:space-between;align-items:baseline;
-    gap:8px;margin-bottom:5px}
-  .meter .top .k{font:600 10px var(--ui);color:var(--dim);letter-spacing:.09em;
-    text-transform:uppercase;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .meter .top b{flex:none;font:700 14px var(--mono);color:var(--fg)}
-  .meter .rst{font:11px/1.4 var(--mono);color:var(--dimmer)}
-  /* burn-rate + reset line share one baseline row under the bar */
-  .meter .mbot{display:flex;align-items:baseline;justify-content:space-between;
-    gap:10px;margin-top:6px}
-  .meter .mbot:empty{display:none}
-  .pace{font:11px/1.4 var(--mono);color:var(--dim);white-space:nowrap}
-  .pace b{color:var(--fg);font-weight:700}
-  .pace .pc-sep{color:var(--line2);margin:0 5px}
-  .pace .pc-dim{color:var(--dimmer)}
-  .pace .pc-hot{color:var(--st-crit);font-weight:700}
-  .track{height:12px;border-radius:2px;background:var(--line2);overflow:hidden;
-    max-width:100%;box-sizing:border-box;flex:none}
-  .track i{display:block;height:100%;border-radius:2px;transition:width .5s}
-  .track.tall{height:18px;min-height:18px;max-height:18px}
-
-  /* 30-day spend bars — muted surface, brand blue, today accented */
-  .spendchart{background:var(--panel);border:1px solid var(--line);
-    border-radius:var(--r);padding:10px 12px 11px;margin-bottom:9px}
-  .spendchart .sc-head{display:flex;justify-content:space-between;align-items:baseline;
-    font:600 10px var(--ui);letter-spacing:.09em;text-transform:uppercase;
-    color:var(--dim);margin-bottom:9px}
-  .spendchart .sc-head b{font:700 13px var(--mono);color:var(--fg);letter-spacing:0;
-    text-transform:none}
-  .spendchart .sc-bars{display:flex;align-items:flex-end;gap:2px;height:52px}
-  .spendchart .sb{flex:1;min-width:0;border-radius:1.5px 1.5px 0 0;
-    background:var(--sb,var(--c-blue));opacity:.5}
-  .spendchart .sb-now{opacity:1}
-
-  /* running-agent cards — the headline of this screen, so they're roomy */
-  .agents{display:flex;flex-direction:column;gap:10px}
-  .ucard{background:var(--panel);border:1px solid var(--line);
-    border-left:4px solid var(--line2);border-radius:10px;padding:13px 14px;
-    cursor:pointer;min-width:0}
-  .ucard:active{background:var(--panel2)}
-  .ucard.working{border-left:1px solid var(--line)}
-  .ucard.waiting{border-left-color:var(--amber);
-    box-shadow:inset 0 0 0 1px rgba(255,194,51,.28);
-    background:linear-gradient(90deg,rgba(255,194,51,.10),transparent 55%),var(--panel)}
-  .ucard .hd{display:flex;align-items:center;gap:8px;margin-bottom:6px}
-  .ucard .nm{font:700 17px/1.2 var(--ui);color:var(--fg);flex:1;min-width:0;
-    overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .ucard .chip{flex:none;font:700 9px var(--ui);letter-spacing:.1em;
-    text-transform:uppercase;padding:3px 7px;border-radius:4px;
-    background:rgba(255,194,51,.16);color:var(--amber)}
-  .ucard.waiting .chip{background:var(--amber);color:#2a1206}
-  .ucard .age{flex:none;font:11px var(--mono);color:var(--dimmer)}
-  /* shares the .act class name with the answer bar's option buttons but is a
-     flat line of text inside the card — no floating-card shadow here */
-  .ucard .act{font:12.5px/1.4 var(--mono);color:var(--dim);margin:0 0 11px;
-    box-shadow:none;border-radius:var(--r);background:var(--panel3);
-    overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .ucard.waiting .act{color:var(--amber);white-space:normal;
-    font:600 14px/1.45 var(--ui)}
-  .ucard .ctxbar{display:flex;align-items:center;gap:9px;margin-bottom:12px}
-  .ucard .ctxbar .track{flex:1;height:11px}
-  .ucard .ctxbar b{flex:none;font:700 12px var(--mono);color:var(--fg)}
-  .ucard .ctxbar span{flex:none;font:10px var(--ui);letter-spacing:.06em;
-    text-transform:uppercase;color:var(--dim)}
-  /* one compact line: tokens · prompts · files · lines change */
-  .ucard .stats{font:11.5px/1.4 var(--mono);color:var(--dimmer);
-    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .ucard .stats b{color:var(--fg);font-weight:700}
-  .ucard .stats .add{color:var(--green)} .ucard .stats .del{color:var(--red)}
-  .ucard .foot{margin-top:10px;font:10.5px var(--mono);color:var(--dimmer);
-    overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .ucard .answer{margin-top:2px;font:700 11px var(--mono);color:var(--amber)}
-  .tiles.tri{grid-template-columns:repeat(3,1fr)}
-  .tiles.tri .tile{padding:9px 10px}
-  .tiles.tri .v{font-size:16px}
-  .unone{font:12px var(--ui);color:var(--dimmer);padding:10px 2px}
+  #usage-body{padding:22px 16px calc(env(safe-area-inset-bottom) + 28px)}
+  /* a block that is one big button into its page */
+  .u-tap{display:block;width:100%;border:0;color:var(--fg);text-align:left;cursor:pointer;
+    padding:14px;-webkit-tap-highlight-color:transparent}
+  .u-tap:active{background:var(--panel2)}
+  .u-head{display:flex;justify-content:space-between;gap:10px}
+  .u-head > span:last-child:not(:first-child){font-weight:400}
+  .u-win + .u-win{margin-top:18px}
+  .u-top{display:flex;align-items:baseline;justify-content:space-between;font:600 14px var(--ui)}
+  .u-top b{font:600 20px var(--ui);font-variant-numeric:tabular-nums}
+  .u-win .s-meter{display:block;width:100%;height:7px;margin:7px 0;border-radius:4px}
+  .u-win .s-meter i{border-radius:4px}
+  .u-sub{display:flex;justify-content:space-between;gap:10px;font:12px/1.4 var(--ui);color:var(--dim)}
+  .u-sub .warn{color:var(--amber)} .u-sub .bad{color:var(--red)}
+  .u-win.old .u-top b{color:var(--dim)}
+  .u-acct{padding:14px}
+  .u-acct .sys-row{padding:4px 0}
+  .u-acct .s-facts{padding:12px 0 0}
+  .u-trio{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+  .u-trio em{display:block;font:500 12px var(--ui);color:var(--dim)}
+  .u-trio b{display:block;margin:3px 0 1px;font:600 18px var(--ui);font-variant-numeric:tabular-nums}
+  .u-trio small{font:12px var(--ui);color:var(--dim)}
+  .u-bars{display:flex;align-items:flex-end;gap:3px;height:44px;margin-top:14px}
+  .u-bars i{flex:1;min-width:0;border-radius:2px;background:var(--blue);opacity:.4}
+  .u-bars i.none{background:var(--line2)}
+  .u-bars i.on{opacity:1}
+  .u-bars.big{height:110px;cursor:pointer}
+  .u-axis{display:flex;justify-content:space-between;margin-top:6px;font:11px var(--ui);color:var(--dim)}
+  .u-pick{display:flex;align-items:flex-end;justify-content:space-between;gap:10px}
+  .u-day{display:grid;grid-template-columns:1fr auto 84px;gap:10px;width:100%;padding:10px 0;border:0;
+    background:none;font:14px var(--ui);color:var(--fg);text-align:left;cursor:pointer}
+  .u-day + .u-day{border-top:1px solid var(--line)}
+  .u-day span{color:var(--dim);font-variant-numeric:tabular-nums}
+  .u-day b{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+  .u-day[aria-pressed="true"]{color:var(--blue)}
+  .s-cap.need{color:var(--amber)}
+  .u-foot{margin:0 14px;text-align:center}
 
   /* ── lock screen ───────────────────────────────────
      Covers everything until the passkey says otherwise. It is a cover, not a
@@ -1857,9 +1793,9 @@
 
 <div class="screen" id="s-usage">
   <header>
-    <div class="brand"><span class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><rect class="body" x="2.5" y="6.5" width="19" height="14" rx="4.5"/><rect class="body" x="5" y="2" width="2.6" height="5" rx="1.3"/><rect class="body" x="16.4" y="2" width="2.6" height="5" rx="1.3"/><rect class="eye" x="7.4" y="11" width="3.6" height="5" rx="1.4"/><rect class="eye" x="13" y="11" width="3.6" height="5" rx="1.4"/></svg></span>
-      <span class="wm">NOW</span></div>
-    <div class="meta" id="usage-age"></div>
+    <button class="sys-back" id="usage-back" onclick="window.history.back()" aria-label="back to usage" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg></button>
+    <div class="brand"><span class="logo" id="usage-logo"><svg viewBox="0 0 24 24" aria-hidden="true"><rect class="body" x="2.5" y="6.5" width="19" height="14" rx="4.5"/><rect class="body" x="5" y="2" width="2.6" height="5" rx="1.3"/><rect class="body" x="16.4" y="2" width="2.6" height="5" rx="1.3"/><rect class="eye" x="7.4" y="11" width="3.6" height="5" rx="1.4"/><rect class="eye" x="13" y="11" width="3.6" height="5" rx="1.4"/></svg></span>
+      <span class="wm" id="usage-title">USAGE</span></div>
   </header>
   <div id="usage-body"><div class="sk"><span class="sk-edge"></span><div class="sk-body"><div class="sk-line tall w60"></div><div class="sk-line w90"></div><div class="sk-line w40"></div></div><span class="sk-tag"></span></div><div class="sk"><span class="sk-edge"></span><div class="sk-body"><div class="sk-line tall w60"></div><div class="sk-line w90"></div><div class="sk-line w40"></div></div><span class="sk-tag"></span></div><div class="sk"><span class="sk-edge"></span><div class="sk-body"><div class="sk-line tall w60"></div><div class="sk-line w90"></div><div class="sk-line w40"></div></div><span class="sk-tag"></span></div></div>
   <div class="tabbar">
@@ -4524,12 +4460,7 @@ function tick(t){
   // client clock every frame just like the working timers above.
   if (document.getElementById('s-usage').classList.contains('on')){
     paintUsageAge();
-    // tick each running card's timer off work_since, same as the fleet above
-    document.querySelectorAll('#usage-body .age[data-since]').forEach(n => {
-      const since = +n.dataset.since;
-      if (since){ const t = fmtDur(Date.now()/1000 - since);
-        if (t !== n.textContent) n.textContent = t; }
-    });
+    tickUsageTimers();
   }
 
   // separation runs on the settled positions, then everyone is painted once
@@ -4721,7 +4652,7 @@ window.addEventListener('popstate', e => {
     if (st.v === 'session' && st.uuid && SESSIONS.some(s => s.uuid === st.uuid)){
       if (!(onS && current && current.uuid === st.uuid)) openSession(st.uuid);
     } else if (st.v === 'usage'){
-      if (!onU) showUsage();
+      if (!onU) showUsage(st.page); else setUsagePage(st.page);
     } else if (st.v === 'history'){
       if (!onH) showHistory();
     } else if (st.v === 'auth'){
@@ -8869,24 +8800,13 @@ const fmtAge = s => s == null ? '' : s < 60 ? `${s}s`
    tail — one whole number reads at a glance, which is the whole point here. */
 const pct = n => n == null ? '—' : Math.round(n) + '%';
 
-/* Reserved status palette — never the categorical hues. */
-function limitColor(p){
-  return p >= 90 ? 'var(--st-crit)' : p >= 75 ? 'var(--st-serious)'
-       : p >= 50 ? 'var(--st-warn)' : 'var(--st-good)';
-}
-function resetIn(ts){
-  if (!ts) return '';
-  const m = Math.max(0, Math.round((ts*1000 - Date.now())/60000));
-  return m >= 60 ? `resets in ${Math.floor(m/60)}h ${m%60}m` : `resets in ${m}m`;
-}
-
 /* short duration for cap-ETA labels: 40m · 2h 10m · 3d */
 function hrs(h){
   if (h == null) return '';
   const mins = Math.round(h*60);
   if (mins < 60) return `${mins}m`;
-  if (h < 24) return `${Math.floor(h)}h${mins%60 ? ' '+(mins%60)+'m' : ''}`;
-  const d = Math.floor(h/24), rh = Math.round(h%24);
+  if (mins < 1440) return `${Math.floor(mins/60)}h${mins%60 ? ' '+(mins%60)+'m' : ''}`;
+  const r = Math.round(h), d = Math.floor(r/24), rh = r%24;
   return `${d}d${rh ? ' '+rh+'h' : ''}`;
 }
 
@@ -8917,44 +8837,6 @@ function paceLimit(pct, resetsAt, spanH, perDay){
   }
   return { unit, etaH, left };
 }
-// one "3.2%/h · cap in 2h" line under a limit meter; cap warns red if it lands
-// before the window resets. Fully spent → nothing to project.
-function paceLine(pct, resetsAt, spanH, perDay){
-  const p = paceLimit(pct, resetsAt, spanH, perDay);
-  if (!p) return '';
-  let tail;
-  if ((pct||0) >= 100)          tail = '<span class="pc-dim">at cap</span>';
-  else if (p.etaH == null)      tail = '<span class="pc-dim">idle</span>';
-  else if (p.etaH < p.left)     tail = `<span class="pc-hot">⚠ cap in ${hrs(p.etaH)}</span>`;
-  else                          tail = `<span class="pc-dim">cap in ${hrs(p.etaH)}</span>`;
-  return `<div class="pace"><b>${p.unit}</b><span class="pc-sep">·</span>${tail}</div>`;
-}
-
-/* 30-day bar chart — one column per day, height ∝ the chosen metric, today
-   accented. Mirrors the TUI's 30-day graph; brand blue on the app's muted
-   surface. `metric` is 'cost' or 'tokens'; `fmt` formats the value/total. */
-function dayChart(daily, metric, fmt, label, hue){
-  if (!daily || !daily.length) return '';
-  const max = Math.max(...daily.map(d => d[metric] || 0), metric === 'cost' ? 0.01 : 1);
-  const total = daily.reduce((a, d) => a + (d[metric] || 0), 0);
-  const bars = daily.map((d, i) => {
-    const h = Math.max(2, Math.round(((d[metric]||0)/max)*100));
-    const last = i === daily.length-1;
-    return `<span class="sb${last ? ' sb-now' : ''}" style="height:${h}%;--sb:${hue}"
-      title="${esc(d.d)}: ${fmt(d[metric]||0)}"></span>`;
-  }).join('');
-  return `<div class="spendchart">
-      <div class="sc-head"><span>${esc(label)}</span><b>${fmt(total)}</b></div>
-      <div class="sc-bars">${bars}</div>
-    </div>`;
-}
-// spend (cost) + tokens, stacked. Both read the same 30-day series.
-function usageCharts(daily, hasCost){
-  if (!daily || !daily.length) return '';
-  return (hasCost ? dayChart(daily, 'cost', fmtUsd, 'spend · last 30 days', 'var(--c-blue)') : '')
-       + dayChart(daily, 'tokens', fmtTok, 'tokens · last 30 days', 'var(--c-orange)');
-}
-
 let USAGE_D = null, usageTimer = null, USAGE_SIG = '';
 // Usage shows Claude only; the Grok/Codex tabs and swipe were removed.
 const USAGE_PROVIDERS = ['claude'];
@@ -9002,8 +8884,7 @@ function setUsageProvider(p){
   buzz(8);
   const el = document.getElementById('usage-body');
   if (el) el.style.transform = '';
-  if (USAGE_D) renderUsage();
-  else if (el) el.innerHTML = skelList(3);
+  renderUsage();
   loadUsage();
 }
 /* Freshness label, ticked off the client clock against the server's compute
@@ -9012,9 +8893,9 @@ function setUsageProvider(p){
 function paintUsageAge(){
   const el = document.getElementById('usage-age');
   if (!el) return;
-  if (!USAGE_AT){ if (_usageAgeTxt !== '…'){ el.textContent = _usageAgeTxt = '…'; } return; }
+  if (!USAGE_AT){ if (_usageAgeTxt !== 'Loading…'){ el.textContent = _usageAgeTxt = USAGE_ERR ? '' : 'Loading…'; } return; }
   const s = Math.max(0, Math.floor(Date.now()/1000 - USAGE_AT));
-  const txt = s ? `${fmtAge(s)} ago` : 'live';
+  const txt = s ? `Updated ${fmtAge(s)} ago` : 'Updated just now';
   if (txt !== _usageAgeTxt){ el.textContent = _usageAgeTxt = txt; }
 }
 
@@ -9033,17 +8914,13 @@ async function hardReload(){
   location.replace(u.toString());
 }
 
-function showUsage(){
-  pushNav({v: 'usage'});   // back from usage returns to fleet
+function showUsage(page = ''){
+  pushNav({v: 'usage', page});
   hideScreens();
   document.getElementById('s-usage').classList.add('on');
   setThemeColor('#14171b');
   paintUsageTabs();
-  // Do NOT reset USAGE_SIG here. The #usage-body DOM from the last visit is still
-  // in place; keeping the sig means renderUsage repaints only when the data has
-  // actually changed, so reopening shows the previous numbers instantly and they
-  // update in place instead of blanking and snapping back.
-  renderUsage();                       // paint from cache immediately, if unchanged it's a no-op
+  setUsagePage(page);                  // paints from cache; a no-op if nothing changed
   loadUsage();                         // refetch only if this provider's snapshot is stale
   clearInterval(usageTimer);
   usageTimer = setInterval(() => {
@@ -9228,7 +9105,7 @@ const sBlock = (html, title) => `${title ? `<div class="s-title">${title}</div>`
 function toggleSysItem(k){
   if (SYS_OPEN.has(k)) SYS_OPEN.delete(k); else SYS_OPEN.add(k);
   ST.arm = null; buzz(8);
-  if (k.startsWith('st-')) paintStorage(); else renderSys();
+  if (k.startsWith('st-')) paintStorage(); else if (k.startsWith('u-')) renderUsage(); else renderSys();
 }
 /* Same severity steps as the limit meters, but quiet when all is well. */
 const loadColor = p => p == null ? 'var(--line2)' : p >= 90 ? 'var(--red)' : p >= 75 ? 'var(--amber)' : 'var(--green)';
@@ -10028,8 +9905,6 @@ async function loadUsage(p, force){
     if (viewing && !USAGE_D){ applyUsageCache(want); renderUsage(); paintUsageAge(); }
     return;
   }
-  const el = document.getElementById('usage-body');
-  if (viewing && !USAGE_D) el.innerHTML = skelList(3);
   try {
     const r = await fetch('/api/usage?provider=' + encodeURIComponent(want));
     const d = await r.json();
@@ -10039,6 +9914,7 @@ async function loadUsage(p, force){
                           fetchedAt: Date.now() };
     if (USAGE_PROVIDER !== want) return;     // tab changed while this was in flight
     USAGE_D = d;
+    USAGE_ERR = '';
     // Prefer the server's absolute compute epoch; fall back to (now - age) for
     // an older server, and finally to now.
     USAGE_AT = at;
@@ -10046,211 +9922,223 @@ async function loadUsage(p, force){
     paintUsageAge();
     stashUsageCache(want);
   } catch(e){
-    if (viewing && !USAGE_D)
-      el.innerHTML = `<div class="empty">usage failed:\n${esc(String(e.message))}</div>`;
+    if (viewing){ USAGE_ERR = String(e.message); renderUsage(); }
   }
 }
 
-/* claude-swap accounts: the rate-limit block shows one account at a time,
-   picked with a segmented toggle. The active account reads the live limits
-   (fresher than cswap's 60s cache); any other shows its cswap figures. */
-let USAGE_ACCOUNT = null;
-try { USAGE_ACCOUNT = localStorage.getItem('usageAccount'); } catch(_){}
-function usageAccount(accts){
-  return accts.find(a => a.email && a.email === USAGE_ACCOUNT)
-      || accts.find(a => a.active) || accts[0];
+/* ── usage pages ───────────────────────────────────────
+   The front page answers three things: how close the limits are, what today cost,
+   what is running. Each block opens a page with the full figures. Rules for the
+   numbers: one that was never reported shows as "—", never 0; one that outlived its
+   window or its refresh says so; cost is always called an estimate, because it is
+   tokens at API list prices, not a bill. */
+const USAGE_PAGES = {limits: 'Limits', spend: 'Spend', chats: 'Open chats'};
+let USAGE_PAGE = '', USAGE_ERR = '', usageTop = 0, USAGE_DAY = null, USAGE_METRIC = 'cost', ACCT_BUSY = null, ACCT_ERR = '';
+function setUsagePage(page){
+  page = USAGE_PAGES[page] ? page : '';
+  const body = document.getElementById('usage-body'), moved = page !== USAGE_PAGE;
+  if (moved){
+    if (!USAGE_PAGE) usageTop = body.scrollTop;
+    USAGE_DAY = null; ACCT_ERR = '';
+    [...SYS_OPEN].forEach(k => k.startsWith('u-') && SYS_OPEN.delete(k));
+  }
+  USAGE_PAGE = page;
+  document.getElementById('usage-title').textContent = (USAGE_PAGES[page] || 'Usage').toUpperCase();
+  document.getElementById('usage-back').hidden = !page;
+  document.getElementById('usage-logo').hidden = !!page;
+  renderUsage();
+  if (moved) body.scrollTop = page ? 0 : usageTop;
 }
-function setUsageAccount(i){
-  const a = ((USAGE_D && USAGE_D.accounts) || [])[i];
-  const email = a && a.email;
-  if (!email || email === USAGE_ACCOUNT) return;
-  USAGE_ACCOUNT = email;
-  try { localStorage.setItem('usageAccount', email); } catch(_){}
-  buzz(8); renderUsage();
+function openUsage(page){
+  buzz(8);
+  pushNav({v: 'usage', page});
+  setUsagePage(page);
 }
+
+const usd = n => n == null ? '—' : '$' + n.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const usd0 = n => n == null ? '—' : n > 0 && n < 10 ? usd(n) : '$' + Math.round(n).toLocaleString('en-US');
+const toks = n => n == null ? '—' : fmtTok(n);
+const dayName = d => new Date(d + 'T12:00').toLocaleDateString([], {weekday: 'short', month: 'short', day: 'numeric'});
+const acctName = a => (a.email || '#' + a.number).split('@')[0];
+
+/* The limit windows of one account. The one in use reads the live figures from the
+   chats themselves; the others have only what claude-swap last saw. */
+/* After a switch, open chats keep reporting the old account's windows for a while.
+   A live window that ends when another account's does is that account's: leave it. */
+function liveWindow(acct, key){
+  const w = (LIMITS || {})[key];
+  if (!w || !acct) return w;
+  const same = a => a[key] && a[key].resets_at && w.resets_at && Math.abs(a[key].resets_at - w.resets_at) < 300;
+  const others = USAGE_D.accounts.filter(a => a !== acct);
+  return !same(acct) && others.some(same) ? acct[key] : w;
+}
+function usageWindows(acct){
+  const d = USAGE_D, live = LIMITS || {};
+  const lim = acct && !acct.active ? acct
+    : USAGE_PROVIDER === 'claude' && (live.five_hour || live.seven_day)
+    ? {five_hour: liveWindow(acct, 'five_hour'), seven_day: liveWindow(acct, 'seven_day')} : (d && d.limits) || {};
+  const week = lim.seven_day || lim.weekly;
+  const rows = USAGE_PROVIDER === 'grok'
+    ? [['Session', lim.session, null, false], ['Weekly', week, 24*7, true]]
+    : [['5-hour limit', lim.five_hour, 5, false], ['Weekly limit', week, 24*7, true]];
+  if (lim.monthly && lim.monthly.used_percentage != null) rows.push(['Monthly limit', lim.monthly, 24*30, true]);
+  return rows;
+}
+function usageWindow([name, l, span, perDay], full){
+  l = l || {};
+  const p = l.used_percentage, has = p != null;
+  const over = has && l.resets_at && l.resets_at * 1000 <= Date.now();      // a reading from a window that has ended
+  const pace = has && !over && span != null ? paceLimit(p, l.resets_at, span, perDay) : null;
+  const early = !!(pace && p < 100 && pace.etaH != null && pace.etaH < pace.left);
+  const color = over ? 'var(--line2)' : early && p < 90 ? 'var(--amber)' : loadColor(p);
+  const left = !has ? 'No reading yet'
+    : over || l.stale ? 'Window has reset, no new reading yet'
+    : l.resets_at ? `Resets in ${hrs((l.resets_at - Date.now()/1000) / 3600)}` : 'Not started';
+  const right = !has || over ? '' : p >= 100 ? '<span class="bad">Limit reached</span>'
+    : early ? `<span class="warn">Full in ${hrs(pace.etaH)} at this pace</span>`
+    : pace && pace.etaH != null ? '<span>Lasts at this pace</span>' : '';
+  return `<div class="u-win${over ? ' old' : ''}"><div class="u-top"><span>${name}</span><b>${pct(p)}</b></div>
+    <span class="s-meter"><i style="width:${has ? Math.max(0, Math.min(100, p)) : 0}%;background:${color}"></i></span>
+    <div class="u-sub"><span>${left}</span>${right}</div>
+    ${full && pace ? `<div class="s-facts">${sysRow('average pace', pace.unit.replace('%/d', '% a day').replace('%/h', '% an hour'))
+      + sysRow('resets', esc(new Date(l.resets_at * 1000).toLocaleString([], {weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'})))}</div>` : ''}</div>`;
+}
+
+function usageChats(){
+  const rows = (SESSIONS || []).filter(r => (r.provider || 'claude') === USAGE_PROVIDER);
+  const rank = r => r.prompt ? 0 : r.state === 'working' ? 1 : 2;
+  return rows.map(r => ({r, rank: rank(r)})).sort((a, b) => a.rank - b.rank || (b.r.cost || 0) - (a.r.cost || 0));
+}
+// a chat that has not answered since it was resumed reports 0 for both: no reading
+const ctxKnown = r => r.ctx != null && !(r.ctx === 0 && !r.tokens);
+const chatState = (r, rank) => rank === 0 ? 'Needs you' : rank === 1
+  ? `Working${r.work_since ? ` <span class="age" data-since="${Number(r.work_since)}"></span>` : ''}` : 'Idle';
+const chatDot = rank => ['var(--amber)', 'var(--green)', 'var(--line2)'][rank];
+
+function usageBars(daily, metric, on, big){
+  const max = Math.max(...daily.map(d => d[metric] || 0));
+  return `<div class="u-bars${big ? ' big' : ''}"${big ? ' onclick="pickUsageDay(event, this)"' : ' aria-hidden="true"'}>${daily.map((d, i) => {
+    const v = d[metric] || 0;
+    return `<i class="${v ? '' : 'none'}${i === on ? ' on' : ''}" style="height:${v && max ? `max(3px, ${(v / max * 100).toFixed(1)}%)` : '2px'}"></i>`;
+  }).join('')}</div>`;
+}
+function usageTotals(){
+  const d = USAGE_D || {}, daily = d.daily || [], at = d.all_time, t = d.today;
+  const sum = k => daily.length ? daily.reduce((a, x) => a + (x[k] || 0), 0) : null;
+  const hasCost = !!((t && t.cost) || (at && at.cost) || daily.some(x => x.cost));
+  return {daily, at, hasCost, cells: [['Today', t], [`${daily.length || 30} days`, daily.length ? {cost: sum('cost'), tokens: sum('tokens')} : null], ['All time', at]]};
+}
+function pickUsageDay(e, el){
+  const n = el.children.length, b = el.getBoundingClientRect();
+  USAGE_DAY = Math.max(0, Math.min(n - 1, Math.floor((e.clientX - b.left) / b.width * n)));
+  buzz(5); renderUsage();
+}
+function setUsageDay(i){ USAGE_DAY = i; buzz(5); renderUsage(); document.getElementById('usage-body').scrollTop = 0; }
+function setUsageMetric(m){ USAGE_METRIC = m; buzz(8); renderUsage(); }
+
+const uTitle = (a, b) => `<div class="s-title u-head"><span>${a}</span>${b ? `<span>${b}</span>` : ''}</div>`;
+const COST_NOTE = 'Estimated from tokens at API list prices. Not what your plan bills.';
+const USAGE_VIEWS = {
+  '': () => {
+    const acct = ((USAGE_D && USAGE_D.accounts) || []).find(a => a.active);
+    const {daily, hasCost, cells} = usageTotals(), all = usageChats(), act = all.filter(c => c.rank < 2);
+    const cost = all.reduce((a, c) => a + (c.r.cost || 0), 0);
+    return uTitle('Limits', acct ? esc([acctName(acct), acct.plan].filter(Boolean).join(' · ')) : '')
+      + `<button class="s-block u-tap" onclick="openUsage('limits')">${usageWindows(acct).map(w => usageWindow(w)).join('')}</button>`
+      + uTitle('Spend', hasCost ? 'estimate at API prices' : '')
+      + `<button class="s-block u-tap" onclick="openUsage('spend')"><span class="u-trio">${cells.map(([k, v]) =>
+          `<span><em>${k}</em><b>${v ? hasCost ? usd0(v.cost) : toks(v.tokens) : '—'}</b><small>${
+            v ? hasCost ? toks(v.tokens) + ' tokens' : 'tokens' : ''}</small></span>`).join('')}</span>
+        ${daily.length ? usageBars(daily, hasCost ? 'cost' : 'tokens', daily.length - 1) : ''}</button>`
+      + uTitle(act.length ? 'Running now' : 'Chats', act.some(c => c.rank === 1 && ctxKnown(c.r)) ? 'context used' : '')
+      + `<div class="s-block">${act.map(({r, rank}) => `<div class="s-item"><button class="s-row" onclick="openSession('${esc(r.uuid)}')">
+          <span class="s-dot" style="background:${chatDot(rank)}"></span>
+          <span class="s-main"><span class="s-name">${esc(r.name)}</span><span class="s-cap${rank ? '' : ' need'}">${rank
+            ? [chatState(r, rank), r.cost ? usd(r.cost) : ''].filter(Boolean).join(' · ')
+            : esc(r.prompt.question || 'Needs an answer')}</span></span>
+          ${rank && ctxKnown(r) ? `<span class="s-meter"><i style="width:${Math.min(100, r.ctx)}%;background:${loadColor(r.ctx)}"></i></span>
+            <span class="s-val">${r.ctx}%</span>` : ''}<span class="s-chev go">${S_CHEV}</span></button></div>`).join('')}
+        <div class="s-item"><button class="s-row" onclick="openUsage('chats')">${sText('All open chats')}
+          <span class="m-val">${all.length}${cost ? ` · ${usd0(cost)}` : ''}</span><span class="s-chev go">${S_CHEV}</span></button></div></div>`;
+  },
+  limits: () => {
+    const accts = (USAGE_D && USAGE_D.accounts) || [];
+    const wins = a => usageWindows(a).map(w => usageWindow(w, true)).join('');
+    if (!accts.length) return `<div class="s-block u-acct">${wins(null)}</div>`;
+    return accts.slice().sort((a, b) => b.active - a.active).map(a => {
+      const ok = a.active || a.usage_status === 'ok', n = Number(a.number);
+      return uTitle(esc([acctName(a), a.plan].filter(Boolean).join(' · ')), a.active ? 'in use' : '')
+        + `<div class="s-block u-acct">${ok ? wins(a) : `<p class="st-note bad">No figures: ${esc(a.usage_status || 'unknown')}</p>`}
+          ${a.login_expires_at ? `<div class="s-facts">${sysRow('login expires', esc(new Date(a.login_expires_at * 1000).toLocaleDateString([], {month: 'short', day: 'numeric', year: 'numeric'})))}</div>` : ''}
+          ${!a.active && a.number != null ? `<button class="sys-btn" onclick="switchClaudeAccount(${n})"${ACCT_BUSY != null ? ' disabled' : ''}>${
+            ACCT_BUSY === n ? 'Switching…' : 'Use this account'}</button>` : ''}</div>`;
+    }).join('') + (ACCT_ERR ? `<p class="st-note bad u-foot">Switch failed: ${esc(ACCT_ERR)}</p>` : '')
+      + '<p class="st-note u-foot">Pace is the average since the window opened, so it is rough early on.</p>';
+  },
+  spend: () => {
+    const {daily, at, hasCost, cells} = usageTotals(), m = hasCost ? USAGE_METRIC : 'tokens';
+    const on = USAGE_DAY == null ? daily.length - 1 : Math.min(USAGE_DAY, daily.length - 1), day = daily[on];
+    const month = cells[1][1];
+    return (day ? `<div class="s-block u-acct"><div class="u-pick"><span class="u-trio" style="display:block"><em>${esc(dayName(day.d))}${on === daily.length - 1 ? ' · today so far' : ''}</em>
+          <b>${m === 'cost' ? usd(day.cost) : toks(day.tokens) + ' tokens'}</b><small>${m === 'cost' ? toks(day.tokens) + ' tokens' : hasCost ? usd(day.cost) : ''}</small></span>
+        ${hasCost ? `<div class="sys-seg">${[['cost', 'Cost'], ['tokens', 'Tokens']].map(([k, t]) =>
+          `<button class="${k === m ? 'on' : ''}" onclick="setUsageMetric('${k}')">${t}</button>`).join('')}</div>` : ''}</div>
+        ${usageBars(daily, m, on, true)}
+        <div class="u-axis"><span>${esc(dayName(daily[0].d))}</span><span>Today</span></div></div>` : '')
+      + sBlock(`<div class="s-facts">${hasCost ? sysRow(`last ${daily.length} days`, usd(month.cost)) : ''}${sysRow(hasCost ? 'tokens' : `last ${daily.length} days`, toks(month.tokens))}</div>`, 'Period')
+      + sBlock(`<div class="s-facts">${(hasCost ? sysRow('cost', usd(at && at.cost)) : '') + sysRow('tokens', toks(at && at.tokens))
+          + sysRow('sessions, with subagents', at ? at.sessions.toLocaleString('en-US') : '—') + sysRow('active days', at ? at.active_days : '—')}</div>`, 'All time')
+      + (daily.length ? sBlock(daily.map((d, i) => `<button class="u-day" aria-pressed="${i === on}" onclick="setUsageDay(${i})">${esc(dayName(d.d))}<span>${
+          d.tokens ? toks(d.tokens) : '—'}</span><b>${hasCost ? d.cost ? usd(d.cost) : '—' : ''}</b></button>`).reverse().join(''), 'By day') : '')
+      + `<p class="st-note u-foot">${hasCost ? COST_NOTE + ' ' : ''}Tokens are input, output and cache writes; cache reads are left out. All time covers the transcripts still on this Mac.</p>`;
+  },
+  chats: () => {
+    const all = usageChats(), cost = all.reduce((a, c) => a + (c.r.cost || 0), 0);
+    if (!all.length) return sBlock('<p class="st-note" style="padding:12px 0 4px">No open chats.</p>');
+    return uTitle(`${all.length} open`, cost ? `${usd(cost)} so far` : '') + `<div class="s-block">${all.map(({r, rank}) => {
+      const key = 'u-' + r.uuid, open = SYS_OPEN.has(key);
+      return `<div class="s-item"><button class="s-row" aria-expanded="${open}" onclick="toggleSysItem('${esc(key)}')">
+          <span class="s-dot" style="background:${chatDot(rank)}"></span>
+          <span class="s-main"><span class="s-name">${esc(r.name)}</span><span class="s-cap${rank ? '' : ' need'}">${chatState(r, rank)}${
+            r.gist ? ' · ' + esc(r.gist) : ''}</span></span>
+          <span class="s-val">${r.cost ? usd(r.cost) : '—'}</span><span class="s-chev">${S_CHEV}</span></button>
+        ${open ? `<div class="s-body">${sysRow('model', esc([r.model, r.effort].filter(Boolean).join(' · ') || '—'))
+          + sysRow('context used', ctxKnown(r) ? `${r.ctx}% · ${toks(r.tokens)} tokens` : 'no reading yet')
+          + sysRow('prompts', r.prompts ?? '—') + sysRow('files touched', r.files ?? '—')
+          + sysRow('lines', r.lines_add == null ? '—' : `+${r.lines_add.toLocaleString('en-US')} −${(r.lines_del || 0).toLocaleString('en-US')}`)}
+          <button class="sys-btn" onclick="openSession('${esc(r.uuid)}')">Open chat</button></div>` : ''}</div>`;
+    }).join('')}</div>${cost ? `<p class="st-note u-foot">${COST_NOTE}</p>` : ''}`;
+  },
+};
+
 async function switchClaudeAccount(n){
-  const btn = document.getElementById('acct-switch');
-  if (btn){ btn.disabled = true; btn.textContent = 'switching…'; }
+  if (ACCT_BUSY != null) return;
+  ACCT_BUSY = n; ACCT_ERR = ''; renderUsage();
   try {
     await post('/api/claude-account', {number: n});
     buzz(15); await loadUsage('claude', true);
-  } catch(e){
-    if (btn){ btn.disabled = false; btn.textContent = 'switch failed: ' + e.message; }
-  }
+  } catch(e){ ACCT_ERR = String(e.message); }
+  ACCT_BUSY = null; renderUsage();
 }
 
 function renderUsage(){
   const el = document.getElementById('usage-body');
-  const d = USAGE_D;
-  const live = LIMITS || {};
-  const lim = USAGE_PROVIDER === 'claude'
-    ? ((live.five_hour || live.seven_day) ? live : ((d && d.limits) || live))
-    : ((d && d.limits) || {});
-  const accts = (USAGE_PROVIDER === 'claude' && d && d.accounts) || [];
-  const acct = accts.length ? usageAccount(accts) : null;
-  const acctLim = acct && !acct.active
-    ? {five_hour: acct.five_hour, seven_day: acct.seven_day} : null;
-  const fh = (acctLim ? acctLim.five_hour : lim.five_hour) || {};
-  const sd = (acctLim ? acctLim.seven_day : (lim.seven_day || lim.weekly)) || {};
-  const sessLim = lim.session || {}, mo = lim.monthly || {};
-  paintUsageAge();   // ticks off the client clock, not the frozen d.age snapshot
-
-  // Live fleet, straight off the socket — this screen is about what is running
-  // right now, so nothing here comes from history. The tab picks the agent.
-  const rows = (SESSIONS || []).filter(r => (r.provider || 'claude') === USAGE_PROVIDER);
-  const waiting = rows.filter(r => r.prompt);
-  const working = rows.filter(r => !r.prompt && r.state === 'working');
-  const idle    = rows.filter(r => !r.prompt && r.state !== 'working');
-  const liveCost = rows.reduce((a, r) => a + (r.cost || 0), 0);
-  const act = [...waiting, ...working];   // needs me / needs watching, in that order
-  const hasCost = !!(d && (
-    (d.today && d.today.cost) || (d.all_time && d.all_time.cost) ||
-    (d.daily || []).some(x => x.cost)));
-  // Grok SuperGrok is a weekly credit pool (no 5-hour window). Session is
-  // context-window fill of the hottest live chat. Claude/Codex keep 5h + 7d.
-  // The windows a provider always has are shown whether or not one of its
-  // agents happens to be running: a Codex or Grok session idle since this
-  // morning still holds a rate-limit position, and dropping the whole section
-  // when nothing was live made the page look broken rather than quiet. Monthly
-  // is the exception — not every provider reports one — so it appears only
-  // when there is a reading behind it.
-  const primary = USAGE_PROVIDER === 'grok'
-    ? [['session', sessLim, null, false],
-       ['weekly', sd, 24*7, true]]
-    : [['5-hour', fh, 5, false],
-       ['7-day', sd, 24*7, true]];
-  const limitRows = primary.concat(
-    mo && mo.used_percentage != null ? [['monthly', mo, 24*30, true]] : []);
-  const hasLimits = true;
-
-  // The socket repaints once a second. Rebuilding the DOM that often eats taps
-  // and flickers, so only rebuild when something on THIS screen actually moved.
-  const sig = JSON.stringify([USAGE_PROVIDER, hasCost, hasLimits,
-    fh.used_percentage, sd.used_percentage, sessLim.used_percentage, mo.used_percentage,
-    fh.resets_at, sd.resets_at, d && d.accounts, acct && acct.email,
-    d && d.daily && d.daily.length && d.daily[d.daily.length-1],
-    d && d.today, d && d.all_time, Math.round(liveCost * 100), idle.length,
-    act.map(r => [r.uuid, r.state, r.ctx, !!r.prompt, bubbleText(r),
-                  r.tokens, r.prompts, r.files, r.lines_add, r.lines_del,
-                  Math.floor((r.age || 0) / 5)])]);   // age coarsened to 5s buckets
-  if (sig === USAGE_SIG) return;
-  USAGE_SIG = sig;
-  if (USAGE_CACHE[USAGE_PROVIDER]) USAGE_CACHE[USAGE_PROVIDER].sig = sig;
-  const at = (d && d.all_time) || null;
-
-  el.innerHTML = `
-    ${hasLimits ? `<div class="usec">
-      <h3 class="rl-head"><span>rate limits${acct && acct.plan ? ` · ${esc(acct.plan)}` : ''}</span>${
-        acct && !acct.active && acct.number != null ? `<button id="acct-switch" class="acct-switch"
-        onclick="switchClaudeAccount(${Number(acct.number)})">use this account</button>` : ''}</h3>
-      ${accts.length > 1 ? `<div class="usorts acct-tabs">${accts.map((a, i) => `
-        <button class="hs${a === acct ? ' on' : ''}" onclick="setUsageAccount(${i})">${
-          esc((a.email || '#' + a.number).split('@')[0])}${a.active ? ' ●' : ''}</button>`).join('')}
-      </div>` : ''}
-      ${acct && !acct.active && acct.usage_status !== 'ok'
-        ? `<div class="rst">${esc(acct.usage_status || 'unknown')}</div>` : limitRows.map(([n, l, span, pd]) => {
-        // No reading yet (nothing has ever run, or none was recorded): keep the
-        // row and show an empty bar rather than a misleading 0%.
-        const has = l && l.used_percentage != null;
-        const v = has ? (l.used_percentage || 0) : 0;
-        return `
-        <div class="meter">
-          <div class="top"><span class="k">${n}</span><b>${has ? pct(l.used_percentage) : '—'}</b></div>
-          <div class="track tall"><i style="width:${has ? Math.min(100, v) : 0}%;
-            background:${limitColor(v)}"></i></div>
-          <div class="mbot">
-            ${has && span != null ? paceLine(l.used_percentage, l.resets_at, span, pd) : ''}
-            ${has && resetIn(l.resets_at) ? `<div class="rst">${esc(resetIn(l.resets_at))}</div>`
-              : has && l.stale ? '<div class="rst">window reset · nothing run since</div>' : ''}
-          </div>
-        </div>`;}).join('')}
-    </div>` : ''}
-
-    <div class="usec">
-      <h3>spend</h3>
-      ${usageCharts(d && d.daily, hasCost)}
-      <div class="tiles">
-        <div class="tile"><div class="k">today</div>
-          <div class="v">${d ? (hasCost ? fmtUsd(d.today.cost) : fmtTok(d.today.tokens)) : '—'}</div>
-          <div class="s">${d ? (hasCost ? fmtTok(d.today.tokens) + ' tokens' : 'tokens') : ''}</div></div>
-        <div class="tile"><div class="k">live fleet</div>
-          <div class="v">${hasCost ? fmtUsd(liveCost) : (act.length + idle.length)}</div>
-          <div class="s">${act.length} active · ${idle.length} idle</div></div>
-      </div>
-    </div>
-
-    <div class="usec">
-      <h3>all time</h3>
-      <div class="tiles tri">
-        ${hasCost ? `<div class="tile"><div class="k">cost</div>
-          <div class="v">${at ? fmtUsd(at.cost) : '—'}</div>
-          <div class="s">${at ? at.active_days + ' days' : ''}</div></div>` : ''}
-        <div class="tile"><div class="k">tokens</div>
-          <div class="v">${at ? fmtTok(at.tokens) : '—'}</div>
-          <div class="s">${!hasCost && at ? at.active_days + ' days' : ''}</div></div>
-        <div class="tile"><div class="k">sessions</div>
-          <div class="v">${at ? fmtTok(at.sessions) : '—'}</div></div>
-      </div>
-    </div>
-
-    ${act.length ? `
-    <div class="usec">
-      <h3><span>${waiting.length ? 'needs you' : 'running'}</span>
-        <em>${act.length} session${act.length === 1 ? '' : 's'}${
-          waiting.length ? ' · ' + waiting.length + ' blocked' : ''}</em></h3>
-      <div class="agents">${act.map(agentCard).join('')}</div>
-    </div>` : ''}`;
-
-  el.querySelectorAll('.ucard').forEach(n =>
-    n.onclick = () => openSession(n.dataset.u));
+  const html = (USAGE_ERR ? `<p class="st-note bad s-err">Couldn't refresh: ${esc(USAGE_ERR)}.${USAGE_D ? ' Spend figures are from the last update.' : ''}</p>` : '')
+    + USAGE_VIEWS[USAGE_PAGE]() + '<p class="st-note u-foot" id="usage-age"></p>';
+  // The socket repaints once a second; rebuilding the DOM that often eats taps.
+  if (html === USAGE_SIG) return;
+  USAGE_SIG = html;
+  el.innerHTML = html;
+  _usageAgeTxt = ''; paintUsageAge();
+  tickUsageTimers();
 }
-
-/* One running-agent card. Working panes show the cc-dashboard metrics (context,
-   tokens, files, +/- lines); a pane blocked on a prompt shows the question big
-   and a tap-to-answer nudge instead. */
-function agentCard(r){
-  const w = !!r.prompt;
-  // Same live timer the fleet uses: ticked off the server's start epoch and the
-  // client clock (see the rAF loop), not the frozen r.age snapshot.
-  const age = r.work_since
-    ? `<span class="age" data-since="${r.work_since}">${
-        fmtDur(Date.now()/1000 - r.work_since)}</span>`
-    : (r.age != null ? `<span class="age">${fmtAge(r.age)}</span>` : '');
-  // No "working" badge: a card only exists because the pane is live, so it would
-  // be redundant. Blocked panes still flag "needs you".
-  const hd = `<div class="hd"><span class="nm">${esc(r.name)}</span>
-      ${w ? '<span class="chip">needs you</span>' : ''}${age}</div>`;
-  if (w){
-    return `<div class="ucard waiting" data-u="${esc(r.uuid)}">
-      ${hd}
-      <div class="act">${esc(r.prompt.question || 'needs an answer')}</div>
-      <div class="answer">tap to answer ›</div>
-    </div>`;
-  }
-  const ctx = r.ctx != null ? `
-    <div class="ctxbar">
-      <div class="track"><i style="width:${Math.min(100, r.ctx)}%;
-        background:${ctxColor(r.ctx)}"></i></div><b>${r.ctx}%</b></div>` : '';
-  const foot = [r.model, r.effort, r.cost ? fmtUsd(r.cost) : null]
-                 .filter(Boolean).join(' · ');
-  return `<div class="ucard working" data-u="${esc(r.uuid)}">
-    ${hd}
-    ${ctx}
-    <div class="stats"><b>${fmtTok(r.tokens || 0)}</b> tok · <b>${
-      r.prompts || 0}</b> prompts · <b>${r.files || 0}</b> files · <span
-      class="add">+${r.lines_add || 0}</span> <span class="del">−${r.lines_del || 0}</span></div>
-    ${foot ? `<div class="foot">${esc(foot)}</div>` : ''}
-  </div>`;
+// off the server's start epoch and this clock, like the fleet's own timers
+function tickUsageTimers(){
+  document.querySelectorAll('#usage-body .age[data-since]').forEach(n => {
+    const t = fmtDur(Date.now()/1000 - n.dataset.since);
+    if (t !== n.textContent) n.textContent = t;
+  });
 }
-
-/* one line of what a pane is doing, reusing the yard's activity distiller */
-function bubbleText(r){
-  try { const a = activity(r); return [a.verb, a.rest].filter(Boolean).join(' '); }
-  catch(e){ return ''; }
-}
-
-/* Usage scrolls now — no fit pass needed. */
-
 
 /* ── passkey gate ──────────────────────────────────────
    The session cookie proves the QR (or the pasted token) arrived over the
