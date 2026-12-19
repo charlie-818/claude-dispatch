@@ -1251,6 +1251,11 @@
   .critter.left .stage{transform:scaleX(-1)}
   /* Only the clawd face-flips: the platform always fills left to right. */
   .critter.left .plat{transform:translateX(-50%) scaleX(-1)}
+  /* trial: no platform. Delete these four rules to bring it back. */
+  .critter .plat{display:none}
+  .critter .stage{height:47px}
+  .critter .clawd{bottom:1px}
+  .critter .pups{top:24px}
 
   /* state is the dot beside his name, as in the list */
   .ctag{display:flex;align-items:center;justify-content:center;gap:5px;max-width:112px;
