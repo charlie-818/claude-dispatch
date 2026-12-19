@@ -10083,7 +10083,7 @@ const USAGE_VIEWS = {
     const split = USAGE_D && USAGE_D.breakdown, wk = usageWeeks(daily, hasCost ? 'cost' : 'tokens');
     return uTitle('Limits', acct ? esc([acctName(acct), acct.plan].filter(Boolean).join(' · ')) : '')
       + `<button class="s-block u-tap" onclick="openUsage('limits')">${usageWindows(acct).map(w => usageWindow(w)).join('')}${otherAccounts()}</button>`
-      + uTitle('Spend', hasCost ? 'estimate at API prices' : '')
+      + uTitle('Spend')
       + `<button class="s-block u-tap" onclick="openUsage('spend')"><span class="u-trio">${cells.map(([k, v]) =>
           `<span><em>${k}</em><b>${v ? hasCost ? usd0(v.cost) : toks(v.tokens) : '—'}</b><small>${
             v ? hasCost ? toks(v.tokens) + ' tokens' : 'tokens' : ''}</small></span>`).join('')}</span>
@@ -10154,7 +10154,7 @@ const USAGE_VIEWS = {
           + sysRow('prompts', r.prompts ?? '—') + sysRow('files touched', r.files ?? '—')
           + sysRow('lines', r.lines_add == null ? '—' : `+${r.lines_add.toLocaleString('en-US')} −${(r.lines_del || 0).toLocaleString('en-US')}`)}
           <button class="sys-btn" onclick="openSession('${esc(r.uuid)}')">Open chat</button></div>` : ''}</div>`;
-    }).join('')}</div>${cost ? `<p class="st-note u-foot">${COST_NOTE}</p>` : ''}`;
+    }).join('')}</div>`;
   },
 };
 
