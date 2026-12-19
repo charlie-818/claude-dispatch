@@ -1466,6 +1466,10 @@
   .s-cap{margin-top:2px;font:12px/1.4 var(--ui);color:var(--dim)}
   .s-cap.wrap{white-space:normal}
   .s-val{flex:none;font:13px var(--mono);color:var(--fg)}
+  /* how full, next to the number; one width so the rows' meters line up */
+  .s-meter{flex:none;width:72px;height:5px;border-radius:3px;background:var(--line);overflow:hidden}
+  .s-meter i{display:block;height:100%;border-radius:3px}
+  .s-meter + .s-val{min-width:52px;text-align:right}
   .s-chev{flex:none;display:flex;color:var(--dim)}
   .s-chev svg{width:14px;height:14px;transition:transform .15s}
   [aria-expanded="true"] > .s-chev svg{transform:rotate(180deg)}
@@ -9133,10 +9137,12 @@ const SYS_OPEN = new Set();
 const S_CHEV = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>';
 const sText = (name, cap) => `<span class="s-main"><span class="s-name">${esc(name)}</span>${
   cap ? `<span class="s-cap">${esc(cap)}</span>` : ''}</span>`;
-function sItem({key, color, name, cap = '', val = '', body}){
+function sItem({key, color, name, cap = '', val = '', pct = null, body}){
   const open = SYS_OPEN.has(key);
   return `<div class="s-item" data-k="${key}"><button class="s-row" aria-expanded="${open}" onclick="toggleSysItem('${key}')">
       ${color ? `<span class="s-dot" style="background:${color}"></span>` : ''}${sText(name, cap)}
+      ${pct != null ? `<span class="s-meter" aria-hidden="true"><i style="width:${
+        Math.max(0, Math.min(100, pct)).toFixed(0)}%;background:${color}"></i></span>` : ''}
       ${val ? `<span class="s-val">${val}</span>` : ''}<span class="s-chev">${S_CHEV}</span></button>
     ${open ? `<div class="s-body">${body()}</div>` : ''}</div>`;
 }
@@ -9213,19 +9219,19 @@ function renderSys(){
     <div class="sys-sec s-list">
       <div class="sys-h">This Mac</div>
       ${sItem({key: 'battery', color: noBat ? 'var(--green)' : batColor(bat), name: 'Battery', cap: batCap,
-        val: noBat ? 'AC' : bat.percent != null ? Math.round(bat.percent) + '%' : '—',
+        pct: noBat ? null : bat.percent, val: noBat ? 'AC' : bat.percent != null ? Math.round(bat.percent) + '%' : '—',
         body: () => sysActionButton('battery')})}
       ${sItem({key: 'cpu', color: loadColor(cpuPct), name: 'CPU',
         cap: throttled ? `Throttled to ${ld.cpu_limit}%` : cpu.cores ? `${cpu.cores} cores` : '',
-        val: cpuPct != null ? cpuPct.toFixed(0) + '%' : '—',
+        pct: cpuPct, val: cpuPct != null ? cpuPct.toFixed(0) + '%' : '—',
         body: () => sysActionButton('cpu')})}
       ${sItem({key: 'memory', color: loadColor(memPct), name: 'Memory',
         cap: mem.used != null ? `${fmtBytes(mem.used)} of ${fmtBytes(mem.total)}` : '',
-        val: memPct != null ? memPct + '%' : '—',
+        pct: memPct, val: memPct != null ? memPct + '%' : '—',
         body: () => (ld.mem_free_pct != null ? sysRow('available', ld.mem_free_pct + '%') : '')
           + sysRow('swap', ld.swap_total ? `${fmtBytes(ld.swap_used)} of ${fmtBytes(ld.swap_total)}` : '—')})}
       ${tC != null ? sItem({key: 'temperature', color: tempColor(tC), name: 'Temperature', cap: 'Battery sensor',
-        val: tC.toFixed(1) + '°C', body: () => sysActionButton('temperature')}) : ''}
+        pct: (tC - 20) / 40 * 100, val: tC.toFixed(1) + '°C', body: () => sysActionButton('temperature')}) : ''}
     </div>
 
     <div class="sys-sec s-list rule" id="sys-storage">${storageHTML()}</div>
