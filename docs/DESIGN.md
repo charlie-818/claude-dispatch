@@ -80,6 +80,16 @@ that isn't yours through `esc()`.
   2.2 stroke, added to `M_ICONS`). Menu rows only, one hue per row.
 - **Radius:** blocks `--r3`, controls `--r`.
 
+## Yard characters
+
+- One flat body in front of darker limbs, with the logo's head and eyes. No
+  gradients, glows or drop shadows.
+- The headband and helpers carry the project colour. Red and orange are never
+  project colours: red means "needs you", and orange vanishes on the body.
+- State is the dot beside the name, as in the list: green working, red needs you,
+  none when idle. Time and background work are quiet text, not chips.
+- The context arc stays grey until 75%, then amber, then red from 90%.
+
 ## Behaviour
 
 - **Navigation:** each inner page pushes a history entry, so the back arrow and the

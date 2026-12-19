@@ -1218,8 +1218,7 @@
     transition:none}
   .critter.dragging .stage{transform:scale(1.14)}
   .critter.doomed .stage{transform:scale(.86);filter:grayscale(.5)}
-  .critter.doomed .clawd .body,.critter.doomed .clawd .limb{fill:var(--red)}
-  .critter.doomed .clawd .shade{fill:#a83a32}
+  .critter.doomed .clawd{--skin:var(--red);--skin-dark:#a83a32}
   .critter .stage{position:relative;width:64px;height:58px}
   .critter.ended{opacity:.32;filter:grayscale(.7)}
   .cpin{position:absolute;right:7px;top:3px;display:none;color:var(--fg)}
@@ -1235,8 +1234,8 @@
   .ring{position:absolute;left:50%;bottom:2px;transform:translateX(-50%);
     width:64px;height:38px;pointer-events:none;z-index:0}
   .ring path{fill:none;stroke-linecap:round}
-  .ring .track{stroke:var(--line);stroke-width:3}
-  .ring .fill{stroke-width:3;transition:stroke-dasharray .6s,stroke .6s}
+  .ring .track{stroke:var(--panel3);stroke-width:2.5}
+  .ring .fill{stroke-width:2.5;transition:stroke-dasharray .6s,stroke .6s}
 
   .clawd{position:absolute;left:50%;bottom:15px;transform:translateX(-50%);
     width:44px;height:40px;overflow:visible}
@@ -1248,10 +1247,10 @@
      brand mark, which is cut out in the page background, reads as the face. */
   .critter.p-codex .clawd{--skin:#f3f1ec;--skin-dark:#cac6bd}
   .critter.p-grok  .clawd{--skin:#7f8a9c;--skin-dark:#59626f}
-  .clawd .body{fill:var(--skin)}.clawd .shade{fill:var(--skin-dark)}
+  .clawd .body{fill:var(--skin)}
   .clawd .eye{fill:var(--bg);transition:all .12s}
   .clawd .band{transition:fill .3s}
-  .clawd .limb{fill:var(--skin);transform-box:fill-box;transform-origin:center;
+  .clawd .limb{fill:var(--skin-dark);transform-box:fill-box;transform-origin:center;
     transition:transform .18s ease}
   .stage.walk .clawd{animation:cbob .68s ease-in-out infinite}
   .stage.walk .arm-l,.stage.walk .leg-r{animation:cswA .68s ease-in-out infinite}
@@ -1268,53 +1267,38 @@
      arc always reads left-to-right regardless of which way he's walking. */
   .critter.left .ring{transform:translateX(-50%) scaleX(-1)}
 
-  .glow{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);
-    width:52px;height:14px;border-radius:50%;filter:blur(6px);opacity:0;transition:opacity .3s}
-  .working .glow{opacity:.5;background:var(--green)}
-  .waiting .glow{opacity:.7;background:var(--red);animation:cglow 1.3s infinite}
-  @keyframes cglow{50%{opacity:.26}}
+  /* the ground he stands on; state is the dot beside his name, as in the list */
+  .glow{position:absolute;left:50%;bottom:9px;transform:translateX(-50%);
+    width:34px;height:7px;border-radius:50%;background:var(--panel2)}
 
-  .ctag{margin-top:2px;font:600 10.5px var(--mono);letter-spacing:.02em;color:var(--dim);
-    max-width:92px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-    text-align:center;padding:1px 6px;border-radius:4px;background:rgba(20,23,27,.72)}
-  .working .ctag{color:var(--fg)}.waiting .ctag{color:var(--red)}
-  /* how long this pane has held its current state, ticking live. Working and
-     idle clawds show it (different colours below); a waiting pane does not. */
-  .wtimer{display:none;margin-top:2px;font:600 10px var(--mono);
-    letter-spacing:.04em;color:#2a1206;background:var(--amber);
-    padding:1px 6px;border-radius:4px;text-align:center;
-    box-shadow:0 1px 3px rgba(0,0,0,.4)}
-  .working .wtimer,.idle .wtimer{display:inline-block}
-  /* idle clawds show how long they've snoozed — a calm slate chip, so it reads
-     as "resting", not "running". */
-  .idle .wtimer{color:#9fb0c4;background:#2b3440;box-shadow:none}
-
-  /* "waiting on a background agent/shell" badge — amber, worn on the sprite,
-     shown in any state (idle included): a backgrounded Task or shell can
-     still be running after the main turn looks done. */
-  .cwait{display:none;margin-top:2px;font:700 10px var(--mono);letter-spacing:.02em;
-    color:#2a1206;background:var(--amber);padding:1px 6px;border-radius:4px;
-    text-align:center;box-shadow:0 1px 3px rgba(0,0,0,.4);animation:pulse 1.6s infinite}
-  .cwait.on{display:inline-block}
+  .ctag{display:flex;align-items:center;justify-content:center;gap:5px;max-width:112px;
+    margin-top:3px;font:600 12px/1.35 var(--ui);color:var(--dim)}
+  .ctag::before{content:"";flex:none;display:none;width:6px;height:6px;border-radius:50%;background:var(--green)}
+  .working .ctag,.waiting .ctag{color:var(--fg)}
+  .working .ctag::before,.waiting .ctag::before{display:block}
+  .waiting .ctag::before{background:var(--red);animation:pulse 1.3s infinite}
+  /* how long this pane has held its current state, then what still runs behind it */
+  .csub{display:flex;justify-content:center;font:11px/1.35 var(--ui);color:var(--dim);
+    white-space:nowrap;font-variant-numeric:tabular-nums}
+  .waiting .wtimer,.ended .wtimer{display:none}
+  .working .cwait:not(:empty)::before,.idle .cwait:not(:empty)::before{content:"·";margin:0 4px}
 
   /* --bdx: horizontal nudge (set per-frame in JS) that keeps a bubble on-screen
      when its clawd walks to the far edge. The tail counters it so it still points
      down at the clawd. */
   .bubble{position:absolute;left:50%;bottom:104px;
     transform:translateX(calc(-50% + var(--bdx,0px))) scale(.9);
-    min-width:60px;max-width:158px;padding:5px 9px;border-radius:9px;
-    background:var(--panel3);border:1px solid var(--line2);
-    font:500 10.5px/1.3 var(--mono);color:var(--fg);text-align:center;
+    max-width:168px;padding:6px 11px;border-radius:var(--r3);
+    background:var(--panel2);font:12px/1.35 var(--ui);color:var(--fg2);text-align:center;
     opacity:0;transition:opacity .25s,transform .25s;pointer-events:none;z-index:3;
     white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .bubble::after{content:"";position:absolute;left:calc(50% - var(--bdx,0px));
-    bottom:-5px;width:8px;height:8px;
-    background:var(--panel3);border-right:1px solid var(--line2);
-    border-bottom:1px solid var(--line2);transform:translateX(-50%) rotate(45deg)}
+    bottom:-3px;width:8px;height:8px;border-radius:0 0 2px 0;background:var(--panel2);
+    transform:translateX(-50%) rotate(45deg)}
+  .bubble::first-letter{text-transform:uppercase}
   .bubble.on{opacity:1;transform:translateX(calc(-50% + var(--bdx,0px))) scale(1)}
-  .bubble .verb{color:var(--green)}
-  .waiting .bubble{border-color:var(--red);color:var(--amber)}
-  .waiting .bubble .verb{color:var(--red)}
+  .bubble .verb{font-weight:600;color:var(--fg)}
+  .waiting .bubble{color:var(--amber)}
   @media (prefers-reduced-motion:reduce){
     .stage,.clawd,.limb,.glow{animation:none!important}}
 
@@ -1322,9 +1306,9 @@
      Pets share a stable crew colour you learn to recognise.
      The pet is pure joy. */
   .clawd{transition:transform .35s ease}
-  .ctag .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:92px}
+  .ctag .nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   /* idle clawd settles — a small squat that reads as sitting down */
-  .critter.resting .clawd{transform:translateX(-50%) translateY(4px) scaleY(.9)}
+  .critter.resting .clawd{transform:translateX(-50%) translateY(3px) scaleY(.94)}
 
   /* floating emote (hearts on a pet) */
   .fx{position:absolute;margin-left:-8px;margin-top:-8px;pointer-events:none;
@@ -1348,7 +1332,7 @@
      are children of the critter element, so the parent's own transform carries
      them for free — no extra work in the rAF loop. All motion is pure CSS. The
      .pups layer is squashed on Y so the orbit reads as an ellipse on the ground. */
-  .pups{position:absolute;left:32px;bottom:12px;width:0;height:0;z-index:0;
+  .pups{position:absolute;left:40px;top:38px;width:0;height:0;z-index:0;
     pointer-events:none;transform:scaleY(.5);color:var(--dim)}
   .pup{position:absolute;left:0;top:0;width:0;height:0;
     animation:puporbit var(--dur,6s) linear infinite;animation-delay:var(--delay,0s)}
@@ -1357,7 +1341,6 @@
     transform-origin:center;animation:pupin .34s cubic-bezier(.34,1.56,.64,1) both}
   .pup.leaving .pupwrap{animation:pupout .3s ease-in forwards}
   .pupbot{display:block;width:100%;height:100%;
-    filter:drop-shadow(0 1px 1px rgba(0,0,0,.5));
     animation:pupbob 1.5s ease-in-out infinite;animation-delay:var(--delay,0s)}
   .pupbot svg{display:block;width:100%;height:100%}
   .pupbot .body{fill:currentColor}
@@ -3357,16 +3340,14 @@ document.addEventListener('visibilitychange', () => {
    notches so he reads the same as the TUI original in cc-dashboard. */
 const CLAWD_SVG = `
 <svg class="clawd" viewBox="0 0 44 40">
-  <rect class="limb leg-l" x="13" y="30" width="7" height="10" rx="2"/>
-  <rect class="limb leg-r" x="24" y="30" width="7" height="10" rx="2"/>
-  <rect class="limb arm-l" x="1"  y="14" width="7" height="15" rx="3.5"/>
-  <rect class="limb arm-r" x="36" y="14" width="7" height="15" rx="3.5"/>
-  <rect class="body"  x="7" y="6" width="30" height="28" rx="7"/>
-  <rect class="shade" x="7" y="26" width="30" height="8" rx="4"/>
-  <rect class="body"  x="7" y="6" width="30" height="24" rx="7"/>
-  <rect class="band" x="7" y="8" width="30" height="4.5" rx="2.25" fill="transparent"/>
-  <rect class="eye" x="14" y="15" width="6" height="7" rx="2"/>
-  <rect class="eye" x="24" y="15" width="6" height="7" rx="2"/>
+  <rect class="limb leg-l" x="13" y="29" width="7" height="10" rx="3"/>
+  <rect class="limb leg-r" x="24" y="29" width="7" height="10" rx="3"/>
+  <rect class="limb arm-l" x="2"  y="15" width="8" height="13" rx="4"/>
+  <rect class="limb arm-r" x="34" y="15" width="8" height="13" rx="4"/>
+  <rect class="body" x="6" y="5" width="32" height="28" rx="9"/>
+  <path class="band" d="M7.5 10H36.5A9 9 0 0 1 38 14H6A9 9 0 0 1 7.5 10Z" fill="transparent"/>
+  <rect class="eye" x="14" y="17" width="5.5" height="8" rx="2.4"/>
+  <rect class="eye" x="24.5" y="17" width="5.5" height="8" rx="2.4"/>
 </svg>`;
 /* Codex wears OpenAI's face: the round chalk head is the blossom's ground, and
    the mark itself — three crossed lobes around a hollow hexagon — is cut out of
@@ -3376,10 +3357,9 @@ const CODEX_SVG = `
 <svg class="clawd" viewBox="0 0 44 40">
   <rect class="limb leg-l" x="13" y="30" width="7" height="10" rx="3.5"/>
   <rect class="limb leg-r" x="24" y="30" width="7" height="10" rx="3.5"/>
-  <rect class="limb arm-l" x="1"  y="14" width="7" height="15" rx="3.5"/>
-  <rect class="limb arm-r" x="36" y="14" width="7" height="15" rx="3.5"/>
+  <rect class="limb arm-l" x="2"  y="14" width="7" height="14" rx="3.5"/>
+  <rect class="limb arm-r" x="35" y="14" width="7" height="14" rx="3.5"/>
   <rect class="body"  x="7" y="6" width="30" height="28" rx="14"/>
-  <path class="shade" d="M9.51 28A14 14 0 0 0 21 34L23 34A14 14 0 0 0 34.49 28L31.21 25.71A10 10 0 0 1 23 30L21 30A10 10 0 0 1 12.79 25.71Z"/>
   <g class="eye">
     <rect x="13" y="18.3" width="18" height="4" rx="2"/>
     <rect x="13" y="18.3" width="18" height="4" rx="2" transform="rotate(60 22 20.3)"/>
@@ -3395,10 +3375,9 @@ const GROK_SVG = `
 <svg class="clawd" viewBox="0 0 44 40">
   <rect class="limb leg-l" x="13" y="30" width="7" height="10"/>
   <rect class="limb leg-r" x="24" y="30" width="7" height="10"/>
-  <rect class="limb arm-l" x="1"  y="14" width="7" height="15"/>
-  <rect class="limb arm-r" x="36" y="14" width="7" height="15"/>
+  <rect class="limb arm-l" x="2"  y="14" width="7" height="14"/>
+  <rect class="limb arm-r" x="35" y="14" width="7" height="14"/>
   <polygon class="body"  points="11,5 33,5 38,10 38,29 33,34 11,34 6,29 6,10"/>
-  <polygon class="shade" points="6,27.5 38,27.5 38,29 33,34 11,34 6,29"/>
   <g class="eye">
     <polygon points="12.8,10.8 17.4,10.8 31.2,26.6 26.6,26.6"/>
     <polygon points="26.6,10.8 31.2,10.8 24.6,18.4 20,18.4"/>
@@ -3902,16 +3881,13 @@ function syncCritters(rows){
     c.s = s; c.state = stateOf(s);
     const dash = ((s.ctx || 0) / 100 * RING_LEN).toFixed(1);   // ring = ctx used
     c.fill.setAttribute('stroke-dasharray', `${dash} 300`);
-    c.fill.setAttribute('stroke', ctxColor(s.ctx || 0));
+    c.fill.setAttribute('stroke', s.ctx >= 75 ? loadColor(s.ctx) : 'var(--dimmer)');   // quiet until it matters
     c.nm.textContent = s.name;
-    // Amber "waiting on a background agent/shell" badge — same fact as the
-    // yard list's chip, worn on the sprite. Shown in any state; only touched
-    // when the text moves so its pulse doesn't restart every fleet frame.
-    const w = bgWait(s), waitTxt = bgWaitLabel(w);
+    // What still runs behind him, in any state: the same fact as the list row's note.
+    const w = bgWait(s), waitTxt = bgWaitLabel(w).replace('⧗ ', '').replace('bg agent', 'agent');
     if (waitTxt !== c._cwait){
       c.cwait.textContent = waitTxt;
-      c.cwait.title = waitTxt ? waitTxt.replace('⧗ ', '') + ' still running' : '';
-      c.cwait.classList.toggle('on', !!waitTxt);
+      c.cwait.title = waitTxt ? waitTxt + ' still running' : '';
       c._cwait = waitTxt;
     }
     paintIdentity(c);
@@ -3946,7 +3922,7 @@ function syncPups(c){
       p.className = 'pup';
       // Spread them around the ring and give each its own orbit clock, so a crowd
       // of pets never marches in lockstep. Radius grows a touch with the count.
-      const rad = 22 + (want > 4 ? 6 : 0);
+      const rad = 30 + (want > 4 ? 6 : 0);
       p.style.setProperty('--rad', rad + 'px');
       p.style.setProperty('--dur', (5.5 + (i % 4) * 0.9).toFixed(1) + 's');
       p.style.setProperty('--delay', (-(i * (7 / Math.max(1, want)))).toFixed(2) + 's');
@@ -3979,24 +3955,22 @@ function hashStr(str){
   for (let i = 0; i < str.length; i++){ h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
   return h >>> 0;
 }
-// A curated crew palette — hand-picked to be maximally distinct on the dark
-// yard (spread around the wheel, varied lightness) instead of a raw hue hash,
-// which used to bunch several crews into look-alike teals. Repo → stable colour.
+// Crew colours: the app's own palette, then shades that stay apart from it. No
+// red or orange: red means "needs you", and orange vanishes on the body.
 const BAND_COLORS = [
-  'hsl(2 84% 61%)',    // red
-  'hsl(28 90% 55%)',   // orange
-  'hsl(45 95% 55%)',   // amber
-  'hsl(60 88% 60%)',   // yellow
-  'hsl(96 66% 52%)',   // lime
-  'hsl(150 62% 46%)',  // green
-  'hsl(176 72% 40%)',  // teal (deep, dark)
-  'hsl(190 90% 57%)',  // cyan (bright, light)
-  'hsl(220 86% 62%)',  // blue (vivid, mid)
-  'hsl(255 74% 73%)',  // periwinkle (pale)
-  'hsl(288 62% 62%)',  // violet
-  'hsl(318 76% 62%)',  // magenta
-  'hsl(336 86% 67%)',  // pink
-  'hsl(22 46% 46%)',   // brown
+  '#66a9ff',   // blue
+  '#3ddc5c',   // green
+  '#ffc233',   // amber
+  '#bd8dff',   // violet
+  '#5bd6cd',   // cyan
+  '#ff8fc0',   // pink
+  '#b5e550',   // lime
+  '#4f7dff',   // deep blue
+  '#1f9d6b',   // deep green
+  '#e056c4',   // magenta
+  '#8f6bff',   // deep violet
+  '#ffe57a',   // pale yellow
+  '#2b3a55',   // navy
 ];
 // Assign colours so crews on the yard together are always different: each new
 // repo takes whichever palette colour is currently least used, so the first 14
@@ -4078,8 +4052,7 @@ function spawnCritter(s){
      </div>
      <div class="bubble"></div>
      <div class="ctag"><span class="nm"></span></div>
-     <div class="wtimer"></div>
-     <div class="cwait"></div>
+     <div class="csub"><span class="wtimer"></span><span class="cwait"></span></div>
      <div class="cpin">${PIN_SVG}</div>`;
   el.onclick = () => tapClawd(CRITTERS.get(s.uuid));
   document.getElementById('yard').appendChild(el);
@@ -4263,7 +4236,7 @@ const SQUAT = 1.6;                     // y compressed this much in every distan
 // A clawd is not just his sprite: his name chip (up to ~92px) and the timer sit
 // below him. Treat the whole thing as a box and never let two boxes overlap, so
 // neither the clawds NOR their labels ever cover each other.
-const FOOT_W = 98;                     // min horizontal gap: nameplate width + margin
+const FOOT_W = 116;                    // min horizontal gap: nameplate width + margin
 const FOOT_H = 88;                     // min vertical gap: head-top down to timer bottom
 
 /* Usable ground: the box origin ranges the feet can occupy without a clawd
@@ -4316,6 +4289,13 @@ function placeClawds(W, H){
    they overlap least, so neither the clawds nor their labels ever cover one
    another. Several relaxation passes unpack a tight knot in a single frame; the
    edge clamp is inside the loop so a wall-pinned clawd still gives ground. */
+/* The + and ideas buttons own the bottom-right corner: nobody stands under them. */
+function clearButtons(c, W, H){
+  const px = c.x - (W - 166), py = c.y - (H - 232);
+  if (px <= 0 || py <= 0) return;
+  if (px < py){ c.x -= px; c.vx = -Math.abs(c.vx); } else { c.y -= py; c.vy = -Math.abs(c.vy); }
+  c.tx = c.ty = null;
+}
 function resolveCollisions(W, H){
   const arr = [...CRITTERS.values()].filter(c => c.x != null && !c.drag);
   const b = bounds(W, H);
@@ -4340,6 +4320,7 @@ function resolveCollisions(W, H){
     arr.forEach(c => {
       c.x = Math.min(Math.max(c.x, b.x0), b.x1);
       c.y = Math.min(Math.max(c.y, b.y0), b.y1);
+      clearButtons(c, W, H);
     });
   }
 }
@@ -4481,7 +4462,8 @@ function tick(t){
     // for a working pane it's how long it's run, for an idle pane how long it's
     // snoozed. Same field (state_since); the chip colour differs by parent class.
     if ((st === 'working' || st === 'idle') && s.work_since){
-      const txt = fmtDur(Date.now()/1000 - s.work_since);
+      const sec = Date.now()/1000 - s.work_since;
+      const txt = st === 'working' ? fmtDur(sec) : sec < 60 ? 'Just now' : hrs(sec / 3600);
       if (txt !== c._wt){ c.wtimer.textContent = txt; c._wt = txt; }
     } else if (c._wt){ c.wtimer.textContent = ''; c._wt = ''; }
   });
@@ -9211,7 +9193,7 @@ function sysReadings(){
     {key: 'battery', trend: 'bat', name: 'Battery', color: noBat ? 'var(--green)' : batColor(bat),
       cap: noBat || bat.state === 'ac' ? 'On AC power' : bat.state === 'charging' ? 'Charging'
         : bat.state === 'charged' ? 'Charged' : bat.state === 'discharging'
-        ? (bat.remaining ? `${bat.remaining.replace(':', 'h ')}m left` : 'On battery') : '',
+        ? (bat.remaining ? `${bat.remaining.replace(/^0:0?/, '').replace(/:0?/, 'h ')}m left` : 'On battery') : '',
       note: !moved || noBat ? '' : moved.by ? `${moved.by > 0 ? 'Up' : 'Down'} ${Math.abs(moved.by)}% in ${hrs(moved.hours)}` : `Steady for ${hrs(moved.hours)}`,
       pct: noBat ? null : bat.percent, val: noBat ? 'AC' : pct(bat.percent),
       body: () => (ld.bat_health != null ? sysRow('battery health', ld.bat_health + '%') : '')
@@ -9229,7 +9211,8 @@ function sysReadings(){
         ['Compressed', mem.compressed, 'var(--amber)'], ['Available', mem.total - mem.used, 'var(--line2)']]},
     ...(tC != null ? [{key: 'temperature', trend: 'temp', name: 'Temperature', short: 'Temp', color: tempColor(tC),
       cap: `${tC >= 45 ? 'Hot' : tC >= 38 ? 'Warm' : 'Normal'} · battery sensor`, lo: 15, hi: 50,
-      note: st('temp') ? `${Math.round(st('temp').min)} to ${Math.round(st('temp').max)}°C` : '',
+      note: !st('temp') ? '' : Math.round(st('temp').min) === Math.round(st('temp').max) ? `Steady at ${Math.round(st('temp').max)}°C`
+        : `${Math.round(st('temp').min)} to ${Math.round(st('temp').max)}°C`,
       pct: (tC - 20) / 40 * 100, val: Math.round(tC) + '°C', body: () => sysActionButton('temperature')}] : []),
   ];
 }
