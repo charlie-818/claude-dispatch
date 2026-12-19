@@ -1216,11 +1216,11 @@
 
   /* The orchestrator: the one chat that manages the others. Its row is the same
      row, fixed above the yard and the list alike, and there before it is started. */
-  #orch{flex:none;display:none;background:var(--panel);border-bottom:1px solid var(--line);
+  #orch{flex:none;display:none;background:var(--bg);border-bottom:1px solid var(--line);
     user-select:none;-webkit-user-select:none}
   #orch.on{display:block}
-  /* over the clawds it sits on the page itself; only the list gives it a panel */
-  #orch:has(+ #yard:not(.listing)){background:var(--bg);border-bottom-color:transparent}
+  /* the line divides it from the rows in the list; over the clawds it drew a box */
+  #orch:has(+ #yard:not(.listing)){border-bottom-color:transparent}
   #orch .yl{background:none}
   #orch .yl:active{background:var(--panel2)}
   #orch .yl .yl-name{color:var(--fg)}
