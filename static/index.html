@@ -1607,6 +1607,10 @@
   .hrow .hmeta{display:block;margin-top:3px;font:12px/1.4 var(--ui);color:var(--dim);
     overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .hrow .hmeta b{font-family:var(--mono);font-weight:400;color:var(--fg2)}
+  .hlive{color:var(--green)}
+  .hlive::before{content:"";display:inline-block;width:7px;height:7px;margin-right:5px;
+    border-radius:50%;background:currentColor;vertical-align:1px}
+  .hlive.wait{color:var(--amber)}
   .hrow .hsnip{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
     overflow:hidden;margin-top:3px;font:12px/1.4 var(--ui);color:var(--fg2)}
   .hrow mark{background:rgba(255,194,51,.28);color:var(--fg);border-radius:2px;
@@ -2832,6 +2836,9 @@ function renderFleet(rows){
   SESSIONS = rows;
   // the usage screen reads the same live rows, so repaint it in place
   if (document.getElementById('s-usage').classList.contains('on')) renderUsage();
+  // history marks chats that are open; repaint only when one of those changes
+  if (document.getElementById('s-history').classList.contains('on')
+      && HISTORY.length && histLiveSig() !== HIST_LIVE) renderHistory();
   // ?pane=<uuid> deep link. The first frame off the socket can be an empty
   // list, so only spend the link once there is actually a fleet to match in.
   if (PENDING_PANE && rows.length){
@@ -9637,19 +9644,32 @@ function histBucket(sec){
 const histScratch = h => /^cc-scratch-/.test(h.project || '');
 const histFolder = h => histScratch(h) ? 'scratch' : (h.project || h.cwd || '—');
 
-/* One chat: name and when, then folder and cost. Tap resumes it. */
+/* A chat that still has a pane on the main list. Its fleet row carries the same
+   session id, so the match is exact. */
+const histLive = h => (SESSIONS || []).find(r => r.sid && r.sid === h.session_id);
+const histLiveLabel = r => r.prompt ? 'needs you' : r.state === 'working' ? 'working' : 'open';
+const histLiveSig = () => (SESSIONS || []).map(r => r.sid + histLiveLabel(r)).sort().join();
+let HIST_LIVE = '';
+
+/* One chat: name and when, then folder and cost. Tap goes to its pane if it is
+   still open, else resumes it. */
 function histRow(h, {folder = true, toks = []} = {}){
   const b = document.createElement('button');
   b.className = 'hrow';
   const snip = toks.length ? histSnippet(h, toks) : '';
-  const meta = [folder ? hlHtml(histFolder(h), toks) : '',
+  const live = histLive(h);
+  const meta = [live ? `<span class="hlive${live.prompt ? ' wait' : ''}">${histLiveLabel(live)}</span>` : '',
+    folder ? hlHtml(histFolder(h), toks) : '',
     folder ? '' : `${h.prompts || 0} prompt${h.prompts === 1 ? '' : 's'}`,
     `<b>${fmtUsd(h.cost || 0)}</b>`].filter(Boolean).join(' · ');
   b.innerHTML = `<span class="htop"><span class="htitle">${hlHtml(histName(h), toks)}</span>
       <span class="hwhen">${esc(histWhen(h.last))}</span></span>
     ${snip ? `<span class="hsnip">${hlHtml(snip, toks)}</span>` : ''}
     <span class="hmeta">${meta}</span>`;
-  b.onclick = () => resumeSession(h, b);
+  b.onclick = () => {
+    const r = histLive(h);        // looked up on tap: it may have closed since
+    if (r) openSession(r.uuid); else resumeSession(h, b);
+  };
   return b;
 }
 function histMore(total){
@@ -9663,6 +9683,7 @@ function histMore(total){
 function renderHistory(){
   const body = document.getElementById('hist-body');
   const meta = document.getElementById('hist-meta');
+  HIST_LIVE = histLiveSig();
   document.querySelectorAll('#hist-seg button').forEach(b =>
     b.classList.toggle('on', b.dataset.v === HIST_VIEW));
   // search always reads as one flat list, so the view switch steps aside
@@ -9712,6 +9733,7 @@ function renderHistory(){
   const sec = document.createElement('div'); sec.className = 'hsec';
   list.forEach(g => {
     const open = histOpen.has(g.key), n = g.items.length;
+    const nLive = g.items.filter(histLive).length;
     const wrap = document.createElement('div');
     wrap.className = 'hgroup' + (open ? ' open' : '');
     const head = document.createElement('button');
@@ -9719,7 +9741,7 @@ function renderHistory(){
     head.setAttribute('aria-expanded', open);
     head.innerHTML = `<span class="htop"><span class="htitle">${esc(g.name)}</span>
         <span class="hwhen">${esc(histWhen(g.last))}</span></span>
-      <span class="hmeta">${n} chat${n === 1 ? '' : 's'} · <b>${fmtUsd(g.cost)}</b></span>`;
+      <span class="hmeta">${nLive ? `<span class="hlive">${nLive} open</span> · ` : ''}${n} chat${n === 1 ? '' : 's'} · <b>${fmtUsd(g.cost)}</b></span>`;
     head.onclick = () => {
       if (open) histOpen.delete(g.key); else histOpen.add(g.key);
       renderHistory();
