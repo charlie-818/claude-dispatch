@@ -1513,9 +1513,18 @@
   .st-link{padding:6px 0;border:0;background:none;color:var(--dim);cursor:pointer;
     font:12px var(--ui)}
   .st-link:disabled{cursor:default}
+  .st-link.busy{display:flex;align-items:center;gap:7px}
+  .st-link.busy::before{content:'';width:7px;height:7px;border-radius:50%;background:var(--blue);
+    animation:pulse 1.3s infinite}
+  /* first scan: the finished section's own bar and rows, waiting for numbers */
+  .s-val.sk-line{width:58px;margin-right:25px}
+  .st-wait .s-name{color:var(--dim)}
   .st-bar{display:flex;gap:2px;height:18px;border-radius:2px;overflow:hidden;
     background:var(--line2);margin-bottom:8px}
   .st-bar i{display:block;min-width:2px}
+  .st-bar.sk-line{background:linear-gradient(90deg,var(--panel2) 0%,var(--line2) 35%,var(--panel2) 70%);
+    background-size:200% 100%}
+  @media(prefers-reduced-motion:reduce){.st-bar.sk-line{background:var(--panel2)}}
   .st-note{font:12px/1.45 var(--ui);color:var(--dim);margin:0 0 8px}
   .st-note.bad{color:var(--red)} .st-note.good{color:var(--green)}
   .st-item{display:flex;align-items:center;gap:9px;width:100%;padding:8px 0;border:0;
@@ -9381,18 +9390,30 @@ async function sysResumeRecent(){
 const ST = {d: null, skip: new Set(), arm: null, armT: 0, timer: null, seen: 0, msg: ''};
 const ST_HUES = {claude: 'var(--c-orange)', apps: 'var(--c-blue)', appdata: 'var(--cyan)',
                  dev: 'var(--violet)', files: 'var(--green)', system: 'var(--dimmer)'};
+const ST_NAMES = ['macOS & other', 'Made by Claude', 'Projects & files', 'Applications', 'Developer tools & caches', 'App data'];
+const ST_CLEAR_NAMES = ['Old build files', 'Old chat scratch', 'Download caches'];
 const stPicked = g => g.items.filter(i => !ST.skip.has(i.id));
 const stSum = items => items.reduce((a, i) => a + i.size, 0);
 function storageHTML(){
   const d = ST.d, job = (d && d.job) || {}, s = d && d.scan;
   const busy = !!job.kind;
   const head = `<div class="st-head"><div class="sys-h">Storage</div>
-    <button class="st-link" onclick="scanStorage()"${busy || !d ? ' disabled' : ''}>${
-      busy ? esc(job.step) + DOTS : s ? `scanned ${esc(tlAgo(Math.max(0, Math.round(Date.now()/1000 - s.at))))} ago · rescan` : 'scan'}</button></div>`;
+    <button class="st-link${busy ? ' busy' : ''}" onclick="scanStorage()"${busy || !d ? ' disabled' : ''}>${
+      busy ? esc(job.kind === 'scan' ? 'scanning' : job.step) : s ? `scanned ${esc(tlAgo(Math.max(0, Math.round(Date.now()/1000 - s.at))))} ago · rescan` : 'scan'}</button></div>`;
   const note = job.error ? `<p class="st-note bad">${esc(job.error)}</p>`
     : ST.msg ? `<p class="st-note good">${esc(ST.msg)}</p>` : '';
-  if (!s) return head + note + `<p class="st-note">${busy
-    ? 'First scan takes about two minutes. You can leave this page.' : 'No scan yet.'}</p>`;
+  const disk = (SYS && SYS.disk) || {};
+  if (!s){
+    const free = disk.total ? `${fmtBytes(disk.free)} free of ${fmtBytes(disk.total)}` : '';
+    if (d && !busy) return head + note + `<p class="st-note">${free}</p>`;
+    const row = (name, dot) => `<div class="s-item"><div class="s-row">${dot ? '<span class="s-dot"></span>' : ''}${
+      sText(name)}<span class="s-val sk-line"></span></div></div>`;
+    return head + note + `<div class="st-wait" aria-busy="true"><div class="st-bar sk-line"></div>
+      <p class="st-note">${[free, busy ? 'first scan takes about 2 minutes' : ''].filter(Boolean).join(' · ') || '&nbsp;'}</p>
+      ${ST_NAMES.map(n => row(n, true)).join('')}
+      <div class="sys-h" style="margin-top:22px">Can clear now</div>
+      ${ST_CLEAR_NAMES.map(n => row(n)).join('')}</div>`;
+  }
   const cats = s.categories.map(c => sItem({key: 'st-' + c.key, color: ST_HUES[c.key], name: c.title,
     val: fmtBytes(c.size), body: () => c.items.map(i => sysRow(i.name, fmtBytes(i.size))).join('')
       + (c.key === 'system' ? '' : `<button class="sys-btn" onclick="storageAgent('${c.key}', this)">Ask an agent to free space here</button>`)})).join('');
@@ -9410,7 +9431,6 @@ function storageHTML(){
             : `Clear ${fmtBytes(stSum(pick))}${pick.length < g.items.length ? ` (${pick.length} of ${g.items.length})` : ''}`}</button>` : ''}`});
   }).join('');
   const total = Object.values(s.groups).reduce((a, g) => a + g.size, 0);
-  const disk = (SYS && SYS.disk) || {};
   return head + note + `<div class="st-bar" aria-hidden="true">${s.categories.map(c =>
       `<i style="width:${(c.size / s.total * 100).toFixed(2)}%;background:${ST_HUES[c.key]}"></i>`).join('')}</div>
     <p class="st-note">${fmtBytes(disk.free ?? s.free)} free of ${fmtBytes(s.total)}</p>
@@ -9422,9 +9442,12 @@ function storageHTML(){
 function paintStorage(){
   const el = document.getElementById('sys-storage');
   if (!el) return;
+  const html = storageHTML();
+  if (el._html === html) return;      // a poll with no news must not restart the shimmer
+  el._html = html;
   const tops = {};
   el.querySelectorAll('.st-list').forEach(l => tops[l.dataset.g] = l.scrollTop);
-  el.innerHTML = storageHTML();
+  el.innerHTML = html;
   el.querySelectorAll('.st-list').forEach(l => l.scrollTop = tops[l.dataset.g] || 0);
 }
 async function loadStorage(auto){
