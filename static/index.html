@@ -1571,15 +1571,6 @@
   .hs:active{color:var(--fg)}
   /* blue marks the live choice here exactly as it does in the tab bar below */
   .hs.on{background:var(--panel3);color:var(--blue)}
-  /* Usage source tabs — segmented control sitting under the status bar so
-     the meters/charts below swap in place. Horizontal swipe on this screen
-     cycles Grok → Claude → Codex the same way tapping these does. */
-  .usorts{flex:none;display:flex;gap:3px;height:40px;background:var(--panel);
-    border:1px solid var(--line2);border-radius:var(--r3);padding:3px;margin:9px 12px 10px}
-  .acct-tabs{margin:0 0 10px;height:34px}
-  .acct-tabs .hs{text-transform:none;letter-spacing:.02em}
-  .rl-head{display:flex;justify-content:space-between;align-items:baseline}
-  .acct-switch{margin:0 0 0 auto;padding:0;background:none;border:0;color:var(--dim,#888);font-size:12px;text-transform:none;letter-spacing:0;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
   #s-usage{touch-action:pan-y}
   #s-usage .tabbar{touch-action:manipulation}
   #s-usage.swiping{user-select:none}
@@ -1674,21 +1665,6 @@
     display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
   .hrow mark{background:rgba(255,194,51,.28);color:var(--fg);border-radius:2px;
     padding:0 1px}
-  .usec{padding:14px 14px 0;min-width:0}
-  .usec h3{display:flex;justify-content:space-between;align-items:baseline;gap:8px;
-    font:700 10px var(--ui);color:var(--dim);letter-spacing:.13em;
-    text-transform:uppercase;margin:0 0 10px}
-  .usec h3 em{font-style:normal;color:var(--dimmer);letter-spacing:.04em}
-  .tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px;min-width:0}
-  .tile{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);
-    padding:10px 12px;min-width:0;overflow:hidden}
-  .tile .k{font:600 10px var(--ui);color:var(--dim);letter-spacing:.09em;
-    text-transform:uppercase}
-  .tile .v{font:700 20px/1.15 var(--mono);color:var(--fg);margin-top:4px;
-    overflow-wrap:anywhere}
-  .tile .s{font:11px/1.4 var(--mono);color:var(--dimmer);margin-top:2px;
-    overflow-wrap:anywhere}
-
   .meter{margin-bottom:11px;min-width:0}
   .meter:last-child{margin-bottom:0}
   #sys-body .meter{margin-bottom:14px}
@@ -1712,61 +1688,43 @@
   .track i{display:block;height:100%;border-radius:2px;transition:width .5s}
   .track.tall{height:18px;min-height:18px;max-height:18px}
 
-  /* 30-day spend bars — muted surface, brand blue, today accented */
-  .spendchart{background:var(--panel);border:1px solid var(--line);
-    border-radius:var(--r);padding:10px 12px 11px;margin-bottom:9px}
-  .spendchart .sc-head{display:flex;justify-content:space-between;align-items:baseline;
-    font:600 10px var(--ui);letter-spacing:.09em;text-transform:uppercase;
-    color:var(--dim);margin-bottom:9px}
-  .spendchart .sc-head b{font:700 13px var(--mono);color:var(--fg);letter-spacing:0;
-    text-transform:none}
-  .spendchart .sc-bars{display:flex;align-items:flex-end;gap:2px;height:52px}
-  .spendchart .sb{flex:1;min-width:0;border-radius:1.5px 1.5px 0 0;
-    background:var(--sb,var(--c-blue));opacity:.5}
-  .spendchart .sb-now{opacity:1}
-
-  /* running-agent cards — the headline of this screen, so they're roomy */
-  .agents{display:flex;flex-direction:column;gap:10px}
-  .ucard{background:var(--panel);border:1px solid var(--line);
-    border-left:4px solid var(--line2);border-radius:10px;padding:13px 14px;
-    cursor:pointer;min-width:0}
-  .ucard:active{background:var(--panel2)}
-  .ucard.working{border-left:1px solid var(--line)}
-  .ucard.waiting{border-left-color:var(--amber);
-    box-shadow:inset 0 0 0 1px rgba(255,194,51,.28);
-    background:linear-gradient(90deg,rgba(255,194,51,.10),transparent 55%),var(--panel)}
-  .ucard .hd{display:flex;align-items:center;gap:8px;margin-bottom:6px}
-  .ucard .nm{font:700 17px/1.2 var(--ui);color:var(--fg);flex:1;min-width:0;
+  /* ── usage: the System page's parts (.sys-*), plus a chart and a chat list ── */
+  #usage-body{padding:22px 16px calc(env(safe-area-inset-bottom) + 28px)}
+  .u-head{display:flex;align-items:center;justify-content:space-between;gap:12px;
+    min-height:28px;margin-bottom:12px}
+  .u-head .sys-h{margin:0}
+  .u-head .sys-seg{min-width:0}
+  .u-head .sys-seg button{min-width:0;max-width:34vw;overflow:hidden;
+    text-overflow:ellipsis;white-space:nowrap}
+  .u-limits .sys-cell{border-bottom:0;padding-top:4px;padding-bottom:4px}
+  .u-limits .sys-cell:nth-child(odd){padding-left:0}
+  .u-limits .sys-cell:nth-child(even){padding-right:0}
+  .u-limits .sys-cell:nth-child(n+3){margin-top:20px}
+  .u-limits .sys-cap + .sys-cap{margin-top:3px}
+  .u-limits + .sys-btn{margin:-12px 0 28px}
+  .u-list{margin:-8px 0 0}
+  .u-row{display:block;width:100%;padding:11px 0;border:0;background:none;
+    color:inherit;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent}
+  .u-row + .u-row{border-top:1px solid var(--line)}
+  .u-row:active{background:var(--panel)}
+  .u-row .t{display:flex;align-items:baseline;gap:10px}
+  .u-row .nm{flex:1;min-width:0;font:600 14px/1.3 var(--ui);color:var(--fg);
     overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .ucard .chip{flex:none;font:700 9px var(--ui);letter-spacing:.1em;
-    text-transform:uppercase;padding:3px 7px;border-radius:4px;
-    background:rgba(255,194,51,.16);color:var(--amber)}
-  .ucard.waiting .chip{background:var(--amber);color:#2a1206}
-  .ucard .age{flex:none;font:11px var(--mono);color:var(--dimmer)}
-  /* shares the .act class name with the answer bar's option buttons but is a
-     flat line of text inside the card — no floating-card shadow here */
-  .ucard .act{font:12.5px/1.4 var(--mono);color:var(--dim);margin:0 0 11px;
-    box-shadow:none;border-radius:var(--r);background:var(--panel3);
+  .u-row .age{flex:none;font:12px var(--mono);color:var(--dim)}
+  .u-row .s{margin-top:3px;font:12px/1.4 var(--ui);color:var(--dim);
     overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .ucard.waiting .act{color:var(--amber);white-space:normal;
-    font:600 14px/1.45 var(--ui)}
-  .ucard .ctxbar{display:flex;align-items:center;gap:9px;margin-bottom:12px}
-  .ucard .ctxbar .track{flex:1;height:11px}
-  .ucard .ctxbar b{flex:none;font:700 12px var(--mono);color:var(--fg)}
-  .ucard .ctxbar span{flex:none;font:10px var(--ui);letter-spacing:.06em;
-    text-transform:uppercase;color:var(--dim)}
-  /* one compact line: tokens · prompts · files · lines change */
-  .ucard .stats{font:11.5px/1.4 var(--mono);color:var(--dimmer);
-    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .ucard .stats b{color:var(--fg);font-weight:700}
-  .ucard .stats .add{color:var(--green)} .ucard .stats .del{color:var(--red)}
-  .ucard .foot{margin-top:10px;font:10.5px var(--mono);color:var(--dimmer);
-    overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .ucard .answer{margin-top:2px;font:700 11px var(--mono);color:var(--amber)}
-  .tiles.tri{grid-template-columns:repeat(3,1fr)}
-  .tiles.tri .tile{padding:9px 10px}
-  .tiles.tri .v{font-size:16px}
-  .unone{font:12px var(--ui);color:var(--dimmer);padding:10px 2px}
+  .u-row .s b{font-family:var(--mono);font-weight:400;color:var(--fg2)}
+  .u-row.waiting .s{color:var(--amber);white-space:normal;
+    display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+  .u-read{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+  .u-read .sys-cap{margin:0}
+  /* the bars are thin; the whole column is the tap target */
+  .u-bars{display:flex;height:84px;margin:12px 0 10px;touch-action:pan-y}
+  .u-bars button{flex:1;min-width:0;display:flex;align-items:flex-end;padding:0 1px;
+    border:0;background:none;cursor:pointer;-webkit-tap-highlight-color:transparent}
+  .u-bars i{display:block;width:100%;border-radius:2px 2px 0 0;
+    background:var(--c-blue);opacity:.45}
+  .u-bars .on i{opacity:1}
 
   /* ── lock screen ───────────────────────────────────
      Covers everything until the passkey says otherwise. It is a cover, not a
@@ -8857,12 +8815,6 @@ function limitColor(p){
   return p >= 90 ? 'var(--st-crit)' : p >= 75 ? 'var(--st-serious)'
        : p >= 50 ? 'var(--st-warn)' : 'var(--st-good)';
 }
-function resetIn(ts){
-  if (!ts) return '';
-  const m = Math.max(0, Math.round((ts*1000 - Date.now())/60000));
-  return m >= 60 ? `resets in ${Math.floor(m/60)}h ${m%60}m` : `resets in ${m}m`;
-}
-
 /* short duration for cap-ETA labels: 40m · 2h 10m · 3d */
 function hrs(h){
   if (h == null) return '';
@@ -8900,42 +8852,59 @@ function paceLimit(pct, resetsAt, spanH, perDay){
   }
   return { unit, etaH, left };
 }
-// one "3.2%/h · cap in 2h" line under a limit meter; cap warns red if it lands
-// before the window resets. Fully spent → nothing to project.
-function paceLine(pct, resetsAt, spanH, perDay){
-  const p = paceLimit(pct, resetsAt, spanH, perDay);
-  if (!p) return '';
-  let tail;
-  if ((pct||0) >= 100)          tail = '<span class="pc-dim">at cap</span>';
-  else if (p.etaH == null)      tail = '<span class="pc-dim">idle</span>';
-  else if (p.etaH < p.left)     tail = `<span class="pc-hot">⚠ cap in ${hrs(p.etaH)}</span>`;
-  else                          tail = `<span class="pc-dim">cap in ${hrs(p.etaH)}</span>`;
-  return `<div class="pace"><b>${p.unit}</b><span class="pc-sep">·</span>${tail}</div>`;
+/* One limit window as a System gauge cell: ring, number, then when it resets.
+   The second caption appears only when the current pace hits the cap before
+   the reset, the one projection worth acting on. */
+function limitCell(label, l, spanH, perDay){
+  const has = !!l && l.used_percentage != null;
+  const v = has ? l.used_percentage : null;
+  const p = has && spanH ? paceLimit(v, l.resets_at, spanH, perDay) : null;
+  const left = has && l.resets_at ? Math.max(0, l.resets_at - Date.now()/1000) / 3600 : null;
+  const cap = left != null ? `resets in <b>${hrs(left)}</b>`
+            : has && l.stale ? 'window reset' : has ? '' : 'no reading yet';
+  const warn = !has ? '' : v >= 100 ? '<b class="bad">at cap</b>'
+    : p && p.etaH != null && p.etaH < p.left ? `<b class="bad">cap in ${hrs(p.etaH)}</b>` : '';
+  return `<div class="sys-cell">
+    <div class="sys-h">${esc(label)}</div>
+    <div class="sys-hero">${sysRing(v, has ? limitColor(v) : 'var(--dim)')}
+      <span class="sys-big">${has ? `${Math.round(v)}<span class="sys-unit">%</span>` : '—'}</span></div>
+    ${cap ? `<div class="sys-cap">${cap}</div>` : ''}
+    ${warn ? `<div class="sys-cap">${warn}</div>` : ''}
+  </div>`;
 }
 
-/* 30-day bar chart — one column per day, height ∝ the chosen metric, today
-   accented. Mirrors the TUI's 30-day graph; brand blue on the app's muted
-   surface. `metric` is 'cost' or 'tokens'; `fmt` formats the value/total. */
-function dayChart(daily, metric, fmt, label, hue){
-  if (!daily || !daily.length) return '';
-  const max = Math.max(...daily.map(d => d[metric] || 0), metric === 'cost' ? 0.01 : 1);
-  const total = daily.reduce((a, d) => a + (d[metric] || 0), 0);
-  const bars = daily.map((d, i) => {
-    const h = Math.max(2, Math.round(((d[metric]||0)/max)*100));
-    const last = i === daily.length-1;
-    return `<span class="sb${last ? ' sb-now' : ''}" style="height:${h}%;--sb:${hue}"
-      title="${esc(d.d)}: ${fmt(d[metric]||0)}"></span>`;
-  }).join('');
-  return `<div class="spendchart">
-      <div class="sc-head"><span>${esc(label)}</span><b>${fmt(total)}</b></div>
-      <div class="sc-bars">${bars}</div>
-    </div>`;
+/* 30-day bars, one metric at a time. The readout above them is the selected
+   day, today until a bar is tapped; tapping it again goes back to today. */
+let USAGE_METRIC = 'cost', USAGE_DAY = null;
+try { if (localStorage.getItem('usageMetric') === 'tokens') USAGE_METRIC = 'tokens'; } catch(_){}
+function setUsageMetric(m){
+  USAGE_METRIC = m;
+  try { localStorage.setItem('usageMetric', m); } catch(_){}
+  buzz(8); renderUsage();
 }
-// spend (cost) + tokens, stacked. Both read the same 30-day series.
-function usageCharts(daily, hasCost){
-  if (!daily || !daily.length) return '';
-  return (hasCost ? dayChart(daily, 'cost', fmtUsd, 'spend · last 30 days', 'var(--c-blue)') : '')
-       + dayChart(daily, 'tokens', fmtTok, 'tokens · last 30 days', 'var(--c-orange)');
+function pickUsageDay(d){
+  USAGE_DAY = USAGE_DAY === d ? null : d;
+  buzz(8); renderUsage();
+}
+// '2026-12-18' → 'Dec 18', read as a local date rather than UTC midnight
+function dayLabel(s){
+  const [y, m, d] = String(s).split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString(undefined, {month: 'short', day: 'numeric'});
+}
+function usageChart(daily, metric, today){
+  const fmt = metric === 'cost' ? fmtUsd : fmtTok;
+  const days = daily || [], last = days[days.length - 1];
+  const sel = days.find(x => x.d === USAGE_DAY) || last;
+  const isToday = !sel || sel === last;
+  const val = isToday && today ? today[metric] : sel && sel[metric];
+  const max = Math.max(...days.map(x => x[metric] || 0), metric === 'cost' ? 0.01 : 1);
+  return `<div class="u-read"><span class="sys-big">${val == null ? '—' : fmt(val)}</span>
+      <span class="sys-cap">${isToday ? 'today' : esc(dayLabel(sel.d))}</span></div>
+    ${days.length ? `<div class="u-bars">${days.map(x => {
+      const txt = `${dayLabel(x.d)}: ${fmt(x[metric] || 0)}`;
+      return `<button type="button" class="${x === sel ? 'on' : ''}" onclick="pickUsageDay('${esc(x.d)}')"
+        aria-label="${esc(txt)}" title="${esc(txt)}"><i style="height:${
+          Math.max(2, Math.round((x[metric] || 0) / max * 100))}%"></i></button>`;}).join('')}</div>` : ''}`;
 }
 
 let USAGE_D = null, usageTimer = null, USAGE_SIG = '';
@@ -8986,7 +8955,7 @@ function setUsageProvider(p){
   const el = document.getElementById('usage-body');
   if (el) el.style.transform = '';
   if (USAGE_D) renderUsage();
-  else if (el) el.innerHTML = skelList(3);
+  else if (el) el.innerHTML = skelUsage();
   loadUsage();
 }
 /* Freshness label, ticked off the client clock against the server's compute
@@ -9122,26 +9091,31 @@ function batColor(bat){
 /* generic fill-bar colour: red past 90%, amber past 75%, else blue */
 
 
-/* A usage-page meter: caps label + bold mono value on one line, the tall
-   track under it, and an optional dim mono footnote — the same shape the
-   rate-limit cards use, so the two screens read as one. */
 /* Loading state drawn in the page's own shapes: the 2×2 gauge field (ring,
    number, caption) and four meters under a Load header, so nothing jumps when
    the real numbers land. */
-function skelSys(){
-  const cell = `<div class="sys-cell sk-cell">
+const skelCell = `<div class="sys-cell sk-cell">
       <div class="sk-line w40"></div>
       <div class="sys-hero"><span class="sk-ring"></span><div class="sk-line tall w60"></div></div>
       <div class="sk-line w75"></div>
     </div>`;
+function skelUsage(){
+  return `<div class="u-head"><div class="sys-h">Limits</div></div>
+    <div class="sys-grid u-limits">${skelCell.repeat(2)}</div>
+    <div class="sys-sec rule"><div class="sys-h">Spend</div>
+      <div class="sk-line tall w40"></div><div class="u-bars"></div></div>`;
+}
+function skelSys(){
   const meter = `<div class="meter">
       <div class="top"><span class="sk-line w40"></span><span class="sk-line" style="width:44px"></span></div>
       <div class="track tall"></div>
     </div>`;
-  return `<div class="sys-grid">${cell.repeat(4)}</div>
+  return `<div class="sys-grid">${skelCell.repeat(4)}</div>
     <div class="sys-sec"><div class="sys-h">Load</div>${meter.repeat(4)}</div>`;
 }
 
+/* Caps label + bold mono value on one line, the tall track under it, and an
+   optional dim mono footnote. */
 function sysMeter(label, value, pctFill, color, foot){
   const w = pctFill == null ? 0 : Math.max(0, Math.min(100, pctFill));
   return `<div class="meter">
@@ -9817,7 +9791,7 @@ async function loadUsage(p, force){
     return;
   }
   const el = document.getElementById('usage-body');
-  if (viewing && !USAGE_D) el.innerHTML = skelList(3);
+  if (viewing && !USAGE_D) el.innerHTML = skelUsage();
   try {
     const r = await fetch('/api/usage?provider=' + encodeURIComponent(want));
     const d = await r.json();
@@ -9909,136 +9883,80 @@ function renderUsage(){
        ['7-day', sd, 24*7, true]];
   const limitRows = primary.concat(
     mo && mo.used_percentage != null ? [['monthly', mo, 24*30, true]] : []);
-  const hasLimits = true;
 
   // The socket repaints once a second. Rebuilding the DOM that often eats taps
   // and flickers, so only rebuild when something on THIS screen actually moved.
-  const sig = JSON.stringify([USAGE_PROVIDER, hasCost, hasLimits,
+  const sig = JSON.stringify([USAGE_PROVIDER, hasCost,
     fh.used_percentage, sd.used_percentage, sessLim.used_percentage, mo.used_percentage,
     fh.resets_at, sd.resets_at, d && d.accounts, acct && acct.email,
+    USAGE_METRIC, USAGE_DAY, Math.floor(Date.now() / 60000),   // countdowns move by the minute
     d && d.daily && d.daily.length && d.daily[d.daily.length-1],
     d && d.today, d && d.all_time, Math.round(liveCost * 100), idle.length,
-    act.map(r => [r.uuid, r.state, r.ctx, !!r.prompt, bubbleText(r),
-                  r.tokens, r.prompts, r.files, r.lines_add, r.lines_del,
+    act.map(r => [r.uuid, r.name, r.state, r.ctx, r.model, r.cost, r.work_since,
+                  r.prompt && r.prompt.question,
                   Math.floor((r.age || 0) / 5)])]);   // age coarsened to 5s buckets
   if (sig === USAGE_SIG) return;
   USAGE_SIG = sig;
   if (USAGE_CACHE[USAGE_PROVIDER]) USAGE_CACHE[USAGE_PROVIDER].sig = sig;
   const at = (d && d.all_time) || null;
 
+  const metric = hasCost ? USAGE_METRIC : 'tokens';
+  const fmt = metric === 'cost' ? fmtUsd : fmtTok;
+  const month = ((d && d.daily) || []).reduce((a, x) => a + (x[metric] || 0), 0);
+  const acctBad = acct && !acct.active && acct.usage_status !== 'ok';
+
   el.innerHTML = `
-    ${hasLimits ? `<div class="usec">
-      <h3 class="rl-head"><span>rate limits${acct && acct.plan ? ` · ${esc(acct.plan)}` : ''}</span>${
-        acct && !acct.active && acct.number != null ? `<button id="acct-switch" class="acct-switch"
-        onclick="switchClaudeAccount(${Number(acct.number)})">use this account</button>` : ''}</h3>
-      ${accts.length > 1 ? `<div class="usorts acct-tabs">${accts.map((a, i) => `
-        <button class="hs${a === acct ? ' on' : ''}" onclick="setUsageAccount(${i})">${
-          esc((a.email || '#' + a.number).split('@')[0])}${a.active ? ' ●' : ''}</button>`).join('')}
-      </div>` : ''}
-      ${acct && !acct.active && acct.usage_status !== 'ok'
-        ? `<div class="rst">${esc(acct.usage_status || 'unknown')}</div>` : limitRows.map(([n, l, span, pd]) => {
-        // No reading yet (nothing has ever run, or none was recorded): keep the
-        // row and show an empty bar rather than a misleading 0%.
-        const has = l && l.used_percentage != null;
-        const v = has ? (l.used_percentage || 0) : 0;
-        return `
-        <div class="meter">
-          <div class="top"><span class="k">${n}</span><b>${has ? pct(l.used_percentage) : '—'}</b></div>
-          <div class="track tall"><i style="width:${has ? Math.min(100, v) : 0}%;
-            background:${limitColor(v)}"></i></div>
-          <div class="mbot">
-            ${has && span != null ? paceLine(l.used_percentage, l.resets_at, span, pd) : ''}
-            ${has && resetIn(l.resets_at) ? `<div class="rst">${esc(resetIn(l.resets_at))}</div>`
-              : has && l.stale ? '<div class="rst">window reset · nothing run since</div>' : ''}
-          </div>
-        </div>`;}).join('')}
+    <div class="u-head"><div class="sys-h">Limits</div>
+      ${accts.length > 1 ? `<div class="sys-seg">${accts.map((a, i) => `
+        <button class="${a === acct ? 'on' : ''}" onclick="setUsageAccount(${i})">${
+          a.active ? '<span class="sys-dot on" title="in use"></span>' : ''}${
+          esc((a.email || '#' + a.number).split('@')[0])}</button>`).join('')}</div>` : ''}
+    </div>
+    ${acctBad ? `<div class="sys-sec">${sysRow('status', esc(acct.usage_status || 'unknown'))}</div>`
+      : `<div class="sys-grid u-limits">${limitRows.map(r => limitCell(...r)).join('')}</div>`}
+    ${acct && !acct.active && acct.number != null ? `<button id="acct-switch" class="sys-btn"
+      onclick="switchClaudeAccount(${Number(acct.number)})">Use this account</button>` : ''}
+
+    ${act.length ? `<div class="sys-sec rule">
+      <div class="sys-h">${waiting.length ? `${waiting.length} need${waiting.length === 1 ? 's' : ''} you` : 'Running'}</div>
+      <div class="u-list">${act.map(usageRow).join('')}</div>
     </div>` : ''}
 
-    <div class="usec">
-      <h3>spend</h3>
-      ${usageCharts(d && d.daily, hasCost)}
-      <div class="tiles">
-        <div class="tile"><div class="k">today</div>
-          <div class="v">${d ? (hasCost ? fmtUsd(d.today.cost) : fmtTok(d.today.tokens)) : '—'}</div>
-          <div class="s">${d ? (hasCost ? fmtTok(d.today.tokens) + ' tokens' : 'tokens') : ''}</div></div>
-        <div class="tile"><div class="k">live fleet</div>
-          <div class="v">${hasCost ? fmtUsd(liveCost) : (act.length + idle.length)}</div>
-          <div class="s">${act.length} active · ${idle.length} idle</div></div>
-      </div>
-    </div>
+    <div class="sys-sec rule">
+      <div class="u-head"><div class="sys-h">Spend</div>
+        ${hasCost ? `<div class="sys-seg">
+          <button class="${metric === 'cost' ? 'on' : ''}" onclick="setUsageMetric('cost')">cost</button>
+          <button class="${metric === 'tokens' ? 'on' : ''}" onclick="setUsageMetric('tokens')">tokens</button>
+        </div>` : ''}</div>
+      ${usageChart(d && d.daily, metric, d && d.today)}
+      ${sysRow('last 30 days', d ? fmt(month) : '—')}
+      ${sysRow('all time', at ? fmt(at[metric] || 0) : '—')}
+      ${metric === 'cost' ? sysRow('open chats', fmtUsd(liveCost)) : ''}
+      ${sysRow('sessions', at ? `${fmtTok(at.sessions)} · ${at.active_days} days` : '—')}
+    </div>`;
 
-    <div class="usec">
-      <h3>all time</h3>
-      <div class="tiles tri">
-        ${hasCost ? `<div class="tile"><div class="k">cost</div>
-          <div class="v">${at ? fmtUsd(at.cost) : '—'}</div>
-          <div class="s">${at ? at.active_days + ' days' : ''}</div></div>` : ''}
-        <div class="tile"><div class="k">tokens</div>
-          <div class="v">${at ? fmtTok(at.tokens) : '—'}</div>
-          <div class="s">${!hasCost && at ? at.active_days + ' days' : ''}</div></div>
-        <div class="tile"><div class="k">sessions</div>
-          <div class="v">${at ? fmtTok(at.sessions) : '—'}</div></div>
-      </div>
-    </div>
-
-    ${act.length ? `
-    <div class="usec">
-      <h3><span>${waiting.length ? 'needs you' : 'running'}</span>
-        <em>${act.length} session${act.length === 1 ? '' : 's'}${
-          waiting.length ? ' · ' + waiting.length + ' blocked' : ''}</em></h3>
-      <div class="agents">${act.map(agentCard).join('')}</div>
-    </div>` : ''}`;
-
-  el.querySelectorAll('.ucard').forEach(n =>
+  el.querySelectorAll('.u-row').forEach(n =>
     n.onclick = () => openSession(n.dataset.u));
 }
 
-/* One running-agent card. Working panes show the cc-dashboard metrics (context,
-   tokens, files, +/- lines); a pane blocked on a prompt shows the question big
-   and a tap-to-answer nudge instead. */
-function agentCard(r){
-  const w = !!r.prompt;
+/* One live chat: name and timer, then its numbers, or the question it is
+   blocked on. Tap opens it. */
+function usageRow(r){
   // Same live timer the fleet uses: ticked off the server's start epoch and the
   // client clock (see the rAF loop), not the frozen r.age snapshot.
   const age = r.work_since
     ? `<span class="age" data-since="${r.work_since}">${
         fmtDur(Date.now()/1000 - r.work_since)}</span>`
     : (r.age != null ? `<span class="age">${fmtAge(r.age)}</span>` : '');
-  // No "working" badge: a card only exists because the pane is live, so it would
-  // be redundant. Blocked panes still flag "needs you".
-  const hd = `<div class="hd"><span class="nm">${esc(r.name)}</span>
-      ${w ? '<span class="chip">needs you</span>' : ''}${age}</div>`;
-  if (w){
-    return `<div class="ucard waiting" data-u="${esc(r.uuid)}">
-      ${hd}
-      <div class="act">${esc(r.prompt.question || 'needs an answer')}</div>
-      <div class="answer">tap to answer ›</div>
-    </div>`;
-  }
-  const ctx = r.ctx != null ? `
-    <div class="ctxbar">
-      <div class="track"><i style="width:${Math.min(100, r.ctx)}%;
-        background:${ctxColor(r.ctx)}"></i></div><b>${r.ctx}%</b></div>` : '';
-  const foot = [r.model, r.effort, r.cost ? fmtUsd(r.cost) : null]
-                 .filter(Boolean).join(' · ');
-  return `<div class="ucard working" data-u="${esc(r.uuid)}">
-    ${hd}
-    ${ctx}
-    <div class="stats"><b>${fmtTok(r.tokens || 0)}</b> tok · <b>${
-      r.prompts || 0}</b> prompts · <b>${r.files || 0}</b> files · <span
-      class="add">+${r.lines_add || 0}</span> <span class="del">−${r.lines_del || 0}</span></div>
-    ${foot ? `<div class="foot">${esc(foot)}</div>` : ''}
-  </div>`;
+  const sub = r.prompt ? esc(r.prompt.question || 'needs an answer')
+    : [r.ctx != null ? `context <b>${r.ctx}%</b>` : '',
+       r.cost ? `<b>${fmtUsd(r.cost)}</b>` : '',
+       r.model ? esc(r.model) : ''].filter(Boolean).join(' · ');
+  return `<button type="button" class="u-row${r.prompt ? ' waiting' : ''}" data-u="${esc(r.uuid)}">
+    <span class="t"><span class="nm">${esc(r.name)}</span>${age}</span>
+    ${sub ? `<div class="s">${sub}</div>` : ''}
+  </button>`;
 }
-
-/* one line of what a pane is doing, reusing the yard's activity distiller */
-function bubbleText(r){
-  try { const a = activity(r); return [a.verb, a.rest].filter(Boolean).join(' '); }
-  catch(e){ return ''; }
-}
-
-/* Usage scrolls now — no fit pass needed. */
-
 
 /* ── passkey gate ──────────────────────────────────────
    The session cookie proves the QR (or the pasted token) arrived over the
