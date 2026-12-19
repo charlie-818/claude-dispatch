@@ -1,0 +1,118 @@
+# Design guide
+
+How every screen in CC Dispatch should look and behave. Settings and Usage are the
+reference: open them first. New features and reworked screens follow this guide;
+older screens move to it when they are next changed.
+
+## The idea
+
+**Show the answer, put the detail one tap away.** A front page fits on one phone
+screen and says only what you came to check. Each block or row opens a page with
+everything behind it.
+
+1. **One screen.** At 390 × 844 a front page doesn't scroll. If it does, move
+   something to its own page.
+2. **One value per row.** A name and the one number or word that matters. The rest
+   goes on the next page.
+3. **Say it once.** Not a countdown and a date, or a bar and a sentence that
+   repeats it.
+4. **Quiet when fine.** Colour and extra text appear only when something needs
+   attention. Don't write "all good".
+5. **Remove before you add.** Cut a footnote, label or row if nobody would miss it.
+
+## Page anatomy
+
+    ‹  TITLE                    front page: robot logo; inner page: back arrow
+    ┌───────────────────────┐
+    │ 48%   30%   67%  31°C │   strip: up to 4 readings, each with a thin bar
+    └───────────────────────┘
+    ┌───────────────────────┐
+    │ ▣  Storage  21 GB  ›  │   menu block: 2 or 3 related rows
+    │ ▣  Devices  2 on   ›  │
+    └───────────────────────┘
+    Section title      context   small title above a block, optional note at right
+    ┌───────────────────────┐
+    │ …                     │
+    └───────────────────────┘
+
+- Content sits in rounded blocks on the page background, 18px apart, with 16px page
+  margins. No outlined cards and no boxes inside boxes.
+- Group rows by what they are for. Destructive rows go last, in their own block.
+- Thin lines separate rows inside a block, never blocks from each other.
+
+## Building blocks
+
+All of these live in `static/index.html`. Use them before writing new CSS.
+
+| Need | Use |
+|---|---|
+| Block, with optional title | `sBlock(html, title)` |
+| Title with a note at the right | `uTitle(title, note)` |
+| Menu row that opens a page | `mRow(icon, hue, name, onclick, {val, bad, danger})`, inside `.s-block.menu` |
+| Row that expands in place | `sItem({key, color, name, cap, val, pct, body})` |
+| Row that does something | `sAction(name, cap, onclick, {danger, go})` |
+| On/off | `sSwitch(name, cap, id, onclick)` |
+| Choose one of a few | `sChoice(name, id, buttons)`, or `.sys-seg` |
+| Label and value | `sysRow(label, value)` inside `.s-facts` |
+| Strip of readings | `.m-strip` |
+| Block that is one big button | `.s-block.u-tap` |
+| Thin bar | `.s-meter`, coloured with `loadColor(pct)` |
+| Day bars | `usageBars(daily, metric, selected, big)` |
+| Main action on a page | `.sys-btn`, plus `.danger` if it destroys something |
+| Small note, error, success | `.st-note`, plus `.bad` or `.good` |
+
+`sItem` keys share one open/closed set: prefix yours and route the prefix to your
+own repaint in `toggleSysItem`. `sysRow` and `sBlock` take HTML, so pass any text
+that isn't yours through `esc()`.
+
+## Type, colour, icons
+
+- **Type:** `--ui` everywhere; `--mono` only for values in detail rows. Menu names
+  16px/500, row names 14px/600, key numbers 17–20px/600, captions and notes 12px,
+  section titles 13px/600 in `--dim`. Capitals only in the page title.
+- **Surfaces:** page `--bg`, block `--panel`, pressed `--panel2`, control `--panel3`,
+  lines `--line`. Use the variables, never a new hex value.
+- **Meaning:** green fine, amber look soon, red act now or destructive, blue
+  selected or interactive. Never colour alone: a number or word says it too.
+- **Icon tiles:** 30px, radius 8px, bright fill with a dark line icon (24px viewBox,
+  2.2 stroke, added to `M_ICONS`). Menu rows only, one hue per row.
+- **Radius:** blocks `--r3`, controls `--r`.
+
+## Behaviour
+
+- **Navigation:** each inner page pushes a history entry, so the back arrow and the
+  phone's back gesture both work. Copy `SYS_PAGES` / `SYS_VIEWS` / `setSysPage` /
+  `openSys`. Tapping a tab always lands on its front page.
+- **Touch:** rows at least 44px tall, menu rows 52px. The whole row is the target.
+- **Destructive actions:** the first tap arms the button and says what will happen
+  ("Tap again to delete 27 GB for good"); the second does it. Changing the
+  selection disarms it.
+- **Loading:** keep the final layout and shimmer only where the numbers go
+  (`.sk-line`). Nothing jumps when data lands, and old numbers stay up during a
+  refresh. No bouncing dots.
+- **Repaints:** don't rebuild the page when nothing changed, and keep scroll
+  position and open rows when it does.
+- **Slow work** starts when its page opens, not on the front page.
+
+## Honest numbers
+
+- No reading is "—" or "No reading yet", never 0.
+- Say when a number is an estimate, is out of date, or comes from a failed refresh.
+- Mark a projection with "~", and don't show one before there is enough data.
+- Round on the front page (`$598`, `31°C`) and give the exact figure inside
+  (`$597.95`). The two must agree.
+
+## Words
+
+Short and plain: "Resume chats", "21 GB free", "Resets Sat 1:40 AM". Sentence case.
+Name things the way the user would, not the way the code does. A caption has to add
+something the name doesn't say.
+
+## Before you ship
+
+- [ ] Front page fits 390 × 844 without scrolling; nothing overflows at 340px wide
+- [ ] Every row does what its arrow or chevron promises; back works from each page
+- [ ] Checked with loading, empty, error and very long values
+- [ ] Numbers compared with the API response
+- [ ] Looked at screenshots next to Settings and Usage
+- [ ] Browser tests against a live server block every request that isn't a GET
