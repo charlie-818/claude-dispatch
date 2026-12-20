@@ -11,6 +11,7 @@ import asyncio
 import json
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import time
@@ -25,6 +26,7 @@ SUGGESTIONS_FILE = os.path.join(MANAGE_USAGE_HOME, "suggestions.json")
 NOTIFIED_FILE = HERE / ".usage_notified.json"
 
 MAX_ITEMS = 12
+MAX_RUN_ITEMS = 12        # ideas already run, newest first; they don't use up MAX_ITEMS
 SCAN_SCORE_MIN = 60
 SPARE_PCT_MIN = 30
 NOTIFY_COOLDOWN_S = 6 * 3600
@@ -36,6 +38,7 @@ SPAWN = None
 FLEET = None
 ACCOUNTS = None
 PUSH = None
+HISTORY = None
 
 _cache = {"path": None, "mtime": None, "data": None}
 _scan_proc = None
@@ -90,24 +93,83 @@ def _fleet_pane_state(uuid, fleet_rows):
     return "gone"
 
 
-def visible_items(items, fleet_rows, limit=MAX_ITEMS):
-    """status new|spawned items, spawned ones joined with live pane state,
-    sorted by score desc, capped at `limit`. A spawned item whose pane is
-    gone can't be run again or opened, so it's dropped — freeing its slot
-    for a new idea."""
-    out = []
+_PASTE_TAG = re.compile(r"</?pasted_content\b[^>]*>")
+_KEY_LEN = 200               # history keeps ~300 characters of a chat's first prompt
+_BUCKET = 24
+
+
+def _prompt_key(text):
+    return " ".join(_PASTE_TAG.sub("", text or "").split())[:_KEY_LEN]
+
+
+def index_chats(history):
+    """History entries bucketed by how their first prompt starts."""
+    idx = {}
+    for e in history or []:
+        key = _prompt_key(e.get("search"))
+        if len(key) >= _BUCKET and e.get("session_id"):
+            idx.setdefault(key[:_BUCKET], []).append((key, e))
+    return idx
+
+
+def chat_for(item, idx):
+    """The history entry of the chat that ran this idea, or None.
+
+    The CLI only records the pane, and a pane closes or moves on to other chats.
+    What stays is the chat's first prompt: the idea's own. A later scan can
+    reword an idea that was already run ("has 116 uncommitted changes" becomes
+    121), so a chat that began in that repo right as the idea was run also
+    counts if its prompt starts the same way."""
+    want = _prompt_key(item.get("prompt"))
+    if len(want) < _BUCKET:
+        return None
+    near = idx.get(want[:_BUCKET], [])
+    hits = [e for key, e in near if key.startswith(want)]
+    ran_at = item.get("spawned_at")
+    if not hits and ran_at:
+        hits = [e for _, e in near
+                if e.get("cwd") == item.get("repo_path")
+                and abs((e.get("first") or 0) - ran_at) <= 120]
+    return max(hits, key=lambda e: e.get("last") or 0, default=None)
+
+
+def _run_item(item, chat, fleet_rows):
+    """An executed idea plus the way back to its chat: `open_uuid` while the
+    chat is in a pane, `chat` to resume it. None if there is no way back."""
+    row = dict(item, status="spawned", open_uuid=None, chat=None)
+    if chat:
+        sid = chat["session_id"]
+        row["chat"] = {"session_id": sid, "provider": chat.get("provider") or "claude",
+                       "project": chat.get("project") or ""}
+        uuid = next((r.get("uuid") for r in fleet_rows or [] if r.get("sid") == sid), None)
+    else:                    # too new for history, so the pane is still the chat
+        uuid = item.get("pane_uuid")
+    row["pane_state"] = _fleet_pane_state(uuid, fleet_rows)
+    if row["pane_state"] != "gone":
+        row["open_uuid"] = uuid
+    return row if row["open_uuid"] or chat else None
+
+
+def visible_items(items, fleet_rows, limit=MAX_ITEMS, history=()):
+    """Ideas to run (best score first, capped at `limit`), then ideas already
+    run (newest first). One already run shows only if its chat can be opened
+    or resumed."""
+    idx = index_chats(history)
+    fresh, ran = [], []
     for it in items or []:
         status = it.get("status")
         if status not in ("new", "spawned"):
             continue
-        row = dict(it)
-        if status == "spawned":
-            row["pane_state"] = _fleet_pane_state(it.get("pane_uuid"), fleet_rows)
-            if row["pane_state"] == "gone":
-                continue
-        out.append(row)
-    out.sort(key=lambda i: -(i.get("score") or 0))
-    return out[:limit]
+        chat = chat_for(it, idx)
+        if status == "new" and not chat:
+            fresh.append(dict(it))
+            continue
+        row = _run_item(it, chat, fleet_rows)
+        if row:
+            ran.append(row)
+    fresh.sort(key=lambda i: -(i.get("score") or 0))
+    ran.sort(key=lambda i: -(i.get("spawned_at") or 0))
+    return fresh[:limit] + ran[:MAX_RUN_ITEMS]
 
 
 def eligible_for_notify(usage, items, notified_ids):
@@ -134,12 +196,12 @@ def notify_decision(usage, items, notified_ids, last_notify_at, now):
     return True, eligible
 
 
-def grouped_repos(data, fleet_rows, limit=6):
+def grouped_repos(data, fleet_rows, limit=6, history=()):
     """Nest `visible_items` under their repo (data["repos"], ordered by
     rank), capped at `limit` repos; unmatched items trail in an "other"
     group. Repos with no visible items and no thesis are dropped."""
     repos_meta = data.get("repos") or []
-    all_items = visible_items(data.get("items") or [], fleet_rows)
+    all_items = visible_items(data.get("items") or [], fleet_rows, history=history)
     known_keys = {r.get("key") for r in repos_meta}
     by_key = {}
     for it in all_items:
@@ -219,8 +281,9 @@ async def api_suggestions(request):
     data, _ = read_suggestions()
     usage = data.get("usage") or {}
     fleet_rows = ((FLEET() if FLEET else None) or {}).get("rows") or []
-    items = visible_items(data.get("items") or [], fleet_rows)
-    repos = grouped_repos(data, fleet_rows)
+    history = await HISTORY() if HISTORY else []
+    items = visible_items(data.get("items") or [], fleet_rows, history=history)
+    repos = grouped_repos(data, fleet_rows, history=history)
     return web.json_response({
         "usage": usage,
         "items": items,
@@ -305,10 +368,10 @@ async def api_suggestions_scan(request):
     return web.json_response({"scanning": True})
 
 
-def setup(app, spawn, guard, writes, fleet, accounts, push):
+def setup(app, spawn, guard, writes, fleet, accounts, push, history=None):
     """Wire the suggestion endpoints into the running aiohttp app."""
-    global SPAWN, FLEET, ACCOUNTS, PUSH
-    SPAWN, FLEET, ACCOUNTS, PUSH = spawn, fleet, accounts, push
+    global SPAWN, FLEET, ACCOUNTS, PUSH, HISTORY
+    SPAWN, FLEET, ACCOUNTS, PUSH, HISTORY = spawn, fleet, accounts, push, history
     app.router.add_get("/api/suggestions", guard(api_suggestions))
     app.router.add_post("/api/suggestions/spawn", writes("suggest_spawn")(api_suggestions_spawn))
     app.router.add_post("/api/suggestions/dismiss", writes("suggest_dismiss")(api_suggestions_dismiss))

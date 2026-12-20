@@ -48,7 +48,7 @@ def test_visible_items_filters_and_sorts():
     fleet_rows = [{"uuid": "UUID-1", "state": "working", "prompt": None}]
     out = us.visible_items(items, fleet_rows)
     ids = [i["id"] for i in out]
-    assert ids == ["b", "e", "a"]            # dismissed/done excluded, score desc
+    assert ids == ["b", "a", "e"]            # to run by score, then already run
     spawned = next(i for i in out if i["id"] == "e")
     assert spawned["pane_state"] == "working"
 
@@ -60,6 +60,57 @@ def test_visible_items_drops_spawned_with_gone_pane():
         {"id": "c", "status": "spawned", "score": 80, "pane_uuid": None},
     ]
     assert [i["id"] for i in us.visible_items(items, [])] == ["a"]
+
+
+PROMPT = "Trace why the cost total drops when a chat goes idle, then fix it."
+
+
+def _chat(sid, prompt, **kw):
+    return {"session_id": sid, "provider": "claude", "project": "app", "cwd": "/app",
+            "first": 1000, "last": 2000, "search": prompt, **kw}
+
+
+def _ran(**kw):
+    return {"id": "a", "status": "spawned", "score": 90, "pane_uuid": "P1",
+            "prompt": PROMPT, "spawned_at": 1000, "repo_path": "/app", **kw}
+
+
+def test_closed_chat_can_be_resumed():
+    [row] = us.visible_items([_ran()], [], history=[_chat("S1", PROMPT + " more")])
+    assert row["pane_state"] == "gone" and row["open_uuid"] is None
+    assert row["chat"] == {"session_id": "S1", "provider": "claude", "project": "app"}
+
+
+def test_resumed_chat_opens_in_its_new_pane():
+    rows = [{"uuid": "P2", "sid": "S1", "state": "working"}]
+    [row] = us.visible_items([_ran()], rows, history=[_chat("S1", PROMPT)])
+    assert (row["open_uuid"], row["pane_state"]) == ("P2", "working")
+
+
+def test_pane_that_moved_on_is_not_the_ideas_chat():
+    rows = [{"uuid": "P1", "sid": "OTHER", "state": "idle"}]
+    [row] = us.visible_items([_ran()], rows, history=[_chat("S1", PROMPT)])
+    assert row["open_uuid"] is None and row["chat"]["session_id"] == "S1"
+
+
+def test_prompt_matches_inside_a_paste_tag():
+    e = _chat("S1", f'<pasted_content id="4212"> {PROMPT} </pasted_content>')
+    assert us.chat_for(_ran(), us.index_chats([e])) is e
+
+
+def test_reworded_prompt_matches_only_by_repo_and_time():
+    item = _ran(prompt="Repo at /app/somewhere/long has 121 uncommitted changes")
+    old = "Repo at /app/somewhere/long has 116 uncommitted changes"
+    hit = _chat("S1", old, first=1001)
+    others = [_chat("S2", old, first=9000), _chat("S3", old, cwd="/other")]
+    assert us.chat_for(item, us.index_chats([*others, hit])) is hit
+    assert us.chat_for(item, us.index_chats(others)) is None
+
+
+def test_idea_run_by_hand_counts_as_run():
+    new = _ran(status="new", pane_uuid=None, spawned_at=None)
+    [row] = us.visible_items([new], [], history=[_chat("S1", PROMPT)])
+    assert row["status"] == "spawned" and row["chat"]["session_id"] == "S1"
 
 
 def test_visible_items_caps_at_limit():

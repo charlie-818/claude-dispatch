@@ -8320,6 +8320,19 @@ def _build_history_persisted():
     return data
 
 
+async def _known_chats():
+    """Every scanned chat, uncapped for Claude. Picks up recent chats first, but
+    answers from the last scan if that is slow."""
+    if time.time() - _history_result["at"] > 60:
+        try:
+            await asyncio.wait_for(asyncio.shield(_kick_history()), 3)
+        except TimeoutError:
+            pass
+    return ([c["e"] for c in list(_hist_cache.values()) if c.get("e")]
+            + [e for e in _history_result["data"] or []
+               if e.get("provider") != DEFAULT_PROVIDER])
+
+
 async def _rebuild_history():
     try:
         _history_result["data"] = await asyncio.to_thread(_build_history_persisted)
@@ -11009,7 +11022,7 @@ async def main(connection):
     app.router.add_post("/api/push/test", api_push_test)
     usage_suggest.setup(app, spawn=_spawn_impl, guard=guard, writes=writes,
                          fleet=lambda: _fleet_last, accounts=_claude_accounts,
-                         push=_push_all)
+                         push=_push_all, history=_known_chats)
     app.router.add_get("/sw.js", serve_sw)
     # agent auth broker — phone side (passkey-gated)
     app.router.add_get("/api/integrations", api_integrations)

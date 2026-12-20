@@ -790,6 +790,7 @@
     overflow-wrap:anywhere;max-height:220px;overflow-y:auto;margin:0 0 10px;
     background:var(--panel2);border-radius:var(--r);padding:10px}
   .isc-actions{display:flex;gap:9px}
+  .isc-card > .isc-actions{margin-top:11px}
   .isc-run{flex:1;padding:12px}
   .isc-dismiss{flex:none;padding:12px 18px}
   /* zero the sheet's own bottom padding while the picker is up so the bar can
@@ -8096,7 +8097,33 @@ function buildIdeaRepoSection(repo){
   return sec;
 }
 
-const IDEA_DOT_LABEL = {working: 'working', 'needs-input': 'needs you', idle: 'idle', gone: 'gone'};
+const IDEA_DOT_LABEL = {working: 'working', 'needs-input': 'needs you', idle: 'idle'};
+/* The pane a run idea's chat is in right now, if any. Looked up on tap too: it
+   may have closed or been resumed since the sheet was drawn. */
+function ideaPane(it){
+  return (it.chat && histLive(it.chat))
+    || (!it.chat && (SESSIONS || []).find(r => r.uuid === it.open_uuid)) || null;
+}
+async function openIdeaChat(it, btn){
+  const pane = ideaPane(it);
+  if (pane){
+    // closing the sheet pops its history entry a moment later; open the chat
+    // after that, or the pop would take the chat's own entry instead
+    const go = () => openSession(pane.uuid);
+    const popping = window.history.state && window.history.state.v === 'sheet';
+    buzz(14); closeSheet();
+    if (popping) window.addEventListener('popstate', go, {once: true}); else go();
+    return;
+  }
+  if (!it.chat){ toast('that chat has closed', true); return; }
+  btn.disabled = true; buzz(14);
+  try {
+    const r = await post('/api/resume', {session_id: it.chat.session_id, provider: it.chat.provider});
+    PENDING_PANE = r.uuid;                  // drop into it once it lands in the fleet
+    toast('resuming ' + (it.chat.project || 'chat') + '…');
+    closeSheet();
+  } catch(err){ btn.disabled = false; toast(String(err.message || err), true); }
+}
 function buildIdeaCard(it){
   const card = document.createElement('div');
   card.className = 'isc-card';
@@ -8125,8 +8152,8 @@ function buildIdeaCard(it){
   row.appendChild(main);
 
   const spawned = it.status === 'spawned';
-  if (spawned){
-    const st = it.pane_state || 'gone';
+  const st = it.pane_state || 'gone';
+  if (spawned && st !== 'gone'){           // closed: the Resume button says so
     const dot = document.createElement('span');
     dot.className = 'isc-dot isc-dot-' + st;
     dot.textContent = IDEA_DOT_LABEL[st] || st;
@@ -8142,11 +8169,14 @@ function buildIdeaCard(it){
   pre.textContent = it.prompt || '';
   detail.appendChild(pre);
 
-  if (!spawned){
-    const actions = document.createElement('div');
-    actions.className = 'isc-actions';
-    const run = document.createElement('button');
-    run.type = 'button'; run.className = 'dp-btn dp-start isc-run';
+  const actions = document.createElement('div');
+  actions.className = 'isc-actions';
+  const run = document.createElement('button');
+  run.type = 'button'; run.className = 'dp-btn dp-start isc-run';
+  if (spawned){
+    run.innerHTML = `<span>${ideaPane(it) ? 'Open chat' : 'Resume chat'}</span>`;
+    run.onclick = () => openIdeaChat(it, run);
+  } else {
     run.innerHTML = '<span>Run</span>';
     run.onclick = async e => {
       e.stopPropagation();
@@ -8160,19 +8190,20 @@ function buildIdeaCard(it){
         closeSheet();
       } catch(err){ run.disabled = false; toast(String(err.message || err), true); }
     };
-    const dismiss = document.createElement('button');
-    dismiss.type = 'button'; dismiss.className = 'dp-btn dp-back isc-dismiss';
-    dismiss.textContent = 'Dismiss';
-    dismiss.onclick = async e => {
-      e.stopPropagation();
-      card.remove();
-      try { await post('/api/suggestions/dismiss', {id: it.id}); }
-      catch(err){ toast(String(err.message || err), true); }
-    };
-    actions.append(run, dismiss);
-    detail.appendChild(actions);
   }
+  const dismiss = document.createElement('button');
+  dismiss.type = 'button'; dismiss.className = 'dp-btn dp-back isc-dismiss';
+  dismiss.textContent = 'Dismiss';
+  dismiss.onclick = async e => {
+    e.stopPropagation();
+    card.remove();
+    try { await post('/api/suggestions/dismiss', {id: it.id}); }
+    catch(err){ toast(String(err.message || err), true); }
+  };
+  actions.append(run, dismiss);
+  if (!spawned) detail.appendChild(actions);
   card.appendChild(detail);
+  if (spawned) card.appendChild(actions);    // already run: the way back shows without expanding
 
   row.onclick = () => {
     const open = detail.style.display === 'none';
