@@ -209,6 +209,10 @@ _PROMPTS = (
     ("enter", re.compile(r"(?:press|hit)\s+(?:enter|return)\b[^.:]*[.:]?\s*$"
                          r"|\benter to \w+.*$", re.I), {"yes": "\r", "no": "\x03"}),
 )
+# "Type 2fbf192a7d9c to deploy to vaulto-sol:" (railway-deploy). The answer is a code
+# read off the line. Only a code that looks like one: "Type the name to confirm:"
+# must not become a button that types "the".
+_TYPED = re.compile(r"\btype\s+(['\"`‘“]?)([^\s'\"`‘’“”]{1,64})['\"`’”]?\s+to\s+[^:]{1,120}:\s*$", re.I)
 _PASSWORD = re.compile(r"(?:password|passphrase)[^:]{0,60}:\s*$", re.I)
 _SHELL = re.compile(r"(?:^|\s)\S*[$%#]\s*$")
 _STOP = re.compile(r"^\s*STOP:\s*(.+)$")
@@ -254,14 +258,25 @@ def find_prompt(lines, echo):
             if m := rx.search(last):
                 kind, keys, cut = k, ks, m.start()
                 break
+    typed = None
+    if not kind and (m := _TYPED.search(last)):
+        code = m.group(2)
+        if any(ord(c) < 32 or ord(c) == 127 for c in code):
+            pass
+        elif m.group(1) or re.search(r"\d", code) or (code.isupper() and len(code) > 1) \
+                or code.lower() == "yes":
+            kind, typed, keys = "typed", code, {"yes": code + "\r", "no": "\x03"}
     if not kind:
         return None
-    q = last if kind in ("enter", "password") else last[:cut]
+    q = last if kind in ("enter", "password", "typed") else last[:cut]
     q = re.sub(r"^\s*>+\s*", "", q).strip(" ?:") or last.strip()
     if kind == "yesno" and q[-1] not in ".!":
         q += "?"
     pid = hashlib.sha256(f"{at}|{kind}|{last}".encode()).hexdigest()[:16]
-    return {"id": pid, "kind": kind, "question": q, "keys": keys}
+    out = {"id": pid, "kind": kind, "question": q, "keys": keys}
+    if typed:
+        out["typed"] = typed
+    return out
 
 
 def outcome(lines, rc):

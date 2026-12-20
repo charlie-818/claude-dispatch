@@ -302,6 +302,7 @@ function footer(d){
       + `<div class="sg-row"><button class="sg-btn go" type="submit">Unlock</button></div></form>`
       + '<div class="sg-sub">Goes straight to the terminal. It is not saved.</div>';
     if (p.kind === 'enter') return q + row(b('no', 'Stop here'), b('yes', 'Continue', true));
+    if (p.kind === 'typed') return q + row(b('no', 'Stop here'), b('yes', 'Type ' + p.typed, true));
     if (p.kind === 'retry') return q + row(b('quit', 'Quit'), b('skip', 'Skip'), b('retry', 'Retry', true));
     return q + row(b('no', 'No'), b('yes', 'Yes', true));
   }

@@ -42,6 +42,26 @@ def test_real_prompts(text, kind, yes):
     assert (p["kind"], p["keys"]["yes"]) == (kind, yes)
 
 
+DEPLOY = "Type 2fbf192a7d9c to deploy to vaulto-sol: "
+
+
+def test_typed_code_prompt():
+    p = ask(DEPLOY)
+    assert (p["kind"], p["typed"], p["keys"]) == ("typed", "2fbf192a7d9c",
+                                                  {"yes": "2fbf192a7d9c\r", "no": "\x03"})
+    assert p["question"] == "Type 2fbf192a7d9c to deploy to vaulto-sol"
+    assert ask("Type 'DELETE' to drop the pool: ")["keys"]["yes"] == "DELETE\r"
+
+
+@pytest.mark.parametrize("text", [
+    DEPLOY + "2fbf192a7d9c",                         # answered: the echo ends the line
+    "Type the service name to confirm: ",            # no code on the line to type
+    "Type vaulto-sol to confirm: ",
+])
+def test_typed_needs_a_code_on_screen(text):
+    assert ask(text) is None
+
+
 def test_retry_prompt():
     assert ask("   [r]etry / [s]kip / [q]uit: ")["keys"]["skip"] == "s\r"
 
