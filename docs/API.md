@@ -28,8 +28,8 @@ Every route CC Dispatch exposes, its auth class, and the shape of its request/re
 | POST | `/api/mode` | write-gate | Shift-Tab to a permission mode (Claude only) | `uuid, mode` | `{ok, mode, path}` |
 | POST | `/api/effort` | write-gate | `/effort <level>` (Claude only) | `uuid, level` | `{ok, level}` |
 | POST | `/api/model` | write-gate | `/model <name>` — session-local; the global default is restored after (Claude only) | `uuid, model` | `{ok, model}` |
-| POST | `/api/cmd` | write-gate | Fire an allowlisted slash command | `uuid, cmd` | `{ok, cmd}` |
-| GET | `/api/commands` | session | List allowlisted slash commands | — | `{commands: [{id, cmd, desc}]}` |
+| POST | `/api/cmd` | write-gate | Fire an allowlisted slash command | `uuid, cmd` | `{ok, cmd, draft?}`: `draft` is unsent text cleared from a Claude pane's box to make room |
+| GET | `/api/commands` | session | List the slash commands the sheet offers. For Claude: with a `group`, the owner's own commands and skills under "Your own", and `words: true` on one that is typed into the composer instead of run by `/api/cmd` | `?provider=` | `{commands: [{id, cmd, desc, group?, words?}]}` |
 | GET | `/api/usage` | session | Today/30-day/all-time spend + token usage | — | `{today, daily[], all_time}` |
 | GET | `/api/devices` | session (manual check) | Tailnet Macs the swapper can hop to | — | `{self, devices: [...]}` |
 | GET | `/api/ping` | public, CORS-open | Cross-origin reachability probe | — | `{dispatch, host, url, name}` |

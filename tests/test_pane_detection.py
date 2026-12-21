@@ -609,13 +609,40 @@ def command_api(monkeypatch):
     monkeypatch.setattr(srv.asyncio, "sleep", AsyncMock())
 
 
+@pytest.mark.parametrize("query", [{}, {"provider": "claude"}])
+def test_claude_commands_come_grouped_with_the_owners(command_api, monkeypatch, query):
+    monkeypatch.setattr(srv, "own_commands", lambda: ["/ts-revenue"])
+    rows = json.loads(asyncio.run(srv.api_commands(CommandRequest(query=query))).text)["commands"]
+    assert rows[0] == {"id": "clear", "cmd": "/clear", "desc": "start fresh",
+                       "group": "Everyday", "words": False}
+    assert [r for r in rows if r["group"] == "Your own"] == [
+        {"id": "ts-revenue", "cmd": "/ts-revenue", "desc": "", "group": "Your own",
+         "words": True}]
+    # a tap runs exactly the rows that need no words, and nothing else may be run
+    assert {r["id"] for r in rows if not r["words"]} == set(srv.COMMANDS)
+    assert len({r["cmd"] for r in rows}) == len(rows)
+
+
+def test_own_commands_reads_top_level_files_only(tmp_path):
+    def put(path, text):
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text(text)
+    put("commands/orch.md", "---\ndescription: Route a task\n---\nTask")
+    put("commands/team.md", "# Guide\nuser-invocable: false")   # not front matter
+    put("commands/bad name.md", "x")
+    put("skills/ts-revenue/SKILL.md", '---\nname: x\ndescription: "Revenue report"\n---\n')
+    put("skills/hidden/SKILL.md", "---\ndescription: no\nuser-invocable: false\n---\n")
+    put("skills/synced/abc/SKILL.md", "---\ndescription: synced\n---\n")
+    assert srv.own_commands(str(tmp_path)) == ["/orch", "/team", "/ts-revenue"]
+    assert srv.own_commands(str(tmp_path / "missing")) == []
+
+
 @pytest.mark.parametrize("provider,expected", [
-    (None, srv.COMMANDS), ("claude", srv.COMMANDS),
     ("codex", srv.CODEX_COMMANDS),
     ("grok", {"clear": ("/clear", "wipe context")}),
 ])
 def test_commands_list_by_provider(command_api, provider, expected):
-    query = {} if provider is None else {"provider": provider}
+    query = {"provider": provider}
     response = asyncio.run(srv.api_commands(CommandRequest(query=query)))
     assert response.status == 200
     assert json.loads(response.text) == {"commands": [
@@ -626,9 +653,10 @@ def test_commands_list_by_provider(command_api, provider, expected):
 @pytest.mark.parametrize("provider,command,expected", [
     ("codex", "model", ["/model", "\r"]),
     ("codex", "permissions", ["/permissions", "\r"]),
-    ("claude", "context", ["/context", "\r", "\r"]),
     ("codex", "clear", ["/clear", "\r"]),
     ("claude", "permissions", []),
+    ("claude", "goal", []),
+    ("claude", "ts-revenue", []),
     ("grok", "model", []),
     ("bash", "model", []),
 ])

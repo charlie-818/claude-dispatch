@@ -711,6 +711,14 @@
   .sheet-keys button:active{background:var(--line2)}
   .sheet-keys button:disabled{opacity:.4}
   .sheet-note.warn{color:var(--red)}
+  /* one command per row: name, then what it does. "…" means it wants words. */
+  .cmd-list .s-block{background:var(--panel3)}
+  .cmd-list .s-block:last-child{margin-bottom:0}
+  .cmd-list .s-name{flex:none}
+  .cmd-list .s-name i{font-style:normal;color:var(--dim)}
+  .cmd-list .s-cap{flex:1;min-width:0;margin:0;text-align:right}
+  .cmd-list .s-row:active{background:none;opacity:.6}
+  .cmd-list .s-row:disabled{opacity:.38}
   /* ── directory picker (start new agent) ─────────────────
      Rows scroll; the back/start bar pins to the bottom so it stays reachable
      however long the folder list gets. */
@@ -6707,9 +6715,24 @@ function renderSheet(){
       keys.appendChild(b);
     });
     body.appendChild(keys);
-    COMMANDS.forEach(c => body.appendChild(opt(c.cmd, {
-      desc: c.desc, dis: !send,
-      on: () => { runCmd(c.id); closeSheet(); }})));
+    const list = document.createElement('div');
+    list.className = 'cmd-list';
+    const groups = new Map();
+    COMMANDS.forEach((c, i) => {
+      const g = c.group || '';
+      if (!groups.has(g)) groups.set(g, []);
+      groups.get(g).push(`<div class="s-item"><button class="s-row" data-i="${i}"${send ? '' : ' disabled'}>
+        <span class="s-name">${esc(c.cmd)}${c.words ? '<i> …</i>' : ''}</span>
+        <span class="s-cap">${esc(c.desc || '')}</span></button></div>`);
+    });
+    list.innerHTML = [...groups].map(([g, rows]) => sBlock(rows.join(''), esc(g))).join('');
+    list.onclick = e => {
+      const b = e.target.closest('.s-row'), c = b && COMMANDS[b.dataset.i];
+      if (!c) return;
+      closeSheet();
+      c.words ? startCmd(c.cmd) : runCmd(c.id);
+    };
+    body.appendChild(list);
     if (!COMMANDS.length){
       const n = document.createElement('div');
       n.className = 'sheet-note'; n.innerHTML = 'loading' + DOTS;
@@ -7324,10 +7347,26 @@ async function pickRewind(i){
 
 async function runCmd(id){
   if (!current) return;
+  const uuid = current.uuid;
   buzz(12);
-  try { const r = await post('/api/cmd', {uuid: current.uuid, cmd: id});
-        toast('sent ' + r.cmd); }
+  try {
+    const r = await post('/api/cmd', {uuid, cmd: id});
+    // The server clears the pane's own box to type the command; keep what was there.
+    const kept = r.draft && current && current.uuid === uuid && !input.value.trim();
+    if (kept){ input.value = r.draft; input.dispatchEvent(new Event('input')); }
+    toast('sent ' + r.cmd + (kept ? ' · draft moved to the composer' : ''));
+  }
   catch(e){ toast(String(e.message), true); }
+}
+/* A command that needs words goes in the composer to be finished. What is already
+   written there becomes its words; another command in front is swapped out. */
+function startCmd(cmd){
+  if (!current) return;
+  buzz(12);
+  input.value = cmd + ' ' + input.value.trim().replace(/^\/[\w:-]+(\s+|$)/, '');
+  input.dispatchEvent(new Event('input'));
+  input.focus();
+  input.setSelectionRange(input.value.length, input.value.length);
 }
 
 function loadCommands(){

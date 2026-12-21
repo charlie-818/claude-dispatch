@@ -6342,18 +6342,46 @@ MODELS = {"opus": "opus", "sonnet": "sonnet", "haiku": "haiku", "fable": "fable"
 
 # Allowlisted slash commands. Deliberately excludes anything that ends the
 # session or is hard to undo from a phone (/exit, /logout, /doctor).
-COMMANDS = {
-    "clear":     ("/clear",     "wipe context"),
-    "compact":   ("/compact",   "summarise + shrink"),
-    "cost":      ("/cost",      "show spend"),
-    "context":   ("/context",   "show context use"),
-    "usage":     ("/usage",     "show limits"),
-    "status":    ("/status",    "session status"),
-    "mcp":       ("/mcp",       "list MCP servers"),
-    "todos":     ("/todos",     "show todo list"),
-    "help":      ("/help",      "list commands"),
-    "release":   ("/release-notes", "what's new"),
-}
+#
+# (command, what it does, needs words). One that needs words is never sent from
+# here: the phone puts it in the composer to be finished, and it goes out like
+# any message. Checked against Claude Code 2.1.352. Left out on purpose: the
+# ones that spend extra money (/fast, /usage-credits), write settings on a stray
+# Enter (/memory, /permissions, /config), or only make sense at the Mac (/copy,
+# /export, /login). Model, effort, mode and rewind have their own buttons.
+CLAUDE_COMMANDS = [
+    ("Everyday", [
+        ("/clear",           "start fresh",               False),
+        ("/compact",         "summarise and shrink",      False),
+        ("/usage",           "limits and spend",          False),
+        ("/context",         "what is filling it",        False),
+        ("/recap",           "this chat in one line",     False),
+    ]),
+    ("Ask and steer", [
+        ("/btw",             "ask without interrupting",  True),
+        ("/plan",            "plan it before doing it",   True),
+        ("/goal",            "keep going until it's met", True),
+        ("/loop",            "repeat on a timer",         True),
+        ("/deep-research",   "web report with sources",   True),
+    ]),
+    ("Check the work", [
+        ("/diff",            "uncommitted changes",       False),
+        ("/code-review",     "find bugs",                 False),
+        ("/security-review", "find security holes",       False),
+        ("/simplify",        "clean up the code",         False),
+        ("/verify",          "run it and see",            False),
+    ]),
+    ("Your own", []),                                # filled by own_commands()
+    ("Look up", [
+        ("/tasks",           "background work",           False),
+        ("/workflows",       "workflow runs",             False),
+        ("/mcp",             "connected servers",         False),
+        ("/status",          "version and account",       False),
+        ("/release-notes",   "what's new",                False),
+    ]),
+]
+COMMANDS = {cmd[1:]: (cmd, desc) for _, rows in CLAUDE_COMMANDS
+            for cmd, desc, words in rows if not words}
 CODEX_COMMANDS = {
     "clear":       ("/clear", "wipe context"),
     "model":       ("/model", "choose model and reasoning effort"),
@@ -6361,6 +6389,34 @@ CODEX_COMMANDS = {
 }
 PROVIDER_COMMANDS = {"claude": COMMANDS, "codex": CODEX_COMMANDS,
                      "grok": {"clear": ("/clear", "wipe context")}}
+
+CLAUDE_HOME = os.path.expanduser("~/.claude")
+_OWN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}")
+
+
+def own_commands(home=None):
+    """The commands and skills this Mac's owner installed by hand: ["/name"].
+
+    ~/.claude/commands/<name>.md and ~/.claude/skills/<name>/SKILL.md. Only the
+    top level: plugin and synced skills run to a hundred and bury these.
+    """
+    home = home or CLAUDE_HOME
+    found = set()
+    for path in (glob.glob(os.path.join(home, "commands", "*.md"))
+                 + glob.glob(os.path.join(home, "skills", "*", "SKILL.md"))):
+        name = (os.path.basename(os.path.dirname(path)) if path.endswith("/SKILL.md")
+                else os.path.basename(path)[:-3])
+        if not _OWN_NAME.fullmatch(name):
+            continue
+        try:
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                head = fh.read(4096)
+        except OSError:
+            continue
+        front = head.split("\n---", 1)[0] if head.startswith("---") else ""
+        if not re.search(r"^user-invocable:\s*false\b", front, re.M):
+            found.add("/" + name)
+    return sorted(found)
 
 
 async def send_slash(s, text):
@@ -6374,6 +6430,25 @@ async def send_slash(s, text):
     await s.async_send_text("\r")
     await asyncio.sleep(0.6)
     await s.async_send_text("\r")
+
+
+async def run_claude_command(s, command):
+    """Run a slash command in a Claude pane. Returns (draft, error).
+
+    One Enter runs it on current Claude Code. A second one lands in whatever the
+    command opened: it picked the first server under /mcp. Older builds spent
+    the first Enter on the popup, so press again only while the command is still
+    sitting in the box.
+    """
+    draft, error = await _type_command(s, command)
+    if error:
+        return draft, error
+    for _ in range(10):                              # ≤ ~1.5s
+        await asyncio.sleep(0.15)
+        if not typed_alone(await pane_text(s), command):
+            return draft, None
+    await s.async_send_text("\r")
+    return draft, None
 
 
 @writes("cmd")
@@ -6393,14 +6468,20 @@ async def api_cmd(request):
     if name not in commands:
         return web.json_response({"error": f"command {name!r} not allowed"}, status=400)
     command = commands[name][0]
-    if provider == "codex":
+    draft = ""
+    if provider == "claude":
+        draft, error = await run_claude_command(s, command)
+        if error:
+            return web.json_response({"error": error}, status=409)
+    elif provider == "codex":
         # Codex opens the picker with one Enter; a second selects its first row.
         await s.async_send_text(command)
         await asyncio.sleep(0.9)
         await s.async_send_text("\r")
     else:
         await send_slash(s, command)
-    return web.json_response({"ok": True, "cmd": command})
+    return web.json_response({"ok": True, "cmd": command,
+                              **({"draft": draft} if draft else {})})
 
 
 # ── /rewind ────────────────────────────────────────────────────────────────
@@ -6415,11 +6496,6 @@ async def api_cmd(request):
 _REWIND_HEAD = "Restore the code and/or conversation"
 _REWIND_FOOT = "Enter to continue"
 _REWIND_MORE = re.compile(r"^\s*[\u2191\u2193]\s*(\d+)\s+more\s+(above|below)")
-# What the box reads after typing "/rewind": the command popup prints its
-# description on the caret row ("/rewind   Restore earlier code, …"), so the
-# command alone OR the command + a wide gap + that blurb means the box held
-# nothing else. Anything glued on ("/rewindfoo", "draft /rewind") does not.
-_REWIND_TYPED = re.compile(r"^/rewind(?:\s{2,}\S.*)?$")
 _REWIND_MAX = 120          # cap the harvest walk; long sessions stop at the oldest 120
 
 
@@ -6509,8 +6585,44 @@ async def _rewind_step(s, key, frame):
     return frame
 
 
-async def _rewind_type(s):
-    """Type "/rewind" into an empty composer and confirm it landed alone.
+# The rule above Claude's box; a renamed chat prints its name inside it.
+_BOX_TOP = re.compile(r"^[─━╌╍—_-]{4,}(?:.*[─━╌╍])?$")
+
+
+# Claude's footer right after ctrl-U took real text out of the box.
+_KILLED = "to paste deleted text"
+
+
+def composer_row(text):
+    """What is on the ❯ row of Claude's box, or None when no box is on screen.
+
+    The command popup under the box has a ❯ of its own, and so does every
+    dialog that takes the box's place. Those are indented; the box's own ❯ is
+    at the left edge, right below a rule.
+    """
+    lines = text.splitlines()
+    for n in range(len(lines) - 1, 0, -1):
+        m = re.match(r"(?:[│╎]\s*)?❯(.*)", lines[n])
+        if m and _BOX_TOP.match(lines[n - 1].strip(" │╎")):
+            return m.group(1).replace("\xa0", " ").strip(" │╎")
+    return None
+
+
+def typed_alone(text, command):
+    """True when Claude's box holds this command and nothing else.
+
+    Some builds print the popup's description on the same row ("/rewind   Restore
+    earlier code, …"), so the command + a wide gap + a blurb counts too. Anything
+    glued on ("/rewindfoo", "draft /rewind") does not.
+    """
+    row = composer_row(text)
+    return bool(row and re.fullmatch(re.escape(command) + r"(?:\s{2,}\S.*)?", row))
+
+
+async def _type_command(s, command):
+    """Type a slash command into an empty composer, confirm it landed alone, and
+    press Enter once. Returns (draft, error): the owner's unsent text that was
+    cleared to make room, and why nothing was run (None when it was).
 
     Two traps. A slash only opens Claude's command popup on an empty line, so
     typed after a half-written draft the command rides along and the Enter that
@@ -6518,42 +6630,56 @@ async def _rewind_type(s):
     suggestion rather than typed text — indistinguishable often enough that
     hammering ctrl-C to "clear" it walks a pane straight out of Claude. So:
     clear with ctrl-U (never ctrl-C), then read the composer back and only press
-    Enter when it holds nothing but the command. Returns (draft, ok).
+    Enter when it holds nothing but the command.
     """
-    draft = read_input_box(await pane_text(s))[1]
+    text = await pane_text(s)
+    if composer_row(text) is None:                   # a dialog has the keyboard
+        return "", "something is open in this chat: answer it or press esc first"
+    box = draft = read_input_box(text)[1]
     # Ctrl-U, not ctrl-C: current Claude Code leaves typed text in place on
     # ctrl-C (measured on v2.1.337), so the command rode in after the draft and
     # every open with a draft failed. Ctrl-U kills to line start — one per
     # logical line of a multi-line draft — and is harmless on an empty box or a
-    # ghost. The caller hands `draft` back so the phone can keep it.
-    for _ in range(3):
-        if not read_input_box(await pane_text(s))[1]:
+    # ghost. The caller hands `draft` back so the phone can keep it. A ghost
+    # isn't a draft: ctrl-U leaves it as it was, and Claude only offers to paste
+    # deleted text back when there was some.
+    real, same = False, 0
+    for _ in range(40):
+        if not box or same == 3:
             break
         await s.async_send_text("\x15")
         await asyncio.sleep(0.35)
-    await s.async_send_text("/rewind")
+        text = await pane_text(s)
+        now = read_input_box(text)[1]
+        same = same + 1 if now == box else 0
+        real = real or now != box or _KILLED in text
+        box = now
+    before = composer_row(text)
+    await s.async_send_text(command)
     # Poll rather than sleep: a pane that has sat idle takes ~2s to echo the
     # first keystroke (measured), so a fixed 0.9s read an empty box and bailed
     # with "composer is not empty". Wait for the command to show, then one more
     # beat for the popup's description to land on the caret row.
-    typed = ""
     for _ in range(40):                              # ≤ ~6s
         await asyncio.sleep(0.15)
-        typed = read_input_box(await pane_text(s))[1].strip()
-        if typed.startswith("/rewind"):
+        text = await pane_text(s)
+        real = real or _KILLED in text
+        row = composer_row(text) or ""
+        if row.startswith(command):
             await asyncio.sleep(0.25)
-            typed = read_input_box(await pane_text(s))[1].strip()
-            if _REWIND_TYPED.match(typed):
+            text = await pane_text(s)
+            if typed_alone(text, command):
                 break
-        elif typed and not "/rewind".startswith(typed):
+        elif row and row != before and not command.startswith(row):
             break                                    # something else is in the box
-    if not _REWIND_TYPED.match(typed):
+    draft = draft if real else ""
+    if not typed_alone(text, command):
         # something else is in the box — take our own keystrokes back out and
         # leave whatever the owner was writing untouched and unsent
-        await s.async_send_text("\x7f" * len("/rewind"))
-        return draft, False
+        await s.async_send_text("\x7f" * len(command))
+        return draft, "the composer is not empty — send or clear it first"
     await s.async_send_text("\r")
-    return draft, True
+    return draft, None
 
 
 @writes("rewind")
@@ -6578,11 +6704,9 @@ async def api_rewind(request):
         frame = detect_rewind(screen)
         draft = ""
         if not frame:
-            draft, ok = await _rewind_type(s)
-            if not ok:
-                return web.json_response(
-                    {"error": "the composer is not empty — send or clear it first"},
-                    status=409)
+            draft, error = await _type_command(s, "/rewind")
+            if error:
+                return web.json_response({"error": error}, status=409)
             frame = await _rewind_wait(s, 40)
         if not frame:
             return web.json_response(
@@ -6653,6 +6777,13 @@ async def api_commands(request):
     provider = request.query.get("provider", "claude")
     if provider not in PROVIDER_COMMANDS:
         return web.json_response({"error": f"bad provider {provider!r}"}, status=400)
+    if provider == "claude":
+        own = [(cmd, "", True) for cmd in own_commands()]
+        return web.json_response(
+            {"commands": [{"id": cmd[1:], "cmd": cmd, "desc": desc, "group": group,
+                           "words": words}
+                          for group, rows in CLAUDE_COMMANDS
+                          for cmd, desc, words in (own if group == "Your own" else rows)]})
     return web.json_response(
         {"commands": [{"id": k, "cmd": v[0], "desc": v[1]}
                       for k, v in PROVIDER_COMMANDS[provider].items()]})
