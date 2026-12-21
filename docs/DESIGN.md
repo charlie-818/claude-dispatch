@@ -87,6 +87,9 @@ that isn't yours through `esc()`.
   gradients, glows or drop shadows.
 - The headband and helpers carry the project colour. Red and orange are never
   project colours: red means "needs you", and orange vanishes on the body.
+- One character per repo. Several chats in it stand as a stack: the lead in front,
+  up to two dimmed behind, one repo name, and "21 chats · 3 working". A tap opens
+  the list of its chats; a repo with one chat opens straight away.
 - State is the dot beside the name, as in the list: green working, red needs you,
   none when idle. Time and background work are quiet text, not chips.
 - The platform he stands on is his context bar: grey until 75%, then amber, then red
