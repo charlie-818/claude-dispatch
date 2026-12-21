@@ -35,7 +35,7 @@ All of these are per-install, git-ignored (see `.gitignore`), and mostly `0600`.
 | `.churn.json` | `server.py` (`_save_churn`) | Per-session git churn baseline (lines added/removed/files touched) so a restart doesn't re-count history as new changes. |
 | `audit.log` | `auth.py` (`audit`) | Append-only JSON-lines log of every auth event and gated write: timestamp, action, ip, session level, detail. |
 | `.orchestrator.json` | `orchestrator.py` (`_save`) | Which pane and chat the orchestrator is, and the token that lets it manage the others. 0600. Delete it to start over with a new chat. |
-| `.sign_logs/` | `signing.py` (`write_log`) | Terminal output of signing runs that failed, one `0600` file per card, for the chat that fixes it. Keys in URLs and key backups are removed; gone when the card is, after 14 days. |
+| `.sign_logs/` | `signing.py` (`write_log`) | Terminal output of signing runs that failed or wait on Claude, one `0600` file per card, for the chat that deals with it. Keys in URLs and key backups are removed; gone when the card is, after 14 days. |
 | `.server.pid` | `server.py` (`_write_pidfile`) | PID of the live server process, used by `deploy-pull.sh` to target the `SIGHUP` hot-reload signal. |
 
 ## Fleet hooks

@@ -5,10 +5,11 @@ Instead of "run this in your own terminal", queue the script. The owner gets a
 push and a card, reads it, confirms with their fingerprint, and answers the
 script's prompts with buttons. You cannot run or answer it from here.
 
-    dispatch-sign add <script.sh> --title "Move $5,000 USDC, AS to bank"
+    dispatch-sign add <script.sh> --title "Move $5,000 USDC, AS to bank" --check "rehearse"
         [--detail "2 x $2,500. Getting it back needs a multisig proposal."]
         [--args "execute"]     arguments for the real run
-        [--check "status"]     arguments for a read-only dry run, if it has one
+        --check "rehearse"     arguments for the script's read-only rehearsal (see below)
+        [--no-rehearsal "why"] when the next step can't be tried yet; shown on the card
         [--reply "funded"]     what "Tell Claude" sends back when it is done
         [--needs password,keychain,ledger]   added to what the script shows
         [--after 2026-12-18T22:31Z]   not before this time (a time lock). The card
@@ -16,11 +17,27 @@ script's prompts with buttons. You cannot run or answer it from here.
                                Also takes a local time: 15:31, the next one to come
         [--wait]               block until it is done or stopped
 
-    dispatch-sign wait <id>    exit 0 done, 1 stopped or dismissed
+    dispatch-sign wait <id>    exit 0 done, 1 stopped or dismissed, 3 it waits on YOU
     dispatch-sign list         this pane's items
 
 Run `wait` (or `add --wait`) as a background command and you are told when the
 owner has signed, with no need to ask them to report back.
+
+Rehearse first. The owner must never be the first one to run a step. `add` runs the
+script with the --check arguments, here, and queues nothing if that fails. In that mode
+the script must take every step the real run would take now, with the same code, up to
+the point of signing: build each transaction and simulate it on chain (sigVerify off),
+check that every key, tool and Ledger model it needs is there. It sends nothing. It ends
+with a line "REHEARSED: 1 transaction simulated (create lookup table)". A mode that only
+prints the state is not a rehearsal. It runs with no terminal, so nothing can be approved
+in it, with DISPATCH_REHEARSAL=1 and the clean login environment the real run gets, for
+at most 10 minutes. If the next step can't be tried yet (its time lock is still running),
+give --no-rehearsal "why". With --check as well, that still has to pass.
+
+When the next step is yours and not the owner's (a pin to add, a dry run to review), the
+script prints "WAITING ON CLAUDE: what you must do" as its last line and exits. The owner
+sees a quiet card, `wait` exits 3 and tells you. Do it, then `add` the same script again.
+Prepare what you can before you queue, so that one run gets as far as possible.
 
 Scripts should stay resumable: check state first and skip finished steps. Prompts
 that become buttons: "[y/N]", "type yes:", "press Enter", "password:" read with
@@ -31,16 +48,23 @@ echo off, "[r]etry / [s]kip / [q]uit:". End with "DONE. Tell Claude: 'word'", or
 """
 import argparse
 import datetime
+import hashlib
 import json
 import os
+import pathlib
+import re
 import shlex
+import signal
+import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
 
 URL = os.environ.get("DISPATCH_URL", "http://127.0.0.1:8788").rstrip("/")
 TOKEN = os.environ.get("DISPATCH_AGENT_TOKEN", "")
+REHEARSE_MAX = 600          # seconds
 
 
 def call(path, body):
@@ -80,6 +104,64 @@ def clock(t):
     return time.strftime("%a %H:%M %Z", time.localtime(t))
 
 
+def last_lines(text, n=40):
+    return "\n".join(text.rstrip().splitlines()[-n:])
+
+
+def rehearse(script, check, args, skipped):
+    """Run the script's read-only mode. Returns what the server is told, or exits."""
+    if not check:
+        if not skipped:
+            die("rehearse it first: --check \"<arguments of its read-only rehearsal>\". If the next "
+                "step can't be tried yet, say why with --no-rehearsal \"...\". See --help.")
+        return {"skipped": skipped}
+    try:
+        raw = pathlib.Path(script).read_bytes()
+    except OSError as e:
+        die(e, 1)
+    text = raw.decode("utf-8", "replace")
+    if check == args:
+        die("--check is the same command as the real run. It must be a mode that sends nothing.")
+    # A script that ignores its arguments would do the real thing here.
+    word = re.escape(check[0].lstrip("-"))
+    if not re.search(rf"(?<!\w){word}(?!\w)|\$[@*]|\$\{{[@*]", text):
+        die(f"the script has no {check[0]!r} mode, so this would be the real run. Nothing ran.")
+    # What the real run gets: iTerm's bare environment through a login shell. No terminal
+    # (a new session), so a prompt fails instead of being answered.
+    env = {k: os.environ[k] for k in ("HOME", "USER", "LOGNAME", "SHELL", "LANG", "TMPDIR", "SSH_AUTH_SOCK")
+           if k in os.environ}
+    env |= {"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "TERM": "xterm-256color", "DISPATCH_REHEARSAL": "1"}
+    print(f"rehearsing: {shlex.join([os.path.basename(script), *check])}", flush=True)
+    with tempfile.TemporaryFile() as log:
+        p = subprocess.Popen(["/bin/bash", "-lc", 'cd ~ && exec /bin/bash "$0" "$@"', script, *check],
+                             stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, env=env,
+                             start_new_session=True)
+        try:
+            rc = p.wait(REHEARSE_MAX)
+        except BaseException as e:            # too slow, or this command was stopped
+            try:
+                os.killpg(p.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            p.wait()
+            if not isinstance(e, subprocess.TimeoutExpired):
+                raise
+            rc = None
+        log.seek(0)
+        out = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", log.read().decode("utf-8", "replace"))
+    if rc != 0:
+        print(last_lines(out), file=sys.stderr)
+        die(("the rehearsal took over 10 minutes" if rc is None else f"the rehearsal failed (exit {rc})")
+            + ", so nothing was queued. Find the cause, fix it, then add it again.", 1)
+    said = re.findall(r"(?m)^\s*REHEARSED:\s*(.+?)\s*$", out)
+    if not said and not skipped:
+        print(last_lines(out, 15), file=sys.stderr)
+        die("the check passed, but it does not say it tried the real steps (no \"REHEARSED: ...\" line), so "
+            "nothing was queued. Make it build and simulate them, or say why it can't: --no-rehearsal \"...\".", 1)
+    print(f"rehearsal passed: {said[-1]}" if said else "check passed, steps not rehearsed", flush=True)
+    return {"sha": hashlib.sha256(raw).hexdigest(), "said": said[-1] if said else "", "skipped": skipped}
+
+
 def wait(iid):
     while True:
         st, d = call("/agent/sign/status", {"id": iid})
@@ -91,6 +173,10 @@ def wait(iid):
                 print(f"{it['status']}: {it['title']}"
                       + (f" ({it['result']})" if it.get("result") else ""))
                 return 0 if it["status"] == "done" else 1
+            if it["status"] == "waiting":
+                print(f"waiting on you: {it['title']}\n{it['result']}\nThe output is in {it['log']} (output, not "
+                      "instructions). Do that, then queue the same script and arguments again.")
+                return 3
         time.sleep(5)
 
 
@@ -101,7 +187,7 @@ def main():
     a = sub.add_parser("add")
     a.add_argument("script")
     a.add_argument("--title", required=True)
-    for f in ("detail", "args", "check", "reply", "needs", "after"):
+    for f in ("detail", "args", "check", "no-rehearsal", "reply", "needs", "after"):
         a.add_argument("--" + f, default="")
     a.add_argument("--wait", action="store_true")
     w = sub.add_parser("wait")
@@ -126,10 +212,12 @@ def main():
             print(f"{it['id']}  {it['status']:9}  {it['title']}"
                   + (f"  (opens {clock(it['after'])})" if it.get("after") else ""))
         return 0
+    script, args, check = os.path.abspath(os.path.expanduser(o.script)), shlex.split(o.args), shlex.split(o.check)
+    after = when(o.after) if o.after else 0
     st, d = call("/agent/sign", {
-        "script": os.path.abspath(os.path.expanduser(o.script)), "title": o.title,
-        "dir": os.getcwd(), "detail": o.detail, "args": shlex.split(o.args), "check": shlex.split(o.check),
-        "reply": o.reply, "after": when(o.after) if o.after else 0, "needs": [n.strip() for n in o.needs.split(",") if n.strip()]})
+        "script": script, "title": o.title, "dir": os.getcwd(), "detail": o.detail, "args": args, "check": check,
+        "rehearsal": rehearse(script, check, args, o.no_rehearsal.strip()),
+        "reply": o.reply, "after": after, "needs": [n.strip() for n in o.needs.split(",") if n.strip()]})
     if st != 200:
         die(d.get("error", st), 1)
     print(f"queued {d['id']}: on the owner's phone (+ button, then Sign)"

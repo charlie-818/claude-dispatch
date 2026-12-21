@@ -103,7 +103,9 @@ def test_cli_takes_arguments_that_start_with_a_dash(tmp_path):
     srv = http.server.HTTPServer(("127.0.0.1", 0), H)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     env = os.environ | {"DISPATCH_URL": f"http://127.0.0.1:{srv.server_port}", "DISPATCH_AGENT_TOKEN": "t"}
-    r = subprocess.run([sys.executable, str(HOOK.parent / "dispatch-sign"), "add", "/x.sh", "--title", "t", "--args",
+    sh = tmp_path / "x.sh"
+    sh.write_text('[ "$1" = --dry-run ] && echo "REHEARSED: nothing sent"')
+    r = subprocess.run([sys.executable, str(HOOK.parent / "dispatch-sign"), "add", str(sh), "--title", "t", "--args",
                         "--go --fast", "--check", "--dry-run", "--after", "2030-01-01T00:00Z"],
                        env=env, text=True, capture_output=True)
     srv.shutdown()

@@ -35,6 +35,7 @@ const CSS = `
 .sg-card.later [data-a=run]{background:none;border-color:var(--line2);color:var(--amber);opacity:1}
 .sg-past{display:flex;align-items:center;gap:10px;padding:11px 2px;border-top:1px solid var(--line)}
 .sg-past>div{flex:1;min-width:0}
+.sg-past .sg-why{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .sg-past b{display:block;font:600 14px/1.35 var(--ui);overflow-wrap:anywhere}
 .sg-past button{flex:none;height:40px;padding:0 12px;border-radius:var(--r);border:1px solid var(--line2);
   background:none;color:var(--fg2);font:600 13px var(--ui);cursor:pointer}
@@ -149,12 +150,14 @@ function paintList(){
   const todo = ITEMS.filter(i => i.status === 'pending' || i.status === 'running');
   const live = todo.filter(i => i.open || i.status === 'running');
   const later = todo.filter(i => !live.includes(i)).sort((x, y) => x.after - y.after);
+  const claude = ITEMS.filter(i => i.status === 'waiting');
   const past = ITEMS.filter(i => i.status === 'done' || i.status === 'stopped');
   $('s-sign').innerHTML = `
     <div class="sg-head"><button class="sg-back" data-a="back" aria-label="back">${DP_ICONS.back}</button>
       <div class="sg-title">Sign</div></div>
     <div class="sg-scroll">
       ${live.length ? live.map(card).join('') : later.length ? '' : '<div class="sg-empty">Nothing to sign now. When a chat needs your signature, it shows up here and on your lock screen.</div>'}
+      ${claude.length ? '<div class="sg-lab">Waiting on Claude</div><div>' + claude.map(claudeRow).join('') + '</div>' : ''}
       ${later.length ? '<div class="sg-lab">Later. Your phone tells you when each one opens.</div>' + later.map(card).join('') : ''}
       ${past.length ? '<div class="sg-lab">Recent</div><div>' + past.map(pastRow).join('') + '</div>' : ''}
     </div>
@@ -164,7 +167,11 @@ function card(i){
   const opened = OPEN && OPEN.id === i.id;
   const from = [i.chat || 'a closed chat', ago(i.created)].join(' · ');
   const need = i.needs.length ? `<div class="sg-meta">Needs ${listed(i.needs.map(n => NEED[n]))}.</div>` : '';
-  const chk = i.checked ? `<div class="sg-meta ${i.checked.ok ? 'sg-ok' : 'sg-bad'}">Dry run ${i.checked.ok ? 'passed' : 'failed'} ${ago(i.checked.at)}</div>` : '';
+  // What the chat tried before it queued this. An edit since then makes that worthless.
+  const c = i.checked, byChat = c && c.by === 'chat';
+  const chk = (!c || (byChat && i.edited) ? '' : `<div class="sg-meta ${c.ok ? 'sg-ok' : 'sg-bad'}">${byChat && c.msg
+      ? `Rehearsed ${ago(c.at)}: ${esc(c.msg)}` : `${byChat ? 'Status check' : 'Dry run'} ${c.ok ? 'passed' : 'failed'} ${ago(c.at)}`}</div>`)
+    + (i.skipped ? `<div class="sg-meta sg-warn">Not rehearsed: ${esc(i.skipped)}</div>` : '');
   const cmd = [i.script, ...i.args].join(' ');
   const wait = !i.open && i.status === 'pending';
   return `<div class="sg-card${wait ? ' later' : ''}" data-id="${esc(i.id)}"><h3>${esc(i.title)}</h3>
@@ -191,12 +198,26 @@ function pastRow(i){
     ${ok ? '' : `<button data-a="fix">${i.fix ? 'Open fix' : 'Fix'}</button>`}
     ${ok || i.missing ? '' : '<button data-a="run">Run again</button>'}</div>`;
 }
+/* A run that paused for a chat. If that chat was listening it is already on it. If not,
+   one tap tells it, and if it is closed one tap starts another. */
+function claudeRow(i){
+  const act = i.fix ? ['fix', 'Open chat'] : !i.chat_live ? ['fix', 'Start a chat'] : i.told ? null : ['tell', 'Tell Claude'];
+  return `<div class="sg-past" data-id="${esc(i.id)}"><div><b>${esc(i.title)}</b>
+    <span class="sg-meta">${!i.fix && !i.chat_live ? 'Its chat is closed' : i.fix || i.told ? 'Claude knows' : 'Claude has not been told'}
+    · ${ago(i.finished)}</span><span class="sg-meta sg-why">${esc(i.result)}</span></div>
+    ${act ? `<button data-a="${act[0]}">${act[1]}</button>` : i.missing ? '' : '<button data-a="run">Run again</button>'}</div>`;
+}
+async function tell(i){
+  await post('/api/send', {uuid: i.chat_uuid, text: i.ask});
+  await post(`/api/sign/${i.id}/told`, {});
+  toast(`told ${i.chat}`);
+}
 /* A failed card's way out: a chat that starts with the output and finds the cause.
    While that chat is open the button leads to it instead of starting another. */
 const fixBtn = (i, go) => `<button class="sg-btn${go ? ' go' : ''}" data-a="fix">${i.fix ? 'Open the fixing chat' : 'Fix in a new chat'}</button>`;
 async function fix(i, pane, btn){
   btn.disabled = true; buzz(14);
-  if (!i.fix) toast('starting a chat to fix it…');
+  if (!i.fix) toast(i.status === 'waiting' ? 'starting a chat…' : 'starting a chat to fix it…');
   try {
     const r = await post(`/api/sign/${i.id}/fix`, {});
     if (pane) await post('/api/sign/close', {uuid: pane}).catch(() => {});   // its output is saved
@@ -212,6 +233,11 @@ async function listTap(a, i, btn){
   if (!i) return;
   if (a === 'resume') return showSign(i.pane);
   if (a === 'fix') return fix(i, null, btn);
+  if (a === 'tell'){
+    btn.disabled = true;
+    try { await tell(i); } catch(e){ toast(why(e), true); }
+    return loadList();
+  }
   // i.sha is the file as it was when this card was drawn. If it changed since,
   // the server refuses and the reload below shows the edited-script warning.
   if (a === 'run' || a === 'check') return start({mode: a, id: i.id, sha: i.sha}, btn);
@@ -334,6 +360,13 @@ function footer(d){
       + row(b('close', 'Close'));
       return msg('sg-ok', 'Done', d.message.replace(/\s*Tell Claude.*$/, ''))
       + row(b('close', 'Close'), reply && it && it.chat_live ? b('reply', `Tell ${it.chat} "${reply}"`, true) : '');
+    case 'waiting': {
+      const knows = !it || (d.told && it.chat_live);
+      return msg('', 'Waiting on Claude', d.message)
+        + `<div class="sg-sub">${knows ? 'Claude knows. Nothing for you to do.' : it.chat_live ? 'The chat has not been told yet.' : 'The chat that queued this is closed.'}
+          The card comes back when it is ready.</div>`
+        + row(b('close', 'Close'), knows ? '' : it.chat_live ? b('tell', `Tell ${it.chat}`, true) : b('fix', 'Start a chat for it', true));
+    }
     case 'stopped': return msg('sg-bad', 'Stopped', d.message) + (it ? row(fixBtn(it, true)) : '')
       + row(b('close', 'Close'), it ? b('rerun', 'Run again') : '');
     case 'shell': return `<form data-f="command"><input class="sg-in" id="sg-in" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="command" placeholder="bash ~/.vaulto/…">`
@@ -366,8 +399,12 @@ async function runTap(a, btn){
   if (a === 'fix') return fix(it, RUN, btn);
   btn.disabled = true;
   if (a === 'interrupt'){ await answer({action: a}); btn.disabled = false; return; }
-  if (a === 'close' || a === 'reply' || a === 'rerun'){
+  if (a === 'close' || a === 'reply' || a === 'rerun' || a === 'tell'){
     try {
+      if (a === 'tell'){                     // the server wrote the message when the run ended
+        await loadList();
+        await tell(ITEMS.find(x => x.id === it.id));
+      }
       if (a === 'reply'){
         await post('/api/send', {uuid: it.chat_uuid, text: it.reply || NOW.reply});
         toast(`told ${it.chat}`);

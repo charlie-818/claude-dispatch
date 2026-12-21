@@ -4,6 +4,7 @@ import json
 import os
 import pty
 import subprocess
+import sys
 import time
 import types
 
@@ -103,6 +104,48 @@ def test_outcome():
     assert signing.outcome(stop, 1) == ("stopped", "tranche 7 was not sent", "")
     assert signing.outcome([], 130)[1] == "stopped by you"
     assert signing.outcome([(1, "DONE earlier")], 1)[0] == "stopped"
+
+
+def said(text, rc=1):
+    return signing.outcome([(i, x) for i, x in enumerate(text.split("\n"))], rc)
+
+
+PINS = ("STOP: pin first, then re-run: the live watcher must expect ops:86\n\n"
+        "STOP (Sun Dec 20 6:16 PM Pacific): the kit needs watcher pins first (printed above). "
+        "Ask Claude: 'add these pins to the watcher'. Then re-run go.sh --go.\nMacBookPro:~ charliebc$")
+NESTED = ("STOP: builder refused lut-create\n\nSTOP (Sun Dec 20 6:13 PM Pacific): kit stopped "
+          "(see its red line above). Fix what it names, then re-run go.sh --go.\nMacBookPro:~ charliebc$")
+
+
+def test_a_stop_line_may_carry_a_time():
+    assert said("STOP (Fri Dec 18 4:40 PM Pacific): review the dry run")[:2] == ("stopped", "review the dry run")
+    assert said(NESTED)[:2] == ("stopped", "builder refused lut-create")          # not "see above"
+    far = "STOP: an old hiccup" + "\nstep" * 9 + "\nSTOP: see the table above"
+    assert said(far)[1] == "see the table above [step]"
+    assert said("floor: free cash $3,100\n\nSTOP: nothing sent. Reason is above.")[1] \
+        == "nothing sent. Reason is above. [floor: free cash $3,100]"
+
+
+def test_no_stop_line_shows_the_last_words():
+    assert said("== pushing\nfatal: no remote\n\nMacBookPro:~ charliebc$", 128)[1] == "exit code 128, after: fatal: no remote"
+    assert "abc123" not in said("curl https://rpc.example/?api-key=abc123")[1]
+    assert said("MacBookPro:~ charliebc$", 1)[1] == "exit code 1"
+
+
+@pytest.mark.parametrize("text,rc,want", [
+    (PINS, 1, "waiting"),                                                  # what go-pot-v5.sh prints
+    ("WAITING ON CLAUDE: review the 24 h dry run", 0, "waiting"),
+    ("WAITING ON CLAUDE: add the pins", 1, "waiting"),
+    ("WAITING ON CLAUDE: add the pins\nSTOP (6 PM): kit paused (see above)", 1, "waiting"),
+    ("WAITING ON CLAUDE: add the pins\nSTOP: out of SOL", 1, "stopped"),   # it failed after all
+    ("WAITING ON CLAUDE: add the pins" + "\nstep" * 9, 0, "done"),         # not its closing words
+    ("STOP: Ask Claude" + "\nstep" * 9, 1, "stopped"),
+    ("STOP: the tool has uncommitted changes. Tell Claude.", 1, "stopped"),
+    ("WAITING ON CLAUDE: add the pins", 130, "stopped"),                   # the owner stopped it
+    ("WAITING ON CLAUDE: add the pins", 97, "stopped"),                    # the file had changed
+])
+def test_a_pause_is_not_a_failure(text, rc, want):
+    assert said(text, rc)[0] == want
 
 
 def test_waiting_on():
@@ -215,7 +258,7 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(signing, "PANES_FILE", tmp_path / "panes.json")
     monkeypatch.setattr(signing, "LOGS", tmp_path / "logs")
     monkeypatch.setattr(signing, "CLOCK", 3600)          # tests tick it by hand
-    for d in (signing.ITEMS, signing.AUTHZ, signing.ANSWERED, signing.SHELLS, signing.PANES):
+    for d in (signing.POLLED, signing.ITEMS, signing.AUTHZ, signing.ANSWERED, signing.SHELLS, signing.PANES):
         d.clear()
     w = types.SimpleNamespace(term=Term(), pushed=[], echo=True, touch=None, spawned=[], chats={"CHAT-1"},
                               audit=tmp_path / "audit.log", script=tmp_path / "fund.sh")
@@ -272,6 +315,7 @@ def world(tmp_path, monkeypatch):
 
 
 async def queued(w, **kw):
+    kw.setdefault("rehearsal", {"skipped": "nothing to try in a test"})
     st, d = await w.post("/agent/sign", script=str(w.script), title="Fund the bank", **kw)
     assert st == 200, d
     return signing.ITEMS[d["id"]]
@@ -666,3 +710,173 @@ def test_a_worktree_leads_to_its_main_checkout(tmp_path):
     assert signing.project_dir(str(wt / "deep")) == str(main)
     assert signing.project_dir(str(main)) == str(main)
     assert signing.project_dir(str(tmp_path / "gone")) == "" == signing.project_dir("")
+
+
+# ── a run that waits on Claude ─────────────────────────────────────────────
+def test_a_paused_run_waits_on_its_chat_and_asks_nothing_of_the_owner(world):
+    async def t(w):
+        it = await started(w, args=["--go"])
+        w.pushed.clear()
+        finish(w, it, PINS, 1)
+        now = await signing.look("PANE-1", w.term, it["run"])
+        assert now["state"] == "waiting" and "watcher pins" in now["message"] and not now["told"]
+        card = (await (await w.client.get("/api/sign")).json())["items"][0]
+        assert (card["status"], card["failed"], card["told"]) == ("waiting", False, False)
+        assert signing.waiting() == 0 and w.pushed == []
+        log = signing.LOGS / f"{it['id']}.txt"
+        assert "Waiting on Claude: the run: the kit needs" in log.read_text() and str(log) in card["ask"]
+        assert (await w.post(f"/api/sign/{it['id']}/told"))[0] == 200
+        assert (await (await w.client.get("/api/sign")).json())["items"][0]["told"]
+        assert (await w.post("/api/sign/close", uuid="PANE-1"))[0] == 200 and log.exists()
+        # The chat did its part and queues it again: the same card, up for signing.
+        assert await queued(w, args=["--go"]) is it
+        assert it["status"] == "pending" and signing.waiting() == 1 and not signing.heard(it) and len(w.pushed) == 1
+        assert (await w.post(f"/api/sign/{it['id']}/told"))[0] == 409
+    world.go(t)
+
+
+def test_a_chat_that_is_listening_hears_it_by_itself(world):
+    async def t(w):
+        it = await started(w)
+        await w.post("/agent/sign/status", id=it["id"])
+        finish(w, it, PINS, 1)
+        assert (await signing.look("PANE-1", w.term, it["run"]))["told"]
+        d = (await w.post("/agent/sign/status", id=it["id"]))[1]["items"][0]
+        assert d["status"] == "waiting" and os.path.exists(d["log"])
+        signing.POLLED.clear()
+        assert signing.heard(it)
+    world.go(t)
+
+
+def test_a_waiting_card_whose_chat_is_closed_gets_a_new_one(world):
+    async def t(w):
+        it = await started(w)
+        finish(w, it, PINS, 1)
+        w.chats.clear()
+        assert (await w.post(f"/api/sign/{it['id']}/fix"))[1]["uuid"] == "FIX-1"
+        first = w.spawned[0]["initial_prompt"]
+        assert "waiting on you, not on me" in first and "queued it is closed" in first and "failed" not in first
+    world.go(t)
+
+
+def test_the_waiting_message_fits_one_typed_line():
+    import server
+    it = {"id": "a" * 12, "title": "T" * 120, "status": "waiting", "result": "x\n" * 900, "uuid": "C"}
+    text = signing.fix_prompt(it, signing.LOGS / "aaaaaaaaaaaa.txt", "c" * 200, True)
+    assert "\n" not in text and len(text) <= server.INITIAL_PROMPT_MAX
+
+
+# ── a card is rehearsed before it exists ───────────────────────────────────
+def test_no_card_without_a_rehearsal(world):
+    async def t(w):
+        sha = signing.read_script(str(w.script))[1]
+
+        async def add(r):
+            return await w.post("/agent/sign", script=str(w.script), title="t", rehearsal=r)
+        for r in (None, {}, "yes", {"sha": sha}, {"said": "1 simulated"}, {"sha": "0" * 64, "said": "1 simulated"},
+                  {"sha": "0" * 64, "skipped": "time lock"}):
+            assert (await add(r))[0] == 400
+        assert not signing.ITEMS and not w.pushed
+        assert (await add({"sha": sha, "said": "1 simulated", "skipped": "x"}))[0] == 200
+        card = (await (await w.client.get("/api/sign")).json())["items"][0]
+        assert card["checked"]["ok"] and (card["checked"]["by"], card["checked"]["msg"]) == ("chat", "1 simulated")
+        assert not card["skipped"] and not card["failed"]
+        assert (await add({"skipped": "time lock ends Tue"}))[0] == 200
+        card = (await (await w.client.get("/api/sign")).json())["items"][0]
+        assert card["checked"] is None and card["skipped"] == "time lock ends Tue"
+    world.go(t)
+
+
+class Dispatch:
+    """The server end of dispatch-sign: records what it is asked to queue."""
+    def __init__(self):
+        import http.server
+        import threading
+        got = self.got = []
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                got.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+                out = b'{"id": "abc", "needs": [], "after": 0}'
+                if self.path.endswith("/status"):
+                    out = json.dumps({"items": [{"status": "waiting", "title": "T", "result": "add the pins",
+                                                 "log": "/x/abc.txt"}]}).encode()
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(out)
+
+            def log_message(self, *a):
+                pass
+        self.http = http.server.HTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=self.http.serve_forever, daemon=True).start()
+
+    def run(self, *argv):
+        return subprocess.run([sys.executable, str(signing.HERE / "dispatch-sign"), *map(str, argv)],
+                              capture_output=True, text=True, timeout=60,
+                              env={**os.environ, "DISPATCH_AGENT_TOKEN": "secret-token", "FROM_CHAT": "1",
+                                   "DISPATCH_URL": f"http://127.0.0.1:{self.http.server_port}"})
+
+
+@pytest.fixture
+def cli():
+    d = Dispatch()
+    yield d
+    d.http.shutdown()
+
+
+SCRIPT = """#!/bin/bash
+case "$1" in
+  rehearse) echo "built it"; printf '\\033[0;32mREHEARSED: 1 transaction simulated\\033[0m\\n' ;;
+  status)   echo "step 3 of 5" ;;
+  broken)   echo "simulation failed: not a recent slot"; exit 1 ;;
+  asks)     read -r a </dev/tty || { echo "no terminal"; exit 1; } ;;
+  env)      echo "REHEARSED: ${DISPATCH_AGENT_TOKEN:-none} ${FROM_CHAT:-none} $DISPATCH_REHEARSAL $PWD" ;;
+  *)        touch "$0.ran" ;;
+esac
+"""
+
+
+@pytest.fixture
+def script(tmp_path):
+    p = tmp_path / "go it.sh"
+    p.write_text(SCRIPT)
+    return p
+
+
+def test_a_rehearsed_script_is_queued(cli, script):
+    r = cli.run("add", script, "--title", "T", "--args", "--go", "--check", "rehearse")
+    assert r.returncode == 0, r.stderr
+    assert cli.got[0]["rehearsal"] == {"sha": signing.read_script(str(script))[1],
+                                       "said": "1 transaction simulated", "skipped": ""}
+
+
+@pytest.mark.parametrize("argv,why", [
+    (["--check", "broken"], "not a recent slot"),
+    (["--check", "asks"], "no terminal"),                      # nothing can be approved in it
+    (["--check", "status"], "no \"REHEARSED"),                  # printing the state is no rehearsal
+    (["--check", "broken", "--no-rehearsal", "time lock"], "exit 1"),
+    ([], "rehearse it first"),
+    (["--check", "--go"], "same command"),
+    (["--check", "simulate"], "no 'simulate' mode"),           # it would have been the real run
+])
+def test_nothing_is_queued_without_a_good_rehearsal(cli, script, argv, why):
+    r = cli.run("add", script, "--title", "T", "--args", "--go", *argv)
+    assert r.returncode and why in r.stderr
+    assert not cli.got and not os.path.exists(f"{script}.ran")
+
+
+def test_a_step_that_cannot_be_tried_yet_says_so(cli, script):
+    assert cli.run("add", script, "--title", "T", "--no-rehearsal", "time lock ends Tue").returncode == 0
+    assert cli.got[0]["rehearsal"] == {"skipped": "time lock ends Tue"}
+    assert cli.run("add", script, "--title", "T", "--check", "status", "--no-rehearsal", "time lock").returncode == 0
+    assert cli.got[1]["rehearsal"]["sha"] and not cli.got[1]["rehearsal"]["said"]
+
+
+def test_a_rehearsal_gets_the_environment_of_the_real_run(cli, script):
+    assert cli.run("add", script, "--title", "T", "--check", "env").returncode == 0
+    assert cli.got[0]["rehearsal"]["said"] == f"none none 1 {os.path.expanduser('~')}"
+
+
+def test_wait_tells_the_chat_it_is_its_turn(cli):
+    r = cli.run("wait", "abc")
+    assert r.returncode == 3 and "waiting on you: T" in r.stdout and "/x/abc.txt" in r.stdout
