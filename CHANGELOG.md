@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Project hygiene: packaging, CI, tests, docs site
 - Orchestrator: one chat, fixed at the top of the yard, that sees every other chat's
   brief and recommended prompts and can prompt, answer, open and end them
+- Sign: a card whose run or dry run failed offers "Fix in a new chat"
 
 ### Fixed
 

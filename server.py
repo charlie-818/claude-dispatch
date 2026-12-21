@@ -9810,6 +9810,13 @@ class _SignHooks:
         row = next((r for r in _fleet_last.get("rows") or [] if r["uuid"] == uuid), None)
         return (row["name"], True) if row else ("", False)
 
+    @staticmethod
+    def cwd(uuid):
+        row = next((r for r in _fleet_last.get("rows") or [] if r["uuid"] == uuid), None)
+        return (row or {}).get("cwd") or ""
+
+    spawn = staticmethod(_spawn_impl)
+
 
 _ORCH_ACTS = {"send": api_send, "key": api_key, "select": api_select, "prompt": api_prompt,
               "kill": api_kill, "model": api_model, "effort": api_effort, "spawn": api_spawn}

@@ -213,10 +213,11 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(auth, "SESSIONS", {"me": {"level": "verified", "ip": "", "last": time.time(),
                                                   "created": time.time()}})
     monkeypatch.setattr(signing, "PANES_FILE", tmp_path / "panes.json")
+    monkeypatch.setattr(signing, "LOGS", tmp_path / "logs")
     monkeypatch.setattr(signing, "CLOCK", 3600)          # tests tick it by hand
     for d in (signing.ITEMS, signing.AUTHZ, signing.ANSWERED, signing.SHELLS, signing.PANES):
         d.clear()
-    w = types.SimpleNamespace(term=Term(), pushed=[], echo=True, touch=None,
+    w = types.SimpleNamespace(term=Term(), pushed=[], echo=True, touch=None, spawned=[], chats={"CHAT-1"},
                               audit=tmp_path / "audit.log", script=tmp_path / "fund.sh")
     w.script.write_text("echo hi")
     monkeypatch.setattr(signing, "tty_echo", lambda tty: w.echo)
@@ -227,7 +228,7 @@ def world(tmp_path, monkeypatch):
     class Hooks:
         @staticmethod
         async def sessions():
-            return {"CHAT-1": None} if w.term.closed else {"CHAT-1": None, "PANE-1": w.term}
+            return dict.fromkeys(w.chats) | ({} if w.term.closed else {"PANE-1": w.term})
 
         @staticmethod
         async def open_tab(cmd):
@@ -242,7 +243,15 @@ def world(tmp_path, monkeypatch):
         async def push(payload):
             w.pushed.append(payload)
 
-        chat = staticmethod(lambda uuid: ("staking", True))
+        @staticmethod
+        async def spawn(request):
+            await asyncio.sleep(0)
+            w.spawned.append(request["_body"])
+            w.chats.add(f"FIX-{len(w.spawned)}")
+            return web.json_response({"uuid": f"FIX-{len(w.spawned)}"})
+
+        cwd = staticmethod(lambda uuid: "")
+        chat = staticmethod(lambda uuid: ("staking", uuid in w.chats))
         active = staticmethod(lambda: None)
 
     w.hooks = Hooks
@@ -555,3 +564,105 @@ def test_signing_tabs_stay_out_of_the_chat_list(monkeypatch):
     monkeypatch.setattr(signing, "ITEMS", {"a": {"run": {"uuid": "SIGN-2"}}})
     rows, _ = asyncio.run(srv.build_fleet())
     assert [r["uuid"] for r in rows] == ["CHAT-1"] == seen
+
+
+# ── a failed run, and the chat that fixes it ───────────────────────────────
+STOP = "== step 5\nhttps://rpc.example/?api-key=abc123def\nSTOP: pin first, then re-run: the watcher must expect #4"
+
+
+def test_a_failed_run_offers_one_chat_to_fix_it(world, tmp_path):
+    async def t(w):
+        repo = tmp_path / "repo"
+        (repo / ".git").mkdir(parents=True)
+        it = await started(w, dir=str(repo), args=["--go"], detail="Moves $5")
+        assert (await w.post(f"/api/sign/{it['id']}/fix"))[0] == 409            # still running
+        finish(w, it, STOP, 1)
+        st, d = await w.post(f"/api/sign/{it['id']}/fix")
+        assert st == 200 and d["uuid"] == "FIX-1" and d["new"]
+        assert w.spawned[0]["dir"] == str(repo)
+        said = w.spawned[0]["initial_prompt"]
+        log = signing.LOGS / f"{it['id']}.txt"
+        for x in ("Fund the bank", "pin first", str(log), '"staking", is still open', "dispatch-sign add"):
+            assert x in said
+        text = log.read_text()
+        assert "== step 5" in text and "Arguments: --go" in text and "abc123def" not in text
+        assert log.stat().st_mode & 0o777 == 0o600
+        # Close shuts the tab. The log stays, and the card leads back to the same chat.
+        assert (await w.post("/api/sign/close", uuid="PANE-1"))[0] == 200 and log.exists()
+        card = (await (await w.client.get("/api/sign")).json())["items"][0]
+        assert card["failed"] and card["fix"] == "FIX-1"
+        assert (await w.post(f"/api/sign/{it['id']}/fix"))[1] == {"ok": True, "uuid": "FIX-1", "new": False}
+        w.chats.clear()                                                         # both chats closed since
+        assert (await w.post(f"/api/sign/{it['id']}/fix"))[1]["uuid"] == "FIX-2"
+        assert "queued it is closed" in w.spawned[1]["initial_prompt"]
+        # The fixing chat queues the script again: a fresh card, nothing left to fix.
+        assert await queued(w, args=["--go"]) is it
+        assert not it["fix"] and not signing.failed(it)
+    world.go(t)
+
+
+def test_a_double_tap_starts_one_chat(world):
+    async def t(w):
+        it = await started(w)
+        finish(w, it, STOP, 1)
+        got = await asyncio.gather(*[w.post(f"/api/sign/{it['id']}/fix") for _ in range(3)])
+        assert {d["uuid"] for _st, d in got} == {"FIX-1"} and len(w.spawned) == 1
+    world.go(t)
+
+
+def test_a_failed_dry_run_can_be_fixed_and_a_good_one_not(world):
+    async def t(w):
+        it = await queued(w, check=["status"])
+        for rc, want in ((0, 409), (1, 200)):
+            await w.post("/api/sign/start", mode="check", id=it["id"], sha=it["sha"], credential="finger")
+            finish(w, it, STOP, rc)
+            assert (await w.post(f"/api/sign/{it['id']}/fix"))[0] == want
+        assert "In the dry run it stopped" in w.spawned[0]["initial_prompt"] and it["status"] == "pending"
+    world.go(t)
+
+
+def test_a_failure_from_before_logs_were_kept_can_be_fixed(world):
+    async def t(w):
+        it = await queued(w)
+        it.update(status="stopped", result="", finished=time.time())
+        del it["fix"], it["dir"]
+        assert (await w.post(f"/api/sign/{it['id']}/fix"))[0] == 200
+        assert w.spawned[0]["dir"] == "" and "(none was kept)" in (signing.LOGS / f"{it['id']}.txt").read_text()
+    world.go(t)
+
+
+def test_a_chat_that_did_not_start_leaves_the_button(world):
+    async def t(w):
+        async def no(request):
+            return web.json_response({"error": "no iTerm window open to spawn into"}, status=409)
+        w.hooks.spawn = staticmethod(no)
+        it = await started(w)
+        finish(w, it, STOP, 1)
+        assert (await w.post(f"/api/sign/{it['id']}/fix"))[0] == 409 and not it["fix"]
+    world.go(t)
+
+
+def test_the_first_message_fits_one_typed_line():
+    import server
+    it = {"id": "a" * 12, "title": "T" * 120, "status": "stopped", "result": "x\n" * 900, "uuid": "C"}
+    said = signing.fix_prompt(it, signing.LOGS / "aaaaaaaaaaaa.txt", "c" * 200, True)
+    assert "\n" not in said and len(said) <= server.INITIAL_PROMPT_MAX
+
+
+def test_secrets_are_scrubbed():
+    seen = signing.scrub("https://x.io/?dkey=AbC123 https://e.g/v2/abcdefghijklmnopqrstuvwx "
+                         "bot123456789:AAabcdefghijklmnopqrstuv Bearer abcdefghijklmnop "
+                         "vaulto-key-1." + "Zz" * 85 + " sha256 d57b9b753c1c2582033aa066eead7e1a")
+    for s in ("AbC123", "abcdefghijkl", "AAabc", "ZzZz"):
+        assert s not in seen
+    assert "d57b9b753c1c2582033aa066eead7e1a" in seen
+
+
+def test_a_worktree_leads_to_its_main_checkout(tmp_path):
+    main, wt = tmp_path / "repo", tmp_path / "wt"
+    (main / ".git").mkdir(parents=True)
+    (wt / "deep").mkdir(parents=True)
+    (wt / ".git").write_text(f"gitdir: {main}/.git/worktrees/wt\n")
+    assert signing.project_dir(str(wt / "deep")) == str(main)
+    assert signing.project_dir(str(main)) == str(main)
+    assert signing.project_dir(str(tmp_path / "gone")) == "" == signing.project_dir("")

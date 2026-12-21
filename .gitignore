@@ -30,6 +30,7 @@ vapid_public.txt
 .sign_queue.tmp
 .sign_panes.json
 .sign_panes.tmp
+.sign_logs/
 # Which chats are pinned
 .pins.json
 

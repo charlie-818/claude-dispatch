@@ -177,6 +177,7 @@ function card(i){
       ? `<div class="sg-row"><button class="sg-btn go" data-a="resume">Go back to it</button></div>`
       : `<button class="sg-link" data-a="script">${opened ? 'Hide script' : 'Read the script'}</button>
          ${opened ? `<div class="sg-meta">${esc(cmd)}</div><pre class="sg-code">${esc(OPEN.text)}</pre>` : ''}
+         ${i.failed ? `<div class="sg-row">${fixBtn(i)}</div>` : ''}
          <div class="sg-row"><button class="sg-btn" data-a="dismiss">Dismiss</button>
          ${i.check.length ? `<button class="sg-btn" data-a="check" ${i.missing ? 'disabled' : ''}>Dry run</button>` : ''}
          <button class="sg-btn go" data-a="run" ${i.missing || wait ? 'disabled' : ''}>${wait ? 'Opens ' + esc(at(i.after)) : 'Sign'}</button></div>`}
@@ -187,13 +188,30 @@ function pastRow(i){
   return `<div class="sg-past" data-id="${esc(i.id)}"><div><b>${esc(i.title)}</b>
     <span class="sg-meta"><span class="${ok ? 'sg-ok' : 'sg-bad'}">${ok ? 'Done' : 'Stopped'}</span>
     ${ago(i.finished)}${!ok && i.result ? ' · ' + esc(i.result) : ''}</span></div>
+    ${ok ? '' : `<button data-a="fix">${i.fix ? 'Open fix' : 'Fix'}</button>`}
     ${ok || i.missing ? '' : '<button data-a="run">Run again</button>'}</div>`;
+}
+/* A failed card's way out: a chat that starts with the output and finds the cause.
+   While that chat is open the button leads to it instead of starting another. */
+const fixBtn = (i, go) => `<button class="sg-btn${go ? ' go' : ''}" data-a="fix">${i.fix ? 'Open the fixing chat' : 'Fix in a new chat'}</button>`;
+async function fix(i, pane, btn){
+  btn.disabled = true; buzz(14);
+  if (!i.fix) toast('starting a chat to fix it…');
+  try {
+    const r = await post(`/api/sign/${i.id}/fix`, {});
+    if (pane) await post('/api/sign/close', {uuid: pane}).catch(() => {});   // its output is saved
+    stopWatch(); RUN = null;
+    showFleet();
+    if (SESSIONS.some(s => s.uuid === r.uuid)) openSession(r.uuid);
+    else PENDING_PANE = r.uuid;              // drop into it once it lands in the fleet
+  } catch(e){ toast(why(e), true); btn.disabled = false; }
 }
 async function listTap(a, i, btn){
   if (a === 'back') return window.history.back();
   if (a === 'shell') return start({mode: 'shell'}, btn);
   if (!i) return;
   if (a === 'resume') return showSign(i.pane);
+  if (a === 'fix') return fix(i, null, btn);
   // i.sha is the file as it was when this card was drawn. If it changed since,
   // the server refuses and the reload below shows the edited-script warning.
   if (a === 'run' || a === 'check') return start({mode: a, id: i.id, sha: i.sha}, btn);
@@ -316,7 +334,8 @@ function footer(d){
       + row(b('close', 'Close'));
       return msg('sg-ok', 'Done', d.message.replace(/\s*Tell Claude.*$/, ''))
       + row(b('close', 'Close'), reply && it && it.chat_live ? b('reply', `Tell ${it.chat} "${reply}"`, true) : '');
-    case 'stopped': return msg('sg-bad', 'Stopped', d.message) + row(b('close', 'Close'), it ? b('rerun', 'Run again', true) : '');
+    case 'stopped': return msg('sg-bad', 'Stopped', d.message) + (it ? row(fixBtn(it, true)) : '')
+      + row(b('close', 'Close'), it ? b('rerun', 'Run again') : '');
     case 'shell': return `<form data-f="command"><input class="sg-in" id="sg-in" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="command" placeholder="bash ~/.vaulto/…">`
       + `<div class="sg-row">${b('close', 'Close')}<button class="sg-btn go" type="submit">Run</button></div></form>`;
     case 'gone': return msg('', 'This terminal is closed') + row(b('back', 'Back to the list'));
@@ -344,6 +363,7 @@ async function runTap(a, btn){
     return;
   }
   const it = RUNITEM && RUNITEM.pane === RUN ? RUNITEM : null;
+  if (a === 'fix') return fix(it, RUN, btn);
   btn.disabled = true;
   if (a === 'interrupt'){ await answer({action: a}); btn.disabled = false; return; }
   if (a === 'close' || a === 'reply' || a === 'rerun'){

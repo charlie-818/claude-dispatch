@@ -128,7 +128,7 @@ def main():
         return 0
     st, d = call("/agent/sign", {
         "script": os.path.abspath(os.path.expanduser(o.script)), "title": o.title,
-        "detail": o.detail, "args": shlex.split(o.args), "check": shlex.split(o.check),
+        "dir": os.getcwd(), "detail": o.detail, "args": shlex.split(o.args), "check": shlex.split(o.check),
         "reply": o.reply, "after": when(o.after) if o.after else 0, "needs": [n.strip() for n in o.needs.split(",") if n.strip()]})
     if st != 200:
         die(d.get("error", st), 1)
