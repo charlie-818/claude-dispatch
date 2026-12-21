@@ -6494,7 +6494,7 @@ async def api_cmd(request):
 # which drops the pane onto Claude's own confirm prompt — a plain numbered menu
 # the phone already knows how to render.
 _REWIND_HEAD = "Restore the code and/or conversation"
-_REWIND_FOOT = "Enter to continue"
+_REWIND_FOOT = "enter to continue"          # matched in any case: 2.1.352 dropped the capital
 _REWIND_MORE = re.compile(r"^\s*[\u2191\u2193]\s*(\d+)\s+more\s+(above|below)")
 _REWIND_MAX = 120          # cap the harvest walk; long sessions stop at the oldest 120
 
@@ -6510,7 +6510,7 @@ def detect_rewind(text):
     start = next((i for i, l in enumerate(lines) if _REWIND_HEAD in l), None)
     if start is None:
         return None
-    end = next((i for i, l in enumerate(lines[start:], start) if _REWIND_FOOT in l), None)
+    end = next((i for i, l in enumerate(lines[start:], start) if _REWIND_FOOT in l.lower()), None)
     if end is None:
         return None
     above = below = 0

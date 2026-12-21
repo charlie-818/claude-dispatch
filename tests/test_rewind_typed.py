@@ -125,3 +125,16 @@ def test_nothing_is_typed_into_a_dialog(run):
     pane = Pane(dialog=True)
     draft, error = run(pane, "/clear")
     assert draft == "" and "esc" in error and pane.sent == []
+
+
+@pytest.mark.parametrize("foot", ["Enter to continue · Esc to cancel",
+                                  "↑/↓ to navigate · enter to continue · n to cancel"])
+def test_rewind_picker_is_read_whatever_the_case_of_its_footer(foot):
+    frame = srv.detect_rewind("\n".join([
+        RULE, "  Rewind", "",
+        "  Restore the code and/or conversation to the point before…", "",
+        "    /clear", "    No code changes", "",
+        "    Write the numbers 1 to 150", "    No code changes", "",
+        "  ❯ (current)", "", "  " + foot]))
+    assert [i["label"] for i in frame["items"]] == [
+        "/clear", "Write the numbers 1 to 150", "(current)"]
