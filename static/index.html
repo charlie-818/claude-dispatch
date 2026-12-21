@@ -1192,15 +1192,10 @@
   .yl.waiting .yl-act{color:var(--amber)}
   .yl.waiting .yl-act .verb{color:var(--red)}
 
-  /* the same rows in the sheet a stack opens; there the sheet names the repo, so
-     each row is named by what its chat has done */
+  /* the same rows in the sheet a stack opens */
   .repo-rows{margin:0 -14px}
   .repo-rows .yl{background:none}
   .repo-rows .yl:active{background:var(--panel3)}
-  /* the name took the summary's words, so what's next moves up beside the pin */
-  .repo-rows .yl-mid{position:relative}
-  .repo-rows .yl:has(.yl-need:not(:empty),.yl-act:not(:empty)) .yl-mid{margin-bottom:-19px}
-  .repo-rows .yl-need,.repo-rows .yl-act{padding-right:76px}
 
   /* The orchestrator: the one chat that manages the others. Its row is the same
      row, fixed above the yard and the list alike, and there before it is started. */
@@ -2980,7 +2975,7 @@ function fillRows(el, rows, inRepo){
   list.forEach(({r, t}, i) => {
     let n = have.get(r.uuid); have.delete(r.uuid);
     if (!n){ n = newRow(r.uuid); n.setAttribute('role', 'listitem'); }
-    paintRow(n, r, t, inRepo);
+    paintRow(n, r, t);
     if (el.children[i] !== n) el.insertBefore(n, el.children[i] || null);
   });
   have.forEach(n => n.remove());
@@ -2999,7 +2994,7 @@ function newRow(uuid){
     + `<span class="yl-pin" role="button" tabindex="0">${PIN_SVG}</span>`;
   return n;
 }
-function paintRow(n, r, t, inRepo){
+function paintRow(n, r, t){
     const st = stateOf(r);
     n.className = 'yl ' + st + (r.pinned ? ' pinned' : '');
     const pn = n.querySelector('.yl-pin');
@@ -3010,9 +3005,8 @@ function paintRow(n, r, t, inRepo){
     // fetched GIST is only the fallback until it does.
     const gs = GIST.get(r.uuid) || {};
     const g = r.gist || gs.g || '', s = n.querySelector('.yl-sum'), nm = n.querySelector('.yl-name');
-    const name = inRepo ? g || 'No summary yet' : r.name, sum = inRepo ? '' : g;
-    if (nm.textContent !== name) nm.textContent = name;
-    if (s.textContent !== sum) s.textContent = sum;
+    if (nm.textContent !== r.name) nm.textContent = r.name;
+    if (s.textContent !== g) s.textContent = g;
     // Mid-run the cached need is from before this turn — hide it until it's redescribed.
     const nd = st === 'working' ? '' : ('need' in r ? r.need : gs.n) || '', ne = n.querySelector('.yl-need');
     if (ne.textContent !== nd) ne.textContent = nd;
