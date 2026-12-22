@@ -5800,9 +5800,10 @@ async def _spawn_impl(request):
     released = []
     for cid in (body.get("integrations") or []):
         cred = vault.get_cred(cid)
-        if not cred:
+        secret = vault.secret_of(cred)      # live references resolve here, at spawn
+        if not secret:
             continue
-        lines.append(f'export {cred["env_var"]}={shlex.quote(cred["secret"])}')
+        lines.append(f'export {cred["env_var"]}={shlex.quote(secret)}')
         released.append((cid, cred))
     # Teach the agent the protocol so it knows it can ask for what it lacks. Only
     # in a scratch dir — never drop a CLAUDE.md into a real repo the owner picked.
@@ -5855,20 +5856,25 @@ _AGENT_NOTE = """\
 ## Getting credentials
 
 You don't hold service credentials by default. When you need one (GitHub, Vercel,
-a database URL, npm, a cloud key, …), ask the owner — it pings their phone:
+an API key, npm, a cloud key, …), run the command that needs it through
+`dispatch-auth run`, naming the exact env var it reads:
 
-    dispatch-auth request <service> [reason]
+    dispatch-auth run GITHUB_TOKEN -- gh pr list
+    dispatch-auth run R2_ACCESS_KEY_ID,R2_SECRET_ACCESS_KEY -- python3 upload.py
+    dispatch-auth run --env-file .env.dispatch -- npm run dev   # VAR=dispatch://VAR
 
-Name the exact env var when you know it (`R2_ACCESS_KEY_ID`, not `cloudflare`).
-That lets the owner approve in one tap. If a name covers several keys you get the
-list back; request each one you need.
+The first use pings the owner's phone and waits for approval. The key goes into
+that one command's environment only, and any echo of it in the output is masked,
+so it never enters this chat. A grant lasts 24 hours, then the owner is asked again.
+If a name covers several keys you get the list back; ask for each one you need.
 
-Once they approve it on their phone, load it just-in-time:
-
-    export GITHUB_TOKEN=$(dispatch-auth get github)     # blocks until approved
-
-`dispatch-auth list` shows what this pane already holds. Treat any secret you
-receive as sensitive: use it, but never write it into a file you might commit.
+Rules:
+- Never print a secret: no `echo $KEY`, `env`, `printenv`, `cat .env`, and no
+  `dispatch-auth get` on its own. If you must have a value in a variable, capture
+  it in the same command that uses it: `TOKEN=$(dispatch-auth get X) cmd`.
+- Never write a secret into a file, a commit, a log or a message. Put
+  `VAR=dispatch://VAR` in a `.env.dispatch` file instead and run with `--env-file`.
+- `dispatch-auth list` shows what this pane already holds.
 """
 
 

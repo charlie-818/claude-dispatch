@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Border sweep v2 — signature-based credential discovery for dispatch agents.
+"""Border sweep v3 — find every API key on this Mac that the vault lacks.
 
 The old version walked a fixed list of ~27 CLIs. That misses everything that
 isn't a CLI login — Resend, SendGrid, OpenAI, a raw DB URL in a project `.env`,
@@ -14,15 +14,36 @@ value). Anything secret-shaped but unrecognised → listed as UNKNOWN so you can
 label it. New providers get a real logo automatically (vault registry carries
 each one's domain; the UI paints the favicon).
 
-Owner-run (the harness blocks the daemon from reading local creds):
-    cd /Users/charliebc/claude-dispatch && .venv/bin/python3 sweep_auth.py
+v3 widens where it looks and narrows what it keeps:
 
-No secret VALUE is ever printed — only names, lengths, last-4, and file paths.
+  * Where: live env, shell profiles, every .env/.envrc/.dev.vars under $HOME (not
+    just two levels down), MCP server `env` blocks (Claude Code, Claude Desktop,
+    Cursor, Codex, Gemini, VS Code, opencode, any project .mcp.json), LaunchAgent
+    EnvironmentVariables, and the CLI logins.
+  * What: API keys and tokens only. The value rules follow gitleaks and
+    trufflehog. The buckets prune_vault.py removed stay out: wallet and private
+    keys, passwords, app/session secrets, public client vars, database URLs and
+    same-value duplicates under another name.
+  * Already included = same env var name, or same value under any name.
+
+Dry run by default; `--apply` registers. Files become live references (a pointer,
+resolved at grant time); a value seen only in this process's environment is
+stored encrypted, since the LaunchAgent daemon never sees an interactive shell.
+
+    cd ~/claude-dispatch && .venv/bin/python3 sweep_auth.py [--apply]
+
+No secret VALUE is ever printed: only names, lengths and file paths. Not even
+the last 4, since this output often lands in an AI chat.
 """
+import hashlib
+import json
 import os
+import plistlib
 import re
 import shutil
 import subprocess
+import sys
+import time
 from pathlib import Path
 
 import vault
@@ -52,8 +73,34 @@ def mask(v):
 SIGS = [
     ("resend",      r"^re_[A-Za-z0-9]{16,}$"),
     ("anthropic",   r"^sk-ant-[A-Za-z0-9_\-]{20,}$"),
-    ("openai",      r"^sk-(proj-)?[A-Za-z0-9_\-]{20,}$"),
+    ("openrouter",  r"^sk-or-v1-[a-f0-9]{64}$"),
+    ("openai",      r"^sk-(proj-|svcacct-|admin-)?[A-Za-z0-9_\-]{20,}$"),
     ("github",      r"^gh[pousr]_[A-Za-z0-9]{20,}$"),
+    ("github",      r"^github_pat_[A-Za-z0-9_]{50,}$"),
+    ("gitlab",      r"^glpat-[A-Za-z0-9_\-]{20,}$"),
+    ("xai",         r"^xai-[A-Za-z0-9]{40,}$"),
+    ("digitalocean", r"^do[opr]_v1_[a-f0-9]{64}$"),
+    ("npm",         r"^npm_[A-Za-z0-9]{36}$"),
+    ("pulumi",      r"^pul-[a-f0-9]{40}$"),
+    ("sentry",      r"^sntr[ysu]_[A-Za-z0-9_=+/\-]{20,}$"),
+    ("databricks",  r"^dapi[a-f0-9]{32}(-\d)?$"),
+    ("shopify",     r"^shp(at|ca|pa|ss)_[a-fA-F0-9]{32}$"),
+    ("mailgun",     r"^key-[a-f0-9]{32}$"),
+    ("supabase",    r"^(sbp_[a-f0-9]{40}|sb_secret_[A-Za-z0-9_\-]{20,})$"),
+    ("neon",        r"^napi_[a-z0-9]{60,}$"),
+    ("figma",       r"^figd_[A-Za-z0-9_\-]{30,}$"),
+    ("airtable",    r"^pat[A-Za-z0-9]{14}\.[a-f0-9]{64}$"),
+    ("postman",     r"^PMAK-[a-f0-9]{24}-[a-f0-9]{34}$"),
+    ("grafana",     r"^gl(sa|c)_[A-Za-z0-9_=+/\-]{30,}$"),
+    ("tailscale",   r"^tskey-[a-z]+-[A-Za-z0-9\-]{20,}$"),
+    ("pinecone",    r"^pcsk_[A-Za-z0-9_]{40,}$"),
+    ("langsmith",   r"^lsv2_(pt|sk)_[a-f0-9]{32}_[a-f0-9]{10}$"),
+    ("tavily",      r"^tvly-[A-Za-z0-9\-]{20,}$"),
+    ("firecrawl",   r"^fc-[a-f0-9]{32}$"),
+    ("cerebras",    r"^csk-[a-z0-9]{40,}$"),
+    ("fireworks",   r"^fw_[A-Za-z0-9]{20,}$"),
+    ("mapbox",      r"^sk\.eyJ[A-Za-z0-9_\-\.]{50,}$"),
+    ("telegram",    r"^\d{8,10}:AA[A-Za-z0-9_\-]{33}$"),
     ("stripe",      r"^(sk|rk|pk)_(live|test)_[A-Za-z0-9]{16,}$"),
     ("sendgrid",    r"^SG\.[A-Za-z0-9_\-]{16,}\.[A-Za-z0-9_\-]{16,}$"),
     ("slack",       r"^xox[baprs]-[A-Za-z0-9\-]{10,}$"),
@@ -99,6 +146,20 @@ NAME_HINTS = [(re.compile(r, re.I), p) for r, p in [
     (r"datadog|^DD_", "datadog"), (r"mongodb|mongo_atlas", "mongodb"),
     (r"posthog", "posthog"), (r"expo|^EAS_", "expo"), (r"firebase", "firebase"),
     (r"circleci", "circleci"), (r"npm", "npm"),
+    (r"pulumi", "pulumi"), (r"databricks", "databricks"), (r"shopify", "shopify"),
+    (r"figma", "figma"), (r"airtable", "airtable"), (r"postman", "postman"),
+    (r"grafana", "grafana"), (r"tailscale|^TS_AUTHKEY", "tailscale"),
+    (r"pinecone", "pinecone"), (r"langsmith|langchain", "langsmith"),
+    (r"tavily", "tavily"), (r"firecrawl", "firecrawl"), (r"cerebras", "cerebras"),
+    (r"fireworks", "fireworks"), (r"together", "together"), (r"deepseek", "deepseek"),
+    (r"^EXA_", "exa"), (r"^BRAVE", "brave"), (r"serpapi|^SERP_", "serpapi"),
+    (r"deepgram", "deepgram"), (r"assemblyai", "assemblyai"),
+    (r"browserbase", "browserbase"), (r"^E2B_", "e2b"), (r"^MODAL_", "modal"),
+    (r"^CLERK_", "clerk"), (r"algolia", "algolia"), (r"helius", "helius"),
+    (r"birdeye", "birdeye"), (r"^JUP(ITER)?_", "jupiter"), (r"hyperliquid", "hyperliquid"),
+    (r"^GEMINI_|^GOOGLE_AI_|^GOOGLE_GENERATIVE", "googleai"),
+    (r"^BLOB_READ_WRITE|^AI_GATEWAY", "vercel"), (r"mailtrap", "mailtrap"),
+    (r"^MASSIVE_", "massive"), (r"^TMDB_", "tmdb"),
 ]]
 
 # a value looks secret-shaped (for surfacing UNKNOWNs worth labelling)
@@ -222,23 +283,233 @@ def parse_kv(text):
         yield m.group(1), val
 
 
-def main():
+# ── v3: API-key policy ────────────────────────────────────────────────────────
+# What counts as an API key worth granting to an agent. Mirrors the buckets
+# prune_vault.py removed by hand, so a sweep never re-adds what was pruned.
+API_NAME = re.compile(r"(API[_-]?KEY|APIKEY|API[_-]?TOKEN|API[_-]?SECRET|API[_-]?PASSPHRASE|"
+                      r"ACCESS[_-]?TOKEN|AUTH[_-]?TOKEN|AUTHTOKEN|BOT[_-]?TOKEN|APP[_-]?TOKEN|"
+                      r"SECRET[_-]?ACCESS[_-]?KEY|ACCESS[_-]?KEY([_-]?ID)?|SECRET[_-]?KEY|"
+                      r"CLIENT[_-]?SECRET|_TOKEN$|^TOKEN_|_KEY$|_PAT$|_SECRET$)", re.I)
+DENY_NAME = re.compile(
+    r"(PRIVATE[_-]?KEY|_PK$|^PK_|MNEMONIC|SEED|PASSWORD|PASSWD|_PASS$|"
+    r"_ADDRESS$|_WALLET|^(NEXT_PUBLIC|VITE|REACT_APP|EXPO_PUBLIC|PUBLIC|GATSBY|NUXT_PUBLIC)_|"
+    r"SESSION|COOKIE|JWT|NEXTAUTH|^AUTH_SECRET$|CRON_SECRET|ENCRYPTION[_-]?KEY|"
+    r"SIGNING|_SALT$|_DSN$|DATABASE|_DB_|^DB_|POSTGRES|MYSQL|MONGO|REDIS_URL|"
+    r"_URL$|_URI$|_ENDPOINT$|_HOST$|_PORT$|ACCOUNT_ID$|CLIENT_ID$|PROJECT_ID$|APP_ID$|"
+    r"_ID$|_IDS$|PUBLISHABLE|PUBLIC_KEY|ANON_KEY|SITE_KEY|_OIDC_|WEBHOOK_URL|"
+    r"^(DISPATCH|CLAUDE|CLAUDECODE|CLAUDE_CODE|ITERM|TERM|TMUX|SSH|GPG|XPC|VSCODE|CURSOR_TRACE)_)",
+    re.I)
+# A name with no service in it (APP_TOKEN, SECRET_KEY, API_KEY) is the app's own
+# secret, and a webhook token is a shared secret: neither is a service API key.
+GENERIC_NAME = re.compile(r"^((APP|API|AUTH|ADMIN|INTERNAL|SERVER|SERVICE|MASTER|ACCESS|"
+                          r"SECRET|BEARER|SHARED|CLIENT|USER|PRIVATE)_)*"
+                          r"(TOKEN|KEY|SECRET|API_KEY|API_TOKEN|SECRET_KEY|ACCESS_TOKEN|"
+                          r"AUTH_TOKEN)S?$|WEBHOOK_(TOKEN|SECRET|KEY)", re.I)
+# key ids that pair with a secret (AWS_ACCESS_KEY_ID, ALPACA_API_KEY_ID) are kept
+ALLOW_ID = re.compile(r"(ACCESS[_-]?KEY[_-]?ID|API[_-]?KEY[_-]?ID)$", re.I)
+# Case-sensitive on purpose: base58 has no 0/O/I/l, which is what tells a Solana
+# secret key from any other long token.
+DENY_VALUE = re.compile(
+    r"^(0x[0-9a-fA-F]{64}$|0x[0-9a-fA-F]{40}$|-----BEGIN|AGE-SECRET-KEY-|"   # EVM key/addr
+    r"\[\s*\d+(\s*,\s*\d+){31,}\s*\]|[1-9A-HJ-NP-Za-km-z]{86,90}$|"      # Solana keys
+    r"pk_(live|test)_|pk\.eyJ|"                                        # public keys
+    r"\$\{?[A-Za-z_]|dispatch://|op://|vault:)")                       # references
+PLACEHOLDER = re.compile(
+    r"^((your|my|insert|replace|change|enter|put|add)[_\- ]|<|xxx|todo|placeholder|"
+    r"dummy|example|sample|changeme|redacted|none$|null$|true$|false$)|"
+    r"(x{6,}|\.{3}|_here|-here)", re.I)
+PROFILE_FILES = (".zshrc", ".zprofile", ".zshenv", ".bashrc", ".bash_profile",
+                 ".profile", ".env", ".envrc")
+ENV_FILE = re.compile(r"^(\.env(\..+)?|\.envrc|\.dev\.vars|.+\.env)$")
+ENV_FILE_SKIP = re.compile(r"(example|sample|template|defaults?|dist|schema|test)$", re.I)
+# directories never worth walking: caches, deps, VCS, OS data, our own records
+SKIP_DIRS = {"Library", "node_modules", ".git", ".venv", "venv", "env", "site-packages",
+             "__pycache__", ".cache", ".npm", ".pnpm-store", ".yarn", ".Trash", ".cargo",
+             ".rustup", ".gradle", ".m2", ".nvm", ".pyenv", ".rbenv", ".bun", ".deno",
+             "go", "Applications", "Pictures", "Music", "Movies", ".next", ".turbo",
+             ".vercel", ".netlify", "dist", "build", "out", "target", ".expo", "Pods",
+             "DerivedData", ".android", ".gradle", "flutter", ".pub-cache", ".docker",
+             ".orbstack", ".colima", ".lima", ".local", ".claude", ".codex", ".gemini",
+             ".cursor", ".vscode", ".copilot", ".playwright-mcp", ".gpb-secrets-quarantine",
+             "Dropbox", "Google Drive", "OneDrive", "iCloud Drive (Archive)"}
+MAX_DEPTH = 7
+# Config files whose `env` / `environment` blocks hand keys to MCP servers.
+MCP_JSON = ["~/.claude.json", "~/.claude/settings.json", "~/.claude/settings.local.json",
+            "~/.cursor/mcp.json", "~/.gemini/settings.json",
+            "~/Library/Application Support/Claude/claude_desktop_config.json",
+            "~/Library/Application Support/Code/User/mcp.json",
+            "~/Library/Application Support/Code/User/settings.json",
+            "~/.codeium/windsurf/mcp_config.json", "~/.config/opencode/opencode.json",
+            "~/.config/opencode/config.json"]
+MCP_TOML = ["~/.codex/config.toml"]
+
+
+def is_api_key(name, value):
+    """True when (name, value) is an API key or token the vault should hold."""
+    name = name or ""
+    if not value or not isinstance(value, str) or name in PRUNED:
+        return False
+    if DENY_NAME.search(name) and not ALLOW_ID.search(name):
+        return False
+    if GENERIC_NAME.search(name):
+        return False
+    v = value.strip()
+    if len(v) < 12 or len(v) > 2048 or " " in v or "\n" in v:
+        return False
+    if DENY_VALUE.match(v) or PLACEHOLDER.search(v) or len(set(v)) < 8:
+        return False                # keys, addresses, references, "sk-xxxx…", "aaaa…"
+    if v.startswith(("http://", "https://", "/", "~", "./")) or _CONN.match(v):
+        return False
+    if any(rx.match(v) for _, rx in SIGS):
+        return True
+    if not API_NAME.search(name):
+        return False
+    # a bare *_SECRET is an app secret unless a known service owns it
+    return not (re.search(r"_SECRET$", name, re.I) and not classify(name, v))
+
+
+def _pruned_names():
+    try:
+        import prune_vault
+        return set(prune_vault.REMOVE)
+    except Exception:
+        return set()
+
+
+PRUNED = _pruned_names()
+
+
+def _fp(value):
+    return hashlib.sha256(value.strip().encode()).hexdigest()
+
+
+CHEAP_KINDS = {"env", "dotenv", "file", "json", "json_user", "toml", "plist", "yaml",
+               "netrc", "npmrc", "cmd"}
+
+
+def vault_index():
+    """(names, value fingerprints) of what the vault already holds.
+
+    Values are resolved in memory only to compare fingerprints; remote kinds
+    (vercel_env, netlify_env) are skipped, so their names still dedupe.
+    """
+    names, fps, stale = set(), {}, {}
+    for cid, rec in vault.load_vault().items():
+        names.add(rec.get("env_var"))
+        src = rec.get("source")
+        if src and src.get("kind") not in CHEAP_KINDS:
+            continue
+        if src and src.get("path") and not os.path.exists(os.path.expanduser(src["path"])):
+            stale[rec.get("env_var")] = cid      # its file is gone: the key is unusable
+            continue
+        val = vault.secret_of(rec)
+        if val:
+            fps[_fp(val)] = rec.get("env_var")
+    return names, fps, stale
+
+
+def _walk_env_files(root):
+    """Every env-style file under `root`, pruning dependency and cache dirs."""
+    root = str(root)
+    base = root.rstrip("/").count("/")
+    for d, dirs, files in os.walk(root):
+        depth = d.count("/") - base
+        if ".claude" in dirs and d != root:      # project Claude settings carry `env` too
+            for fn in ("settings.json", "settings.local.json"):
+                if os.path.isfile(os.path.join(d, ".claude", fn)):
+                    yield Path(d) / ".claude" / fn
+        dirs[:] = [x for x in dirs if x not in SKIP_DIRS and not x.endswith(".app")
+                   and depth < MAX_DEPTH]
+        for fn in files:
+            if ENV_FILE.match(fn) and not ENV_FILE_SKIP.search(fn):
+                yield Path(d) / fn
+            elif fn == ".mcp.json":     # project MCP servers
+                yield Path(d) / fn
+
+
+def _env_blocks(node, path=()):
+    """Yield (key path, NAME, value) for every env/environment dict in a config."""
+    if isinstance(node, dict):
+        for k, v in node.items():
+            if k in ("env", "environment") and isinstance(v, dict):
+                for n, val in v.items():
+                    if isinstance(val, str):
+                        yield list(path) + [k, n], n, val
+            else:
+                yield from _env_blocks(v, path + (k,))
+    elif isinstance(node, list):
+        return                      # list indices would make brittle key paths
+
+
+def _load_struct(p):
+    if p.suffix == ".toml":
+        import tomllib
+        return tomllib.load(open(p, "rb")), "toml"
+    if p.suffix == ".plist":
+        return plistlib.load(open(p, "rb")), "plist"
+    return json.load(open(p)), "json"
+
+
+def _fish_kv(text):
+    for line in text.splitlines():
+        m = re.match(r"\s*set\s+(?:-[gxU]+\s+)+([A-Za-z_][A-Za-z0-9_]*)\s+(.+)$", line)
+        if m:
+            yield m.group(1), m.group(2).strip().strip("'\"")
+
+
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    apply = "--apply" in argv
     print("\n" + "=" * 72)
-    print("BORDER SWEEP v2 — signature-based credential discovery")
+    print(f"BORDER SWEEP v3 — API keys not yet in the vault  "
+          f"({'APPLY' if apply else 'dry run; --apply to register'})")
     print("=" * 72)
 
-    have_env = {(vault.get_cred(c) or {}).get("env_var")
-                for c in vault.load_vault()
-                if (vault.get_cred(c) or {}).get("source")}
+    names, fps, stale = vault_index()
+    print(f"  vault holds {len(names)} keys" + (f", {len(stale)} pointing at a missing file"
+                                                if stale else ""))
+    repairs = {}        # env_var -> (cid, new source, origin): repoint a stale record
 
-    # candidate registrations, keyed by env_var so we register each once
-    reg = {}          # env_var -> (provider, source, origin)
-    identified = []   # (provider, name, origin, masked)
+    cands = {}          # env_var -> {"prov","source"|"value","origin","fp","mtime"}
+    seen_fp = {}        # fp -> env_var already offered this run
+    skipped = {"same name": set(), "same value": set(), "name conflict": set()}
+    scanned = {"files": 0, "mcp": 0, "plists": 0}
 
-    def offer(provider, env_var, source, origin):
-        if env_var in have_env or env_var in reg:
+    def take(name, value, origin, source, mtime=0.0):
+        if not is_api_key(name, value):
             return
-        reg[env_var] = (provider, source, origin)
+        fp = _fp(value)
+        if name in stale and source:
+            if name not in repairs or mtime > repairs[name][3]:
+                repairs[name] = (stale[name], source, origin, mtime)
+            return
+        if name in names:
+            skipped["same name"].add(name)
+            return
+        if fp in fps:
+            skipped["same value"].add(f"{name} = {fps[fp]}")
+            return
+        if fp in seen_fp and seen_fp[fp] != name:
+            skipped["same value"].add(f"{name} = {seen_fp[fp]}")
+            return
+        prev = cands.get(name)
+        if prev:
+            if prev["fp"] != fp:
+                skipped["name conflict"].add(name)
+                if mtime <= prev["mtime"]:
+                    return              # keep the newest file's value
+            elif mtime <= prev["mtime"] or not source:
+                return
+        cands[name] = {"prov": classify(name, value) or "custom", "source": source,
+                       "value": None if source else value, "origin": origin,
+                       "fp": fp, "mtime": mtime}
+        seen_fp[fp] = name
+
+    def mt(p):
+        try:
+            return os.path.getmtime(p)
+        except OSError:
+            return 0.0
 
     # 1) CLI logins ------------------------------------------------------------
     cli_rows = []
@@ -246,144 +517,142 @@ def main():
         installed = have(cli)
         authed = cli_authed(probe, cli) if installed else False
         cli_rows.append((prov, cli, installed, authed))
-        if authed and source:
-            env_var = vault.PROVIDERS.get(prov, {}).get("env_var") or f"{prov.upper()}_TOKEN"
-            offer(prov, env_var, source, f"{cli} login")
+        if not (authed and source):
+            continue
+        env_var = vault.PROVIDERS.get(prov, {}).get("env_var") or f"{prov.upper()}_TOKEN"
+        if env_var in names or env_var in cands:
+            continue
+        val = vault.resolve_source(source)
+        if val and _fp(val) not in fps:
+            cands[env_var] = {"prov": prov, "source": source, "value": None,
+                              "origin": f"{cli} login", "fp": _fp(val), "mtime": time.time()}
 
-    dupes = []        # (env_var, origin) — same var seen again with a different source
-
-    def take(name, value, origin, source):
-        """Register any secret-shaped (name, value). Unknown provider → custom."""
-        if not looks_secret(name, value):
-            return
-        prov = classify(name, value) or "custom"
-        # env / dotenv resolve by the literal var name, so key on it; CLI-backed
-        # providers keep their canonical env var.
-        env_var = name
-        identified.append((prov, name, origin, mask(value)))
-        if env_var in have_env:
-            return
-        if env_var in reg:
-            dupes.append((env_var, origin))
-            return
-        reg[env_var] = (prov, source, origin)
-
-    # 2) live environment ------------------------------------------------------
-    for name, value in os.environ.items():
-        take(name, value, "env", {"kind": "env", "name": name})
-
-    # 3) shell profiles + top-level dotfiles -----------------------------------
-    for prof in (".zshrc", ".zprofile", ".zshenv", ".bashrc", ".bash_profile",
-                 ".profile", ".env", ".envrc", ".config/fish/config.fish"):
+    # 2) shell profiles --------------------------------------------------------
+    for prof in PROFILE_FILES:
         p = HOME / prof
-        if not p.exists():
+        if p.is_file():
+            try:
+                for n, v in parse_kv(p.read_text()):
+                    take(n, v, f"~/{prof}", {"kind": "dotenv", "path": str(p), "key": n}, mt(p))
+            except Exception:
+                pass
+    for p in [HOME / ".config/fish/config.fish", *(HOME / ".config/fish/conf.d").glob("*.fish")]:
+        if p.is_file():
+            try:
+                for n, v in _fish_kv(p.read_text()):
+                    take(n, v, f"~/{p.relative_to(HOME)}", None, mt(p))
+            except Exception:
+                pass
+
+    # 3) MCP server configs (global) -------------------------------------------
+    for raw in MCP_JSON + MCP_TOML:
+        p = Path(os.path.expanduser(raw))
+        if not p.is_file():
             continue
         try:
-            text = p.read_text()
+            data, kind = _load_struct(p)
         except Exception:
             continue
-        for name, value in parse_kv(text):
-            # read straight from the profile file at resolve time — more reliable
-            # than env (an interactive-only export may never reach the daemon).
-            take(name, value, prof, {"kind": "dotenv", "path": str(p), "key": name})
+        scanned["mcp"] += 1
+        for keys, n, v in _env_blocks(data):
+            take(n, v, f"{raw} ({keys[-3] if len(keys) >= 3 else 'env'})",
+                 {"kind": kind, "path": str(p), "keys": keys}, mt(p))
 
-    # 4) project .env files — now REGISTERED via the dotenv resolver ------------
-    roots = [HOME, HOME / "Documents", HOME / "Desktop", HOME / "code", HOME / "Code",
-             HOME / "projects", HOME / "Projects", HOME / "src", HOME / "dev",
-             HOME / "Developer", HOME / "repos", HOME / "git", HOME / "work"]
-    ENV_GLOBS = ("*/.env", "*/.env.local", "*/.env.*", "*/*/.env",
-                 "*/*/.env.local", "*/*/.env.*")
-    SKIP = (".venv", "node_modules", "/.git/", "site-packages", "dist/", "build/",
-            ".env.example", ".env.sample", ".env.template")
-    dotenvs = []
-    seen = set()
-    for root in roots:
-        if not root.exists():
+    # 4) LaunchAgent EnvironmentVariables -------------------------------------
+    for p in (HOME / "Library/LaunchAgents").glob("*.plist"):
+        try:
+            env = (plistlib.load(open(p, "rb")) or {}).get("EnvironmentVariables") or {}
+        except Exception:
             continue
-        for glb in ENV_GLOBS:
-            for f in root.glob(glb):
-                sf = str(f)
-                if f in seen or any(k in sf for k in SKIP):
-                    continue
-                seen.add(f)
-                try:
-                    kvs = list(parse_kv(f.read_text()))
-                except Exception:
-                    continue
-                hit_names = []
-                for name, value in kvs:
-                    if looks_secret(name, value):
-                        hit_names.append(name)
-                        take(name, value, f"…/{f.parent.name}/{f.name}",
-                             {"kind": "dotenv", "path": sf, "key": name})
-                if hit_names:
-                    dotenvs.append((sf, hit_names))
+        scanned["plists"] += 1
+        for n, v in env.items():
+            take(n, v, f"LaunchAgent {p.name}",
+                 {"kind": "plist", "path": str(p), "keys": ["EnvironmentVariables", n]}, mt(p))
+
+    # 5) every env file and project .mcp.json under $HOME ----------------------
+    env_files = []
+    for f in _walk_env_files(HOME):
+        scanned["files"] += 1
+        sf, m = str(f), mt(f)
+        short = "~/" + str(f.relative_to(HOME))
+        try:
+            if f.suffix == ".json":
+                for keys, n, v in _env_blocks(json.load(open(f))):
+                    take(n, v, short, {"kind": "json", "path": sf, "keys": keys}, m)
+                continue
+            kvs = list(parse_kv(f.read_text(errors="ignore")))
+        except Exception:
+            continue
+        hits = 0
+        for n, v in kvs:
+            if is_api_key(n, v):
+                hits += 1
+            take(n, v, short, {"kind": "dotenv", "path": sf, "key": n}, m)
+        if hits:
+            env_files.append((short, hits))
+
+    # 6) this process's environment last: only what no file explains ----------
+    for n, v in os.environ.items():
+        take(n, v, "process env", None, 0.0)
 
     # ── report ────────────────────────────────────────────────────────────────
+    print(f"  scanned {scanned['files']} env files, {scanned['mcp']} MCP configs, "
+          f"{scanned['plists']} LaunchAgents, {len(CLI_CATALOG)} CLI logins")
     print("\n── CLI LOGINS " + "─" * 57)
     for prov, cli, inst, authed in cli_rows:
-        tag = "✔ authed" if authed else ("· not logged in" if inst else "✗ absent")
-        print(f"  {tag:<16} {prov} ({cli})")
+        if inst:
+            print(f"  {'✔ authed' if authed else '· not logged in':<16} {prov} ({cli})")
 
-    known = sorted({(p, n, o, m) for p, n, o, m in identified if p != "custom"})
-    custom = sorted({(p, n, o, m) for p, n, o, m in identified if p == "custom"})
-    print(f"\n── IDENTIFIED KEYS — {len(known)} named " + "─" * 40)
-    if not known:
-        print("  none")
-    for prov, name, origin, m in known:
-        print(f"  {prov:<12} ${name:<28} [{origin}]  {m}")
+    print(f"\n── NEW API KEYS — {len(cands)} " + "─" * 50)
+    for n, c in sorted(cands.items(), key=lambda kv: (kv[1]["prov"], kv[0])):
+        how = "stored" if c["value"] else "live ref"
+        print(f"  {c['prov']:<13} {n:<38} {how:<8} [{c['origin']}]")
+    if repairs:
+        print(f"\n── REPAIR — {len(repairs)} vault keys whose file moved " + "─" * 30)
+        for n, (_cid, _src, origin, _m) in sorted(repairs.items()):
+            print(f"  ↻ {n:<38} now [{origin}]")
+    lost = sorted(set(stale) - set(repairs))
+    if lost:
+        print(f"\n── STALE — file gone, not found elsewhere: {', '.join(lost)}")
+    for what, rows in skipped.items():
+        if rows and what != "same name":
+            print(f"\n── skipped, {what} — {len(rows)} " + "─" * 30)
+            for r in sorted(rows):
+                print(f"  ~ {r}")
+    print(f"\n  skipped {len(skipped['same name'])} names the vault already has")
+    q = HOME / ".gpb-secrets-quarantine"
+    if q.exists():
+        print(f"  left alone: {q} (quarantined on purpose)")
 
-    if custom:
-        print(f"\n── UNRECOGNISED but secret-shaped — {len(custom)} (registered as custom) " + "─" * 6)
-        for _, name, origin, m in custom:
-            print(f"  ?  ${name:<28} [{origin}]  {m}")
-
-    if dupes:
-        print(f"\n── COLLISIONS — {len(dupes)} vars seen again elsewhere (only first registered) " + "─" * 2)
-        for env_var, origin in sorted(set(dupes)):
-            print(f"  ~  ${env_var:<28} also in [{origin}]")
-
-    if dotenvs:
-        print(f"\n── PROJECT .env FILES scanned — {len(dotenvs)} " + "─" * 33)
-        for path, names in sorted(dotenvs)[:60]:
-            print(f"  {path}  ({len(names)} secrets)")
-        if len(dotenvs) > 60:
-            print(f"  … +{len(dotenvs) - 60} more")
-
-    # keychain service labels of interest
-    rc, out, _ = sh(["security", "dump-keychain"], timeout=25)
-    if rc == 0 and out:
-        svcs = sorted(set(re.findall(r'"svce"<blob>="([^"]+)"', out)))
-        hits = [s for s in svcs if re.search(r"(token|api|oauth|secret|\.com|\.dev|\.io|cli)", s, re.I)]
-        if hits:
-            print("\n── KEYCHAIN services of interest (labels only) " + "─" * 22)
-            for s in hits[:80]:
-                print(f"  {s}")
-            if len(hits) > 80:
-                print(f"  … +{len(hits) - 80} more")
+    if not apply:
+        print("\nDry run. Re-run with --apply to register the keys above.\n")
+        return cands
 
     # ── register ──────────────────────────────────────────────────────────────
     print("\n" + "=" * 72)
-    print("REGISTERING live-references (pointers only, idempotent)")
-    print("=" * 72)
-    if not reg:
-        print("  nothing new — everything discovered is already in the vault.")
-    for env_var, (prov, source, origin) in sorted(reg.items()):
+    added = 0
+    for n, c in sorted(cands.items()):
+        prov = c["prov"]
         label = vault.PROVIDERS.get(prov, {}).get("label", prov)
         scopes = vault.PROVIDERS.get(prov, {}).get("scopes", [])
         try:
-            cid = vault.add_source_cred(prov, label, env_var, source, scopes)
-            print(f"  + {label:<16} {env_var:<26} via {origin:<12} -> {cid}")
+            if c["source"]:
+                vault.add_source_cred(prov, label, n, c["source"], scopes)
+            else:
+                vault.add_cred(prov, label, c["value"], n, scopes)
+            added += 1
         except Exception as e:
-            print(f"  ! {label:<16} {env_var:<26} FAILED: {type(e).__name__}: {e}")
-
-    print("\n── VAULT now holds " + "─" * 52)
-    for c in vault.list_creds():
-        print(f"  {c['provider']:<14} {c['env_var']:<26} live={c.get('live')}")
-
-    print("\nDone. Tell Claude — it restarts the daemon (loads new resolver + logos)")
-    print("and verifies one new tool resolves live. UNKNOWNs above: tell Claude the")
-    print("provider and it'll add a signature so the next sweep names them.\n")
+            print(f"  ! {n:<38} FAILED: {type(e).__name__}")
+    if repairs:
+        v = vault.load_vault()
+        for n, (cid, source, _o, _m) in repairs.items():
+            if cid in v:
+                v[cid]["source"] = source
+        vault.save_vault(v)
+    print(f"REGISTERED {added}, repaired {len(repairs)} — "
+          f"vault now holds {len(vault.load_vault())}.")
+    print("Restart the daemon so the phone shows them.\n")
+    return cands
 
 
 if __name__ == "__main__":

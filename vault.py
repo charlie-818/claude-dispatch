@@ -41,7 +41,10 @@ KC_SERVICE = "cc-dispatch-vault"
 KC_ACCOUNT = "datakey"
 
 REQUEST_TTL = 3600          # a pending request older than this is stale
-GRANT_TTL_DEFAULT = None    # grants don't expire unless the owner sets one
+# A grant is a lease, as in HashiCorp Vault / OpenBao: it runs out on its own
+# unless the owner set an expiry, so a forgotten pane does not hold a key forever.
+# Seconds; DISPATCH_GRANT_TTL=0 restores the old never-expiring grants.
+GRANT_TTL_DEFAULT = int(os.environ.get("DISPATCH_GRANT_TTL", str(24 * 3600))) or None
 
 
 # ── provider registry ───────────────────────────────────────────────────────
@@ -117,6 +120,41 @@ _EXTRA = {
     "mongodb":     ("MongoDB Atlas", "mongodb.com",        "MONGODB_API_KEY"),
     "posthog":     ("PostHog",       "posthog.com",        "POSTHOG_API_KEY"),
     "docker":      ("Docker Hub",    "docker.com",         "DOCKER_TOKEN"),
+    # added with sweep v3's gitleaks-derived fingerprints
+    "pulumi":      ("Pulumi",        "pulumi.com",         "PULUMI_ACCESS_TOKEN"),
+    "databricks":  ("Databricks",    "databricks.com",     "DATABRICKS_TOKEN"),
+    "shopify":     ("Shopify",       "shopify.com",        "SHOPIFY_ACCESS_TOKEN"),
+    "figma":       ("Figma",         "figma.com",          "FIGMA_ACCESS_TOKEN"),
+    "airtable":    ("Airtable",      "airtable.com",       "AIRTABLE_API_KEY"),
+    "postman":     ("Postman",       "postman.com",        "POSTMAN_API_KEY"),
+    "grafana":     ("Grafana",       "grafana.com",        "GRAFANA_API_KEY"),
+    "tailscale":   ("Tailscale",     "tailscale.com",      "TS_AUTHKEY"),
+    "pinecone":    ("Pinecone",      "pinecone.io",        "PINECONE_API_KEY"),
+    "langsmith":   ("LangSmith",     "smith.langchain.com","LANGSMITH_API_KEY"),
+    "tavily":      ("Tavily",        "tavily.com",         "TAVILY_API_KEY"),
+    "firecrawl":   ("Firecrawl",     "firecrawl.dev",      "FIRECRAWL_API_KEY"),
+    "cerebras":    ("Cerebras",      "cerebras.ai",        "CEREBRAS_API_KEY"),
+    "fireworks":   ("Fireworks AI",  "fireworks.ai",       "FIREWORKS_API_KEY"),
+    "together":    ("Together AI",   "together.ai",        "TOGETHER_API_KEY"),
+    "deepseek":    ("DeepSeek",      "deepseek.com",       "DEEPSEEK_API_KEY"),
+    "exa":         ("Exa",           "exa.ai",             "EXA_API_KEY"),
+    "brave":       ("Brave Search",  "brave.com",          "BRAVE_API_KEY"),
+    "serpapi":     ("SerpApi",       "serpapi.com",        "SERPAPI_API_KEY"),
+    "deepgram":    ("Deepgram",      "deepgram.com",       "DEEPGRAM_API_KEY"),
+    "assemblyai":  ("AssemblyAI",    "assemblyai.com",     "ASSEMBLYAI_API_KEY"),
+    "browserbase": ("Browserbase",   "browserbase.com",    "BROWSERBASE_API_KEY"),
+    "e2b":         ("E2B",           "e2b.dev",            "E2B_API_KEY"),
+    "modal":       ("Modal",         "modal.com",          "MODAL_TOKEN_SECRET"),
+    "clerk":       ("Clerk",         "clerk.com",          "CLERK_SECRET_KEY"),
+    "algolia":     ("Algolia",       "algolia.com",        "ALGOLIA_API_KEY"),
+    "helius":      ("Helius",        "helius.dev",         "HELIUS_API_KEY"),
+    "birdeye":     ("Birdeye",       "birdeye.so",         "BIRDEYE_API_KEY"),
+    "jupiter":     ("Jupiter",       "jup.ag",             "JUPITER_API_KEY"),
+    "hyperliquid": ("Hyperliquid",   "hyperliquid.xyz",    "HYPERLIQUID_API_KEY"),
+    "googleai":    ("Google AI",     "ai.google.dev",      "GEMINI_API_KEY"),
+    "mailtrap":    ("Mailtrap",      "mailtrap.io",        "MAILTRAP_API_TOKEN"),
+    "massive":     ("Massive",       "massive.com",        "MASSIVE_API_KEY"),
+    "tmdb":        ("TMDB",          "themoviedb.org",     "TMDB_TOKEN"),
 }
 for _p, (_lbl, _dom, _env) in _EXTRA.items():
     PROVIDERS.setdefault(_p, {"label": _lbl, "color": "#2b3140", "domain": _dom,
@@ -291,11 +329,22 @@ def resolve_source(source):
         if kind == "cmd":
             r = subprocess.run(source["argv"], capture_output=True, text=True, timeout=15)
             return (r.stdout.strip() or None) if r.returncode == 0 else None
-        if kind == "json":
-            d = json.load(open(os.path.expanduser(source["path"])))
+        if kind in ("json", "toml", "plist"):
+            # a value at a nested key path inside a structured config file:
+            # MCP server env blocks (~/.claude.json, .mcp.json, ~/.codex/config.toml)
+            # and LaunchAgent EnvironmentVariables (plist) all read this way.
+            p = os.path.expanduser(source["path"])
+            if kind == "json":
+                d = json.load(open(p))
+            elif kind == "toml":
+                import tomllib
+                d = tomllib.load(open(p, "rb"))
+            else:
+                import plistlib
+                d = plistlib.load(open(p, "rb"))
             for k in source.get("keys", []):
                 d = d[k]
-            return d or None
+            return (d if isinstance(d, str) else None) or None
         if kind == "json_user":
             d = json.load(open(os.path.expanduser(source["path"])))
             for u in (d.get("users") or {}).values():
@@ -604,8 +653,15 @@ def add_grant(uuid, cred_id, scopes=None, expires=None, service=None):
 
     Keeping it ties the grant to that ask: whatever the owner approved is what
     the agent gets under that name, even if the credential is labelled otherwise.
+    With no `expires` the grant is a lease of GRANT_TTL_DEFAULT seconds.
     """
     g = load_grants()
+    now = time.time()
+    # Expired grants are dead weight: drop them whenever a new one is written.
+    g["grants"] = {k: gr for k, gr in g["grants"].items()
+                   if not (gr.get("expires") and now > _epoch(gr["expires"]))}
+    if not expires and GRANT_TTL_DEFAULT:
+        expires = now + GRANT_TTL_DEFAULT
     gid = _id()
     g["grants"][gid] = {"uuid": uuid, "cred_id": cred_id, "scopes": scopes or [],
                         "granted_at": time.time(), "expires": expires,
@@ -618,10 +674,13 @@ def list_grants():
     """Grants joined with their credential's public shape — for the phone UI."""
     v = load_vault()
     out = []
+    now = time.time()
     for gid, gr in load_grants()["grants"].items():
         cred = v.get(gr["cred_id"])
         if not cred:
             continue
+        if gr.get("expires") and now > _epoch(gr["expires"]):
+            continue                            # lease ran out; not held any more
         out.append({"id": gid, "uuid": gr["uuid"], "cred_id": gr["cred_id"],
                     "provider": cred["provider"], "label": cred["label"],
                     "env_var": cred["env_var"], "last4": cred["last4"],
