@@ -636,6 +636,7 @@
   .bga-prow{display:flex;align-items:baseline;justify-content:space-between;gap:10px;
     font:12px var(--ui);color:var(--fg2)}
   .bga-prow b{font-weight:600;color:var(--fg)}
+  .bga-pmeta{font:11px var(--mono);color:var(--dim);font-variant-numeric:tabular-nums}
   .bga-bar{height:4px;border-radius:2px;background:var(--line2);overflow:hidden}
   .bga-bar i{display:block;height:100%;background:var(--blue);border-radius:2px;
     transition:width .3s}
@@ -3791,21 +3792,21 @@ async function openBgAgent(id, agent){
     const total = log.total || 0, done = log.done || 0;
     const stepTxt = log.step || log.phase || 'Working';
     const eta = log.eta || {};
-    let progVal, barPct;
-    if (total){ progVal = `${done} of ${total}`; barPct = total ? (done / total) * 100 : 0; }
-    else {
-      const elapsed = bgaElapsed(log.dur_ms, true);
-      progVal = eta.p50 ? `${elapsed} in · typically ${bgaMinRange(eta.p50, eta.p90)}` : `${elapsed} in`;
-      barPct = eta.p90 ? Math.min(100, ((log.dur_ms || 0) / 1000 / eta.p90) * 100) : 0;
-    }
+    // Three quiet lines: what it's doing, the bar, then "3:34 · 2 of 5" on the
+    // left and the one ETA on the right. bgaElapsed returns markup (a live
+    // clock span) and is already escaped, so it is never passed through esc().
+    const elapsed = bgaElapsed(log.dur_ms, true);
+    const left = total ? `${elapsed} · ${done} of ${total}` : elapsed;
+    const barPct = total ? (done / total) * 100
+      : eta.p90 ? ((log.dur_ms || 0) / 1000 / eta.p90) * 100 : 0;
     let etaTxt = '';
-    if (eta.basis === 'steps' && eta.sec != null) etaTxt = `~${bgaMinLabel(eta.sec)} left`;
-    else if (eta.basis === 'typical'){
-      etaTxt = eta.sec == null ? 'longer than usual' : `~${bgaMinLabel(eta.sec)} left (typical)`;
-    }
-    prog.innerHTML = `<div class="bga-prow"><span>${esc(stepTxt)}</span></div>`
+    if (eta.sec != null && (eta.basis === 'steps' || eta.basis === 'typical'))
+      etaTxt = `~${bgaMinLabel(eta.sec)} left`;
+    else if (eta.basis === 'typical' && eta.p50)
+      etaTxt = `usually ${bgaMinRange(eta.p50, eta.p90)}`;
+    prog.innerHTML = `<div class="bga-prow"><b>${esc(stepTxt)}</b></div>`
       + `<div class="bga-bar"><i style="width:${Math.max(0, Math.min(100, barPct)).toFixed(0)}%"></i></div>`
-      + `<div class="bga-prow"><span>${esc(progVal)}</span>${etaTxt ? `<b>${esc(etaTxt)}</b>` : ''}</div>`;
+      + `<div class="bga-prow bga-pmeta"><span>${left}</span>${etaTxt ? `<span>${esc(etaTxt)}</span>` : ''}</div>`;
     if (tasks.length){
       const check = el('div', 'bga-check');
       const tog = el('button', 'bga-check-tog');
