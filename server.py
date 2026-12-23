@@ -3208,6 +3208,224 @@ def _bga_notes(path):
     return st["ids"]
 
 
+def _bga_task_apply(st, name, tin, tool_id, ts):
+    """Mutate st["tasks"]/st["task_order"] for one TaskCreate/TaskUpdate/
+    TodoWrite tool_use. TaskCreate's real id only shows up later on its
+    tool_result (toolUseResult.task.id) — _bga_scan renames the placeholder
+    once that lands; until then it's keyed by creation order."""
+    if name == "TaskCreate":
+        tid = str(st["next_id"]); st["next_id"] += 1
+        st["tasks"][tid] = {"s": tin.get("subject") or "",
+                             "a": tin.get("activeForm") or "",
+                             "st": "pending", "ts_started": None, "ts_done": None}
+        st["task_order"].append(tid)
+        if tool_id:
+            st["task_pending"][tool_id] = tid
+    elif name == "TaskUpdate":
+        tid = str(tin.get("taskId") or "")
+        if not tid:
+            return
+        status = tin.get("status")
+        task = st["tasks"].get(tid)
+        if status == "deleted":
+            if task is not None:
+                del st["tasks"][tid]
+                try:
+                    st["task_order"].remove(tid)
+                except ValueError:
+                    pass
+            return
+        if task is None:
+            task = {"s": "", "a": "", "st": "pending",
+                     "ts_started": None, "ts_done": None}
+            st["tasks"][tid] = task
+            st["task_order"].append(tid)
+        if tin.get("subject") is not None:
+            task["s"] = tin["subject"]
+        if tin.get("activeForm") is not None:
+            task["a"] = tin["activeForm"]
+        if status:
+            if status == "in_progress" and task["ts_started"] is None:
+                task["ts_started"] = _parse_ts(ts)
+            if status == "completed":
+                task["ts_done"] = _parse_ts(ts)
+            task["st"] = status
+    elif name == "TodoWrite":
+        todos = tin.get("todos")
+        if not isinstance(todos, list):
+            return
+        st["tasks"] = {}
+        st["task_order"] = []
+        now_ts = _parse_ts(ts)
+        for i, td in enumerate(todos):
+            if not isinstance(td, dict):
+                continue
+            tid = str(i + 1)
+            status = td.get("status") or "pending"
+            st["tasks"][tid] = {
+                "s": td.get("content") or "", "a": td.get("activeForm") or "",
+                "st": status,
+                "ts_started": now_ts if status == "in_progress" else None,
+                "ts_done": now_ts if status == "completed" else None,
+            }
+            st["task_order"].append(tid)
+
+
+def _bga_checklist(st):
+    """(tasks, step, done, total) — tasks in creation order (deleted ones
+    already gone), step is the in_progress task's activeForm/subject."""
+    tasks = [st["tasks"][t] for t in st["task_order"] if t in st["tasks"]]
+    total = len(tasks)
+    done = sum(1 for t in tasks if t["st"] == "completed")
+    step = ""
+    for t in tasks:
+        if t["st"] == "in_progress":
+            step = t["a"] or t["s"]
+            break
+    return tasks, step, done, total
+
+
+_BGA_PHASE_TEST_RE = re.compile(r"\b(test|pytest|npm test|build|lint)\b", re.I)
+
+
+def _bga_phase(events):
+    """A one-word-ish label for what a running agent is doing right now,
+    guessed from the most recent of its last ~8 tool calls."""
+    tools = [e for e in events if e["k"] == "tool"][-8:]
+    if not tools:
+        return ""
+    e = tools[-1]
+    n = e.get("n") or ""
+    if n in ("Read", "Grep", "Glob", "WebFetch", "WebSearch"):
+        return "Researching"
+    if n in ("Edit", "Write", "NotebookEdit"):
+        return "Editing"
+    if n == "Bash":
+        return "Testing" if _BGA_PHASE_TEST_RE.search(e.get("a") or "") else "Running commands"
+    if n in ("Agent", "Task"):
+        return "Delegating"
+    return ""
+
+
+_BGA_TYPICAL_FILE = os.path.expanduser("~/.claude/dispatch-bga-typical.json")
+_BGA_TYPICAL_CACHE = {}    # agent_type -> {"p50","p90","n"}
+_BGA_TYPICAL_BUILT_AT = 0
+_BGA_TYPICAL_BUILDING = False
+
+
+def _bga_typical_build():
+    global _BGA_TYPICAL_CACHE, _BGA_TYPICAL_BUILT_AT
+    now = time.time()
+    durations = {}
+    for meta_path in glob.glob(
+            os.path.expanduser("~/.claude/projects/*/*/subagents/agent-*.meta.json")):
+        try:
+            meta = json.load(open(meta_path))
+        except Exception:
+            continue
+        atype = meta.get("agentType") or ""
+        if not atype:
+            continue
+        jsonl_path = meta_path[:-len(".meta.json")] + ".jsonl"
+        try:
+            mtime = os.path.getmtime(jsonl_path)
+        except OSError:
+            continue
+        if now - mtime < 1800:
+            continue
+        start_ts = None
+        try:
+            with open(jsonl_path, "rb") as fh:
+                head = fh.read(8192)
+        except OSError:
+            continue
+        for line in head.decode("utf-8", "ignore").splitlines():
+            m = re.search(r'"timestamp":"([^"]*)"', line)
+            if m:
+                start_ts = _parse_ts(m.group(1))
+                break
+        if not start_ts:
+            continue
+        dur = mtime - start_ts
+        if dur < 3 or dur > 6 * 3600:
+            continue
+        durations.setdefault(atype, []).append(dur)
+    result = {}
+    for atype, durs in durations.items():
+        if len(durs) < 5:
+            continue
+        durs.sort()
+        def pct(p, durs=durs):
+            return durs[min(len(durs) - 1, int(len(durs) * p))]
+        result[atype] = {"p50": pct(0.5), "p90": pct(0.9), "n": len(durs)}
+    _BGA_TYPICAL_CACHE = result
+    _BGA_TYPICAL_BUILT_AT = now
+    try:
+        with open(_BGA_TYPICAL_FILE, "w") as fh:
+            json.dump({"built_at": now, "data": result}, fh)
+    except OSError:
+        pass
+
+
+def _bga_typical(agent_type):
+    """(p50_sec, p90_sec, n) for past finished subagents of this type, built
+    from ~/.claude/projects/*/*/subagents/agent-*.meta.json across every
+    project, at most once an hour in a background thread. Returns None
+    until there are at least 5 samples — never blocks a request."""
+    global _BGA_TYPICAL_BUILT_AT, _BGA_TYPICAL_BUILDING
+    if not _BGA_TYPICAL_CACHE and not _BGA_TYPICAL_BUILT_AT:
+        try:
+            with open(_BGA_TYPICAL_FILE) as fh:
+                saved = json.load(fh)
+            _BGA_TYPICAL_CACHE.update(saved.get("data") or {})
+            _BGA_TYPICAL_BUILT_AT = saved.get("built_at") or 0
+        except Exception:
+            pass
+    if time.time() - _BGA_TYPICAL_BUILT_AT > 3600 and not _BGA_TYPICAL_BUILDING:
+        _BGA_TYPICAL_BUILDING = True
+        import threading
+
+        def _run():
+            global _BGA_TYPICAL_BUILDING
+            try:
+                _bga_typical_build()
+            finally:
+                _BGA_TYPICAL_BUILDING = False
+        threading.Thread(target=_run, daemon=True).start()
+    ent = _BGA_TYPICAL_CACHE.get(agent_type or "")
+    if not ent or ent.get("n", 0) < 5:
+        return None
+    return ent["p50"], ent["p90"], ent["n"]
+
+
+def _bga_eta(started, now, tasks, done, total, agent_type):
+    """{"sec","basis","p50","p90"} per the step/typical rule, or all-None
+    fields when nothing is known yet."""
+    elapsed = max(0.0, now - (started if started is not None else now))
+    if total >= 2 and done >= 1:
+        ema = None
+        prev_ts = started
+        for t in tasks:
+            if t["st"] != "completed" or not t["ts_done"]:
+                continue
+            gap = t["ts_done"] - (prev_ts if prev_ts is not None else t["ts_done"])
+            ema = gap if ema is None else (0.3 * gap + 0.7 * ema)
+            prev_ts = t["ts_done"]
+        remaining = max(0, total - done)
+        if ema and ema > 0:
+            return {"sec": int(ema * remaining), "basis": "steps",
+                    "p50": None, "p90": None}
+    typ = _bga_typical(agent_type)
+    if typ:
+        p50, p90, _n = typ
+        if elapsed > p90:
+            return {"sec": None, "basis": "typical", "p50": p50, "p90": p90}
+        remaining = p90 - elapsed if elapsed > p50 else p50 - elapsed
+        return {"sec": int(max(0, remaining)), "basis": "typical",
+                "p50": p50, "p90": p90}
+    return {"sec": None, "basis": None, "p50": None, "p90": None}
+
+
 def _bga_scan(path):
     """Incremental parse of one agent transcript: the prompt it was launched
     with, its start time, and a flat, capped list of events (text/tool/msg)
@@ -3219,10 +3437,12 @@ def _bga_scan(path):
         size = os.path.getsize(path)
     except OSError:
         return st or {"prompt": "", "started": None, "model": "", "events": [],
-                      "tool_idx": {}, "msg_usage": {}, "msg_order": []}
+                      "tool_idx": {}, "msg_usage": {}, "msg_order": [],
+                      "tasks": {}, "task_order": [], "task_pending": {}, "next_id": 1}
     if st is None or size < st["off"]:
         st = {"off": 0, "prompt": "", "started": None, "model": "",
-              "events": [], "tool_idx": {}, "msg_usage": {}, "msg_order": []}
+              "events": [], "tool_idx": {}, "msg_usage": {}, "msg_order": [],
+              "tasks": {}, "task_order": [], "task_pending": {}, "next_id": 1}
     if size > st["off"]:
         try:
             with open(path, "rb") as fh:
@@ -3267,28 +3487,43 @@ def _bga_scan(path):
                             st["events"].append(
                                 {"k": "text", "t": (b.get("text") or "")[:800]})
                         elif kind == "tool_use":
+                            name = b.get("name") or ""
+                            tin = b.get("input") or {}
                             st["events"].append({
-                                "k": "tool", "n": b.get("name") or "",
-                                "a": _short_action(b.get("name") or "",
-                                                    b.get("input") or {}),
+                                "k": "tool", "n": name,
+                                "a": _short_action(name, tin),
                                 "ts": o.get("timestamp"), "ok": None, "o": ""})
                             tid = b.get("id")
                             if tid:
                                 st["tool_idx"][tid] = len(st["events"]) - 1
+                            _bga_task_apply(st, name, tin, tid, o.get("timestamp"))
                 elif typ == "user":
                     if isinstance(content, str):
                         if content.strip():
                             st["events"].append({"k": "msg", "t": content[:400]})
                     elif isinstance(content, list):
+                        tres = o.get("toolUseResult") or {}
                         for item in content:
                             if not (isinstance(item, dict)
                                      and item.get("type") == "tool_result"):
                                 continue
-                            idx = st["tool_idx"].get(item.get("tool_use_id"))
+                            tuid = item.get("tool_use_id")
+                            idx = st["tool_idx"].get(tuid)
                             if idx is not None and idx < len(st["events"]):
                                 ev = st["events"][idx]
                                 ev["ok"] = not item.get("is_error")
                                 ev["o"] = _content_text(item.get("content"))[:240]
+                            pend = st["task_pending"].pop(tuid, None)
+                            if pend is not None:
+                                real_id = str((tres.get("task") or {}).get("id") or "")
+                                if real_id and real_id != pend and pend in st["tasks"]:
+                                    task = st["tasks"].pop(pend)
+                                    st["tasks"][real_id] = task
+                                    try:
+                                        i = st["task_order"].index(pend)
+                                        st["task_order"][i] = real_id
+                                    except ValueError:
+                                        pass
             if len(st["events"]) > 2000:
                 drop = len(st["events"]) - 2000
                 st["events"] = st["events"][drop:]
@@ -3416,12 +3651,14 @@ async def api_bga(request):
                 if e["k"] == "tool":
                     action = f"{e['n']} {e['a']}".strip()
                     break
+        _tasks, step, done, total = _bga_checklist(st)
         rows.append({
             "id": agent_id, "type": meta.get("agentType") or "",
             "desc": meta.get("description") or "", "status": status,
             "started": st.get("started"), "mtime": mtime,
             "depth": meta.get("spawnDepth"), "action": action,
             "tokens": tokens, "tools": tools, "dur_ms": dur_ms,
+            "done": done, "total": total, "step": step,
         })
     rows.sort(key=lambda a: a["mtime"], reverse=True)
     return web.json_response({"agents": rows[:15]})
@@ -3472,6 +3709,15 @@ async def api_bga_log(request):
         if not result:
             result = next((e["t"] for e in reversed(events) if e["k"] in ("text", "msg")), "")
         result = (result or "")[:6000]
+    tasks, step, done, total = _bga_checklist(st)
+    eta = {"sec": None, "basis": None, "p50": None, "p90": None}
+    phase = ""
+    if status == "running":
+        if not step:
+            step = _bga_phase(events)
+        phase = _bga_phase(events)
+        eta = _bga_eta(st.get("started"), now, tasks, done, total,
+                       meta.get("agentType") or "")
     return web.json_response({
         "id": agent_id, "type": meta.get("agentType") or "",
         "desc": meta.get("description") or "", "status": status,
@@ -3479,6 +3725,8 @@ async def api_bga_log(request):
         "prompt": st.get("prompt") or "", "started": st.get("started"),
         "mtime": mtime, "tokens": tokens, "tools": tools, "dur_ms": dur_ms,
         "from": frm, "events": events[frm:], "stable": stable, "result": result,
+        "tasks": [{"s": t["s"], "a": t["a"], "st": t["st"]} for t in tasks],
+        "step": step, "done": done, "total": total, "eta": eta, "phase": phase,
     })
 
 

@@ -630,6 +630,27 @@
   .bga-trow.err .bga-tm{color:var(--red)}
   .bga-say{font:13px/1.5 var(--ui);color:var(--fg2);padding:9px 0;white-space:pre-wrap;
     overflow-wrap:anywhere;border-bottom:1px solid var(--line)}
+  /* progress/ETA strip, under the hero while an agent is running */
+  .bga-prog{display:flex;flex-direction:column;gap:6px;margin-top:2px;
+    padding-top:9px;border-top:1px solid var(--line2)}
+  .bga-prow{display:flex;align-items:baseline;justify-content:space-between;gap:10px;
+    font:12px var(--ui);color:var(--fg2)}
+  .bga-prow b{font-weight:600;color:var(--fg)}
+  .bga-bar{height:4px;border-radius:2px;background:var(--line2);overflow:hidden}
+  .bga-bar i{display:block;height:100%;background:var(--blue);border-radius:2px;
+    transition:width .3s}
+  .bga-check{margin-top:9px}
+  .bga-check-tog{display:flex;align-items:center;gap:6px;background:none;border:0;
+    padding:0;font:600 11px var(--ui);color:var(--dim);cursor:pointer}
+  .bga-check-tog .s-chev{transition:transform .15s}
+  .bga-check-tog[aria-expanded="true"] .s-chev{transform:rotate(90deg)}
+  .bga-check-list{display:flex;flex-direction:column;gap:5px;margin-top:8px}
+  .bga-check-row{display:flex;align-items:baseline;gap:7px;font:12px/1.4 var(--ui);
+    color:var(--fg2)}
+  .bga-check-row .m{flex:none;width:13px;text-align:center}
+  .bga-check-row.done{color:var(--dim)}
+  .bga-check-row.done .m{color:var(--green)}
+  .bga-check-row.active .m{color:var(--blue)}
 
   /* One compact row, collapsed behind the header toggle. It hangs off a
      zero-height dock so it floats OVER the terminal instead of pushing it down.
@@ -3653,8 +3674,9 @@ function paintBgaList(agents){
       row.innerHTML = `<span class="bga-desc">${esc(a.desc || a.type || '')}</span>`
         + `<span class="bga-meta2"><span class="bga-dot ${bgaDotCls(a.status)}"></span>`
         + `<span>${esc(a.type || '')} · ${esc(a.status || '')} · ${bgaElapsed(a.dur_ms, a.status === 'running')}</span></span>`
-        + (a.status === 'running' && a.action
-            ? `<span class="bga-action">${esc(a.action)}</span>` : '');
+        + (a.status === 'running' && (a.action || a.step)
+            ? `<span class="bga-action">${esc(a.action || a.step)}${
+                a.total ? ` · ${a.done}/${a.total}` : ''}</span>` : '');
       row.onclick = () => openBgAgent(a.id, a);
       body.appendChild(row);
     });
@@ -3674,6 +3696,16 @@ function bgaElapsed(ms, running){
   return `<span class="bga-el" data-ms="${+ms || 0}" data-at="${performance.now()}">${txt}</span>`;
 }
 let bgaClock = null;
+
+/* honest, round-number phrasing for an ETA/typical-duration estimate */
+function bgaMinLabel(sec){
+  if (sec < 90) return `${Math.max(1, Math.round(sec))}s`;
+  return `${Math.round(sec / 60)} min`;
+}
+function bgaMinRange(p50, p90){
+  const a = Math.max(1, Math.round(p50 / 60)), b = Math.max(a, Math.round(p90 / 60));
+  return a === b ? `${a} min` : `${a}\u2013${b} min`;
+}
 
 /* tool name → category, for the summary chips / activity strip / files lists */
 function bgaCat(n){
@@ -3748,8 +3780,54 @@ async function openBgAgent(id, agent){
   const hero = el('div', 'bga-hero');
   const title = el('div', 'bga-title', esc((agent && (agent.desc || agent.type)) || 'Background agent'));
   const stat = el('div', 'bga-stat');
-  hero.append(title, stat);
+  const prog = el('div', 'bga-prog');
+  hero.append(title, stat, prog);
   wrap.appendChild(hero);
+
+  let checkOpen = false;
+  function renderProgress(){
+    if (!log || log.status !== 'running'){ prog.hidden = true; return; }
+    const tasks = log.tasks || [];
+    const total = log.total || 0, done = log.done || 0;
+    const stepTxt = log.step || log.phase || 'Working';
+    const eta = log.eta || {};
+    let progVal, barPct;
+    if (total){ progVal = `${done} of ${total}`; barPct = total ? (done / total) * 100 : 0; }
+    else {
+      const elapsed = bgaElapsed(log.dur_ms, true);
+      progVal = eta.p50 ? `${elapsed} in · typically ${bgaMinRange(eta.p50, eta.p90)}` : `${elapsed} in`;
+      barPct = eta.p90 ? Math.min(100, ((log.dur_ms || 0) / 1000 / eta.p90) * 100) : 0;
+    }
+    let etaTxt = '';
+    if (eta.basis === 'steps' && eta.sec != null) etaTxt = `~${bgaMinLabel(eta.sec)} left`;
+    else if (eta.basis === 'typical'){
+      etaTxt = eta.sec == null ? 'longer than usual' : `~${bgaMinLabel(eta.sec)} left (typical)`;
+    }
+    prog.innerHTML = `<div class="bga-prow"><span>${esc(stepTxt)}</span></div>`
+      + `<div class="bga-bar"><i style="width:${Math.max(0, Math.min(100, barPct)).toFixed(0)}%"></i></div>`
+      + `<div class="bga-prow"><span>${esc(progVal)}</span>${etaTxt ? `<b>${esc(etaTxt)}</b>` : ''}</div>`;
+    if (tasks.length){
+      const check = el('div', 'bga-check');
+      const tog = el('button', 'bga-check-tog');
+      tog.type = 'button'; tog.setAttribute('aria-expanded', checkOpen);
+      tog.innerHTML = `<span class="s-chev">${S_CHEV}</span><span>Checklist · ${done}/${total}</span>`;
+      tog.onclick = () => { checkOpen = !checkOpen; renderProgress(); };
+      check.appendChild(tog);
+      if (checkOpen){
+        const list = el('div', 'bga-check-list');
+        tasks.forEach(t => {
+          const row = el('div', 'bga-check-row'
+            + (t.st === 'completed' ? ' done' : t.st === 'in_progress' ? ' active' : ''));
+          const mark = t.st === 'completed' ? '✓' : t.st === 'in_progress' ? '●' : '○';
+          row.innerHTML = `<span class="m">${mark}</span><span>${esc(t.a || t.s || '')}</span>`;
+          list.appendChild(row);
+        });
+        check.appendChild(list);
+      }
+      prog.appendChild(check);
+    }
+    prog.hidden = false;
+  }
 
   const resultSec = sec('Result'); resultSec.classList.add('bga-result');
   const resultTxt = el('div', 'bga-prose'); resultSec.appendChild(resultTxt);
@@ -3805,6 +3883,7 @@ async function openBgAgent(id, agent){
     const done = log.status !== 'running' && log.result;
     resultTxt.textContent = done ? log.result : '';
     resultSec.hidden = !done;
+    renderProgress();
   }
 
   function renderSummary(){

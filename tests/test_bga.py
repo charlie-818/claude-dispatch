@@ -56,13 +56,27 @@ def _assistant_line(mid, text=None, tool=None, tool_id=None, ts="2026-01-01T00:0
     })
 
 
-def _tool_result_line(tool_id, is_error=False, text="ok", ts="2026-01-01T00:00:02Z"):
+def _tool_use_line(mid, name, tool_input, tool_id, ts="2026-01-01T00:00:01Z"):
     return json.dumps({
+        "type": "assistant", "timestamp": ts,
+        "message": {"id": mid, "model": "claude-x",
+                     "content": [{"type": "tool_use", "id": tool_id, "name": name,
+                                   "input": tool_input}],
+                     "usage": {"input_tokens": 1, "output_tokens": 1}},
+    })
+
+
+def _tool_result_line(tool_id, is_error=False, text="ok", ts="2026-01-01T00:00:02Z",
+                       tool_use_result=None):
+    o = {
         "type": "user", "timestamp": ts,
         "message": {"content": [{"type": "tool_result", "tool_use_id": tool_id,
                                    "is_error": is_error,
                                    "content": [{"type": "text", "text": text}]}]},
-    })
+    }
+    if tool_use_result is not None:
+        o["toolUseResult"] = tool_use_result
+    return json.dumps(o)
 
 
 def _notification_line(task_id, status, result="done", tokens=100, tools=1,
@@ -194,3 +208,144 @@ def test_bg_agents_running_counts_only_unfinished_background(bga_env):
     (sdir / "agent-run1.meta.json").write_text(
         json.dumps({"requestShape": "background", "finished": True}))
     assert srv.bg_agents_running(str(transcript), now) == 0
+
+
+# ── checklist: TaskCreate / TaskUpdate / TodoWrite ──────────────────────────
+
+def test_task_create_update_tracks_checklist(bga_env):
+    sdir = bga_env["sdir"]
+    lines = [
+        _tool_use_line("m1", "TaskCreate", {"subject": "write code",
+                                             "description": "d", "activeForm": "Writing code"},
+                       "t1", ts="2026-01-01T00:00:01Z"),
+        _tool_result_line("t1", text="created",
+                           tool_use_result={"task": {"id": "7"}},
+                           ts="2026-01-01T00:00:02Z"),
+        _tool_use_line("m2", "TaskCreate", {"subject": "run tests",
+                                             "activeForm": "Running tests"},
+                       "t2", ts="2026-01-01T00:00:03Z"),
+        _tool_result_line("t2", text="created",
+                           tool_use_result={"task": {"id": "8"}},
+                           ts="2026-01-01T00:00:04Z"),
+        _tool_use_line("m3", "TaskUpdate", {"taskId": "7", "status": "in_progress"},
+                       "t3", ts="2026-01-01T00:00:05Z"),
+    ]
+    _write_agent(sdir, "chk1", lines, {"requestShape": "background", "agentType": "impl"})
+    resp = asyncio.run(srv.api_bga_log(BgaRequest({"uuid": UUID, "id": "chk1"})))
+    body = json.loads(resp.text)
+    assert body["total"] == 2 and body["done"] == 0
+    assert body["step"] == "Writing code"
+    assert [t["st"] for t in body["tasks"]] == ["in_progress", "pending"]
+
+    with open(sdir / "agent-chk1.jsonl", "a") as fh:
+        fh.write(_tool_use_line("m4", "TaskUpdate",
+                                 {"taskId": "7", "status": "completed"},
+                                 "t4", ts="2026-01-01T00:00:06Z") + "\n")
+    resp2 = asyncio.run(srv.api_bga_log(BgaRequest({"uuid": UUID, "id": "chk1"})))
+    body2 = json.loads(resp2.text)
+    assert body2["done"] == 1 and body2["total"] == 2
+
+
+def test_task_update_deleted_removes_task(bga_env):
+    sdir = bga_env["sdir"]
+    lines = [
+        _tool_use_line("m1", "TaskCreate", {"subject": "a", "activeForm": "A"},
+                       "t1", ts="2026-01-01T00:00:01Z"),
+        _tool_result_line("t1", tool_use_result={"task": {"id": "1"}}),
+        _tool_use_line("m2", "TaskCreate", {"subject": "b", "activeForm": "B"},
+                       "t2", ts="2026-01-01T00:00:02Z"),
+        _tool_result_line("t2", tool_use_result={"task": {"id": "2"}}),
+        _tool_use_line("m3", "TaskUpdate", {"taskId": "1", "status": "deleted"},
+                       "t3", ts="2026-01-01T00:00:03Z"),
+    ]
+    _write_agent(sdir, "del1", lines, {"requestShape": "background"})
+    resp = asyncio.run(srv.api_bga_log(BgaRequest({"uuid": UUID, "id": "del1"})))
+    body = json.loads(resp.text)
+    assert body["total"] == 1
+    assert body["tasks"][0]["s"] == "b"
+
+
+def test_todo_write_replaces_checklist(bga_env):
+    sdir = bga_env["sdir"]
+    todos = [{"content": "one", "activeForm": "Doing one", "status": "completed"},
+              {"content": "two", "activeForm": "Doing two", "status": "in_progress"},
+              {"content": "three", "activeForm": "Doing three", "status": "pending"}]
+    lines = [_tool_use_line("m1", "TodoWrite", {"todos": todos}, "t1")]
+    _write_agent(sdir, "todo1", lines, {"requestShape": "background"})
+    resp = asyncio.run(srv.api_bga_log(BgaRequest({"uuid": UUID, "id": "todo1"})))
+    body = json.loads(resp.text)
+    assert body["done"] == 1 and body["total"] == 3
+    assert body["step"] == "Doing two"
+
+
+# ── phase guess ──────────────────────────────────────────────────────────────
+
+def test_phase_from_last_tool():
+    events = [{"k": "tool", "n": "Read", "a": "foo.py"},
+              {"k": "tool", "n": "Bash", "a": "npm test"}]
+    assert srv._bga_phase(events) == "Testing"
+    events2 = [{"k": "tool", "n": "Edit", "a": "foo.py"}]
+    assert srv._bga_phase(events2) == "Editing"
+    events3 = [{"k": "tool", "n": "Bash", "a": "ls -la"}]
+    assert srv._bga_phase(events3) == "Running commands"
+    assert srv._bga_phase([]) == ""
+
+
+# ── ETA ──────────────────────────────────────────────────────────────────────
+
+def test_eta_steps_basis_uses_completion_gaps(bga_env):
+    tasks = [
+        {"s": "a", "a": "A", "st": "completed", "ts_started": 0, "ts_done": 100},
+        {"s": "b", "a": "B", "st": "completed", "ts_started": 100, "ts_done": 200},
+        {"s": "c", "a": "C", "st": "pending", "ts_started": None, "ts_done": None},
+    ]
+    eta = srv._bga_eta(started=0, now=250, tasks=tasks, done=2, total=3,
+                        agent_type="impl")
+    assert eta["basis"] == "steps"
+    assert eta["sec"] > 0
+
+
+def test_eta_typical_basis(bga_env, monkeypatch):
+    monkeypatch.setattr(srv, "_bga_typical", lambda t: (300, 600, 10))
+    eta = srv._bga_eta(started=0, now=100, tasks=[], done=0, total=0,
+                        agent_type="impl")
+    assert eta["basis"] == "typical"
+    assert eta["sec"] == 200  # p50 - elapsed
+    assert eta["p50"] == 300 and eta["p90"] == 600
+
+    past_p90 = srv._bga_eta(started=0, now=700, tasks=[], done=0, total=0,
+                             agent_type="impl")
+    assert past_p90["sec"] is None and past_p90["basis"] == "typical"
+
+
+def test_eta_none_when_no_checklist_and_no_typical(bga_env, monkeypatch):
+    monkeypatch.setattr(srv, "_bga_typical", lambda t: None)
+    eta = srv._bga_eta(started=0, now=100, tasks=[], done=0, total=0,
+                        agent_type="impl")
+    assert eta == {"sec": None, "basis": None, "p50": None, "p90": None}
+
+
+def test_bga_typical_build_from_fixture_metas(tmp_path, monkeypatch):
+    import time as _time
+    from datetime import datetime, timezone
+    proj = tmp_path / "projects" / "p1" / "s1" / "subagents"
+    proj.mkdir(parents=True)
+    real_now = _time.time()
+    for i in range(6):
+        meta_path = proj / f"agent-{i}.meta.json"
+        jsonl_path = proj / f"agent-{i}.jsonl"
+        meta_path.write_text(json.dumps({"agentType": "impl"}))
+        mtime = real_now - 2000 - i
+        start_ts = datetime.fromtimestamp(
+            mtime - (100 + i * 10), tz=timezone.utc).isoformat().replace("+00:00", "Z")
+        jsonl_path.write_text(
+            json.dumps({"type": "user", "timestamp": start_ts},
+                        separators=(",", ":")) + "\n")
+        os.utime(jsonl_path, (mtime, mtime))
+    monkeypatch.setattr(srv, "_BGA_TYPICAL_CACHE", {})
+    monkeypatch.setattr(srv, "_BGA_TYPICAL_FILE", str(tmp_path / "typical.json"))
+    with monkeypatch.context() as m:
+        m.setattr("glob.glob", lambda pat: [str(p) for p in proj.glob("agent-*.meta.json")])
+        srv._bga_typical_build()
+    assert "impl" in srv._BGA_TYPICAL_CACHE
+    assert srv._BGA_TYPICAL_CACHE["impl"]["n"] == 6
