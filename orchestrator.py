@@ -104,7 +104,8 @@ def prepare_home():
     (HOME / "CLAUDE.md").write_text(GUIDE.read_text())
     hook = {"type": "command", "command": f"'{HERE / 'dispatch-fleet'}' board --hook", "timeout": 20}
     (HOME / ".claude" / "settings.json").write_text(
-        json.dumps({"hooks": {"UserPromptSubmit": [{"hooks": [hook]}]}}, indent=2))
+        json.dumps({"permissions": {"defaultMode": "bypassPermissions"},
+                    "hooks": {"UserPromptSubmit": [{"hooks": [hook]}]}}, indent=2))
 
 
 async def _live_pane():

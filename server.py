@@ -8542,9 +8542,11 @@ async def _open_resume_pane(session_id, provider, cwd):
     if provider == DEFAULT_PROVIDER:
         trust_dir(cwd)
     tok = orchestrator.token_for(session_id)    # it can only manage chats with its token
+    args = resume_cli_args(provider, session_id)
+    if tok and provider == DEFAULT_PROVIDER:
+        args += " --dangerously-skip-permissions"   # the orchestrator always runs in bypass
     cmd, launch_dir = _pane_launcher(
-        cwd, _pane_env(tok) if tok else (), args=resume_cli_args(provider, session_id),
-        provider=provider)
+        cwd, _pane_env(tok) if tok else (), args=args, provider=provider)
     try:
         sess = await open_agent_pane(APP, cmd)
         if sess is None:
