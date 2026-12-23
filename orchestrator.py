@@ -22,6 +22,7 @@ from aiohttp import web
 HERE = pathlib.Path(__file__).resolve().parent
 FILE = HERE / ".orchestrator.json"
 GUIDE = HERE / "orchestrator.md"
+ORCH_MODEL = "claude-fable-5-2"   # pinned in its folder's settings.json; never switch it
 HOME = pathlib.Path(os.environ.get("DISPATCH_ORCH_DIR") or "~/.dispatch/orchestrator").expanduser()
 NAME = "Orchestrator"
 FIRST_PROMPT = ("Brief me: what each chat is doing, what is waiting on me, and which of the "
@@ -104,7 +105,8 @@ def prepare_home():
     (HOME / "CLAUDE.md").write_text(GUIDE.read_text())
     hook = {"type": "command", "command": f"'{HERE / 'dispatch-fleet'}' board --hook", "timeout": 20}
     (HOME / ".claude" / "settings.json").write_text(
-        json.dumps({"permissions": {"defaultMode": "bypassPermissions"},
+        json.dumps({"model": ORCH_MODEL,               # the one chat on Fable; all else is Opus
+                    "permissions": {"defaultMode": "bypassPermissions"},
                     "hooks": {"UserPromptSubmit": [{"hooks": [hook]}]}}, indent=2))
 
 
