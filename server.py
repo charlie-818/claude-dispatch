@@ -8905,6 +8905,38 @@ async def api_push_test(request):
     return web.json_response({"ok": True, "subs": len(_push_subs)})
 
 
+LOW_BATT_PCT = 15     # push once when on battery at or below this
+
+
+async def _battery_watch():
+    """One push when this Mac is unplugged and drops to LOW_BATT_PCT. Re-arms
+    once it is plugged in or back above the line. Silent on Macs without a
+    battery (pmset prints no percentage)."""
+    sent = False
+    while True:
+        try:
+            p = await asyncio.create_subprocess_exec(
+                "pmset", "-g", "batt", stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL)
+            out = (await p.communicate())[0].decode(errors="replace")
+            m = re.search(r"(\d+)%", out)
+            if m:
+                pct = int(m.group(1))
+                on_batt = "Battery Power" in out
+                if on_batt and pct <= LOW_BATT_PCT:
+                    if not sent:
+                        sent = True
+                        host = socket.gethostname().split(".")[0]
+                        await _push_all({"title": f"{host} battery {pct}%",
+                                         "body": "Not plugged in. Charge it soon.",
+                                         "tag": "battery"})
+                else:
+                    sent = False
+        except Exception as e:
+            print(f"  [battery] {type(e).__name__}: {e}", flush=True)
+        await asyncio.sleep(60)
+
+
 # Per-uuid notifier bookkeeping. The raw `state` a pane reports flaps: a Claude
 # session bounces working↔idle many times inside one task (subagents, repeated Stop
 # events), and a momentary fleet-file read miss makes read_fleet_files() default to
@@ -11229,6 +11261,7 @@ async def main(connection):
 
     asyncio.create_task(_conn_watch())         # conn.log: restarts, loop stalls, Tailscale flaps
     asyncio.create_task(_notify_watcher())     # push when sessions finish / need input
+    asyncio.create_task(_battery_watch())      # push once when unplugged at 15%
     asyncio.create_task(_grow_janitor())       # never leave a pane maximized with nobody watching
     asyncio.create_task(_geometry_janitor())   # re-pin window width if pane cols drift off PANE_COLS
     _kick_history()                            # warm the history cache so first open is instant
