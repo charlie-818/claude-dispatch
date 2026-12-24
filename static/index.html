@@ -557,12 +557,27 @@
   /* Claude's live checklist (TaskCreate/TodoWrite), lifted out of the pane:
      one row "2/4  Step in progress" over a thin bar; tap for every step. */
   .lstrip{flex:none;position:relative;z-index:2;background:var(--bg);
-    padding:0 16px 8px;display:flex;flex-direction:column;gap:6px;cursor:pointer}
+    padding:2px 16px 9px;display:flex;flex-direction:column;cursor:pointer}
   .lstrip[hidden]{display:none}
-  .lstrip .bga-prow{justify-content:flex-start;min-height:20px}
-  .lstrip .bga-prow b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .lstrip .bga-prow{min-height:22px;font-size:13px}
+  .lstrip .bga-prow b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+    font-weight:500;color:var(--fg2)}
   .lstrip .bga-pmeta{flex:none}
-  .lstrip .bga-check-list{margin-top:2px;max-height:40vh;overflow-y:auto}
+  /* progress is the strip's bottom edge: a hairline, not a bar of its own */
+  .lstrip .bga-bar{position:absolute;left:0;right:0;bottom:0;height:2px;border-radius:0;
+    background:var(--line)}
+  .lstrip .bga-bar i{border-radius:0}
+  .lstrip .bga-check-list{margin-top:8px;max-height:40vh;overflow-y:auto}
+  .lstrip .ls-foot{margin-top:8px;font:11px var(--mono);color:var(--dim);
+    font-variant-numeric:tabular-nums}
+  /* chat header actions are bare icons (DESIGN: .hico), not boxed buttons */
+  #s-session .hdracts .hdrbtn.ico{background:none;border-color:transparent;
+    width:36px;height:36px;color:var(--dim)}
+  #s-session .hdracts .hdrbtn.ico svg{width:20px;height:20px}
+  #s-session .hdracts .hdrbtn.ico:active{background:var(--panel2)}
+  #s-session .hdracts .hdrbtn.ico.on,
+  #s-session .hdracts .hdrbtn.ico[aria-expanded="true"],
+  #s-session .hdracts .hdrbtn.ico[aria-pressed="true"]{background:none;border-color:transparent;color:var(--blue)}
   .bgabtn::before{content:"";width:8px;height:8px;border-radius:50%;
     border:1.5px solid currentColor;border-right-color:transparent;
     animation:sendspin .9s linear infinite}
@@ -5217,7 +5232,10 @@ function linkKeys(html){
 }
 /* "✳ Skedaddling… (1m 12s · ↓ 2.3k tokens · esc to interrupt)" or
    "✻ Worked for 1m 3s" → the subtitle's status: just the elapsed time. */
-function renderHstat(found){
+// rounded for the header; the strip's detail has the exact figure
+const tokRound = t => { const m = t.match(/^([\d.,]+)([kKmM]?)$/); if (!m) return t;
+  const v = parseFloat(m[1].replace(/,/g, '')); return m[2] && v >= 10 ? Math.round(v) + m[2].toLowerCase() : t; };
+function renderHstat(found, quiet){
   const el = document.getElementById('hstat');
   let html = '', done = false;
   if (found){
@@ -5229,7 +5247,8 @@ function renderHstat(found){
     // newer builds: "(4m 42s · ↓ 22.6k tokens · thought for 2s)" — the turn's
     // output tokens ride along with the time
     const tk = parts.map(s => s.match(/^[↓↑]?\s*([\d.,]+\s*[kKmM]?)\s+tokens?\b/)).find(Boolean);
-    html = (time || (done ? 'done' : 'working')) + (tk && !done ? ` · ${tk[1].replace(/\s+/g, '')} tok` : '');
+    html = (time || (done ? 'done' : 'working'))
+      + (tk && !done && !quiet ? ` · ${tokRound(tk[1].replace(/\s+/g, ''))} tok` : '');
   }
   if (el.__h !== html){ el.textContent = html; el.__h = html; el.title = found; }
   el.classList.toggle('done', done);
@@ -5311,7 +5330,7 @@ function toggleLstrip(){
   LSTRIP_OPEN = !LSTRIP_OPEN; LSTRIP_KEY = '';
   if (typeof paint === 'function') paint(true);
 }
-function renderLstrip(lt){
+function renderLstrip(lt, found){
   const el = document.getElementById('lstrip');
   const tasks = (lt && lt.tasks) || [];
   if (!tasks.length){
@@ -5324,11 +5343,16 @@ function renderLstrip(lt){
   if (lt.sum && lt.sum[1] >= total) [done, total] = lt.sum;   // Claude's own count wins
   const cur = tasks.find(t => t.st === 'in_progress');
   const step = cur ? cur.s : done >= total ? 'All steps done' : 'Next: ' + ((tasks.find(t => t.st === 'pending') || {}).s || '');
-  const key = JSON.stringify([tasks, h, lt.sum, LSTRIP_OPEN]);
+  const paren = ((found || '').match(/\(([^)]*)\)/) || [])[1] || '';
+  const tk = paren.match(/[↓↑]?\s*([\d.,]+\s*[kKmM]?)\s+tokens?\b/);
+  const th = paren.match(/thought for\s+((?:\d+[hms]\s*)+)/);
+  const foot = [tk && `${tk[1].replace(/\s+/g, '')} tokens`, th && `thought ${th[1].trim()}`].filter(Boolean).join(' · ');
+  const key = JSON.stringify([tasks, h, lt.sum, LSTRIP_OPEN, LSTRIP_OPEN && foot]);
   if (key === LSTRIP_KEY) return;           // nothing moved: leave the DOM alone
   LSTRIP_KEY = key;
   let html = `<div class="bga-prow"><b>${esc(step)}</b><span class="bga-pmeta">${done}/${total}</span></div>`
     + `<div class="bga-bar"><i style="width:${total ? (done / total * 100).toFixed(0) : 0}%"></i></div>`;
+  const footHTML = foot ? `<div class="ls-foot">${esc(foot)}</div>` : '';
   if (LSTRIP_OPEN){
     html += '<div class="bga-check-list">' + tasks.map(t =>
       `<div class="bga-check-row${t.st === 'completed' ? ' done' : t.st === 'in_progress' ? ' active' : ''}">`
@@ -5336,7 +5360,7 @@ function renderLstrip(lt){
       + `<span>${esc(t.s)}</span></div>`).join('')
       + (h.pending + h.completed + h.in_progress
           ? `<div class="bga-check-row done"><span class="m"></span><span>+${h.pending + h.completed + h.in_progress} more</span></div>` : '')
-      + '</div>';
+      + '</div>' + footHTML;
   }
   el.innerHTML = html;
   el.setAttribute('aria-expanded', LSTRIP_OPEN);
@@ -5361,8 +5385,8 @@ function liftStatus(text, prov){
     }
     if (found) text = lines.join('\n').replace(/\n+$/, '');
   }
-  renderHstat(found);
-  renderLstrip(lt);
+  renderHstat(found, !!(lt && lt.tasks.length));
+  renderLstrip(lt, found);
   return text;
 }
 
