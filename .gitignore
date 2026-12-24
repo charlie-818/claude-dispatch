@@ -80,3 +80,8 @@ uploads/
 conn.log
 conn.log.1
 .conn_alive
+.pane_tokens.json
+.chat_names.json
+.last_activity
+.recent_dirs.json
+.playwright-mcp/

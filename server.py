@@ -55,6 +55,7 @@ import systrend
 import connlog
 import frequent_prompts
 import orchestrator
+import router
 import usage_suggest
 import vault
 
@@ -1916,7 +1917,8 @@ def session_ops(path):
         return ((st or {}).get("fn", 0), (st or {}).get("pn", 0))
     if st is None or size < st["off"]:            # new, or shrank (compaction/clear)
         st = {"off": max(0, size - 4_000_000), "files": set(),
-              "seen": set(), "prompts": 0, "fn": 0, "pn": 0, "action": None}
+              "seen": set(), "prompts": 0, "fn": 0, "pn": 0, "action": None,
+              "res": [], "pend": {}, "apierr": 0.0}
     if size > st["off"]:
         try:
             with open(path, "rb") as fh:
@@ -1926,12 +1928,15 @@ def session_ops(path):
         cut = data.rfind(b"\n") + 1               # only whole lines
         st["off"] += cut
         for line in data[:cut].decode("utf-8", "ignore").splitlines():
-            if '"tool_use"' not in line and '"type":"user"' not in line:
+            if ('"tool_use"' not in line and '"type":"user"' not in line
+                    and "isApiErrorMessage" not in line):
                 continue
             try:
                 o = json.loads(line)
             except Exception:
                 continue
+            if o.get("isApiErrorMessage"):
+                st["apierr"] = _parse_ts(o.get("timestamp")) or time.time()
             # prompts: a real user turn (text, not meta, not a tool result)
             if o.get("type") == "user" and not o.get("isMeta"):
                 ct = (o.get("message") or {}).get("content")
@@ -1953,6 +1958,30 @@ def session_ops(path):
                         st["pat"] = ts
                     if not txt.startswith("This session is being continued"):
                         st["ptxt"] = " ".join(human_prompt(txt).split())[:90]
+                if isinstance(ct, list):
+                    for item in ct:
+                        if not (isinstance(item, dict) and item.get("type") == "tool_result"):
+                            continue
+                        pend = st["pend"].pop(item.get("tool_use_id"), None)
+                        if pend is None:
+                            continue
+                        text = _content_text(item.get("content"))
+                        if not item.get("is_error"):
+                            cls = "ok"
+                        elif ("doesn't want to proceed" in text
+                              or "Request interrupted by user" in text):
+                            cls = "user"
+                        elif any(s in text for s in (
+                                "requires approval", "Host access is restricted",
+                                "Permission denied for reading pages",
+                                "Socket is closed", "getaddrinfo")):
+                            cls = "env"
+                        else:
+                            cls = "err"
+                        st["res"].append({"ts": _parse_ts(o.get("timestamp")),
+                                           "tool": pend["tool"], "arg": pend["arg"],
+                                           "cls": cls})
+                        st["res"] = st["res"][-24:]
             m = o.get("message")
             if not isinstance(m, dict):
                 continue
@@ -1971,6 +2000,11 @@ def session_ops(path):
                 if name:
                     st["action"] = {"tool": name,
                                     "arg": _short_action(name, inp)}
+                    if b.get("id"):
+                        if (b["id"] not in st["pend"]) and len(st["pend"]) >= 64:
+                            del st["pend"][next(iter(st["pend"]))]
+                        st["pend"][b["id"]] = {"tool": name, "arg": _short_action(name, inp),
+                                                "ts": _parse_ts(o.get("timestamp"))}
     st["fn"], st["pn"] = len(st["files"]), st["prompts"]
     _OPS[path] = st
     return st["fn"], st["pn"]
@@ -4033,9 +4067,10 @@ _cwd_cache = {}   # transcript path -> ((mtime,size), cwd)
 def latest_cwd(path):
     # The dir the session is CURRENTLY working in: normally the transcript's per-entry
     # `cwd` (follows the session across dirs, unlike statusline's launch-pinned
-    # workspace.current_dir). A session launched in a scratch dir keeps that scratch cwd
-    # even while editing a real repo, so when cwd is scratch we recover the working dir
-    # from recent `cd /repo` moves and, failing that, the dir of the files it's touching.
+    # workspace.current_dir). The per-entry cwd is set once at launch and never follows
+    # an in-session `cd` though, whether the launch dir was scratch or a real repo — so
+    # either way we recover the working dir from the most recent `cd /repo` move and,
+    # failing that, the dir of the files it's touching.
     if not path:
         return None
     try: st = os.stat(path)
@@ -4043,12 +4078,12 @@ def latest_cwd(path):
     key = (st.st_mtime, st.st_size)
     hit = _cwd_cache.get(path)
     if hit and hit[0] == key: return hit[1]
+    home = os.path.expanduser("~").rstrip("/")
     base = None; cd_hint = None; file_hint = None
     for line in reversed(tail_lines(path, 80)):
         try: o = json.loads(line)
         except Exception: continue
         if base is None and o.get("cwd"): base = o["cwd"]
-        if base and not _is_scratch(base): break
         for b in ((o.get("message") or {}).get("content") or []):
             if not (isinstance(b, dict) and b.get("type") == "tool_use"): continue
             inp = b.get("input") or {}
@@ -4057,10 +4092,12 @@ def latest_cwd(path):
             fp = inp.get("file_path") or inp.get("path")
             if file_hint is None and isinstance(fp, str) and fp.startswith("/") and not _is_scratch(fp):
                 file_hint = os.path.dirname(fp.rstrip("/"))
-        if cd_hint: break
+        if base and cd_hint: break
     cwd = base
     if base and _is_scratch(base):
         cwd = cd_hint or file_hint or base
+    elif cd_hint and cd_hint != base and _is_real_dir(cd_hint, home):
+        cwd = cd_hint
     _cwd_cache[path] = (key, cwd)
     return cwd
 
@@ -4334,6 +4371,8 @@ async def _fleet_row(uuid, s, files):
         if ch and not (ch["add"] or ch["del"] or ch["files"]):
             ch = None
         tp = (f or {}).get("transcript") or ""
+        if tp:
+            _TP_BY_UUID[uuid] = tp
         dv = _deliv_scan(tp, provider) if tp else None
         if dv and dv["kind"] in ("file", "image"):
             _DELIV_BY_UUID[uuid] = dv["path"]
@@ -4440,7 +4479,7 @@ async def build_fleet():
 # asks for it. Never on a timer or for panes nobody opened. The result is cached
 # keyed on the transcript's prompt count and reused for the whole run, so repeat
 # taps are free and only a new prompt (a new count) pays for a fresh
-# `claude -p --model haiku` call. Results persist to disk across restarts.
+# `claude -p --model claude-sonnet-5` call. Results persist to disk across restarts.
 _SUMMARY_FILE = HERE / ".summaries.json"
 _summary_locks = {}          # uuid -> asyncio.Lock (one claude call per pane)
 
@@ -4538,8 +4577,8 @@ def _transcript_digest(path, max_chars=20000):
 # started by launchd/iTerm2 with a minimal PATH, so a bare binary name raises
 # FileNotFoundError — look it up on PATH first, then these, and cache the answer.
 BIN_PATHS = {
-    "claude": ("~/.npm-packages/bin/claude", "~/.claude/local/claude",
-               "~/.local/bin/claude", "/opt/homebrew/bin/claude",
+    "claude": ("~/.local/bin/claude", "~/.npm-packages/bin/claude",
+               "~/.claude/local/claude", "/opt/homebrew/bin/claude",
                "/usr/local/bin/claude"),
     "codex":  ("~/.npm-packages/bin/codex", "~/.codex/bin/codex",
                "~/.local/bin/codex", "/opt/homebrew/bin/codex",
@@ -4554,7 +4593,8 @@ def agent_bin(provider=DEFAULT_PROVIDER):
     """Absolute path to one client's CLI, cached per provider."""
     provider = provider if provider in PROVIDERS else DEFAULT_PROVIDER
     hit = _BINS.get(provider)
-    if hit is not None:
+    # A removed install (the old npm shim) must not stay cached forever.
+    if hit and os.access(hit, os.X_OK):
         return hit
     found = shutil.which(provider)
     if not found:
@@ -4617,9 +4657,9 @@ async def _provider_summary(provider, digest, running, cwd=None):
             # Grok's `--single` is its non-interactive equivalent.
             cmd = [agent_bin("grok"), "--single", ask, "--permission-mode", "plan"]
         else:
-            # --model haiku keeps Claude labels cheap and fast.
+            # Sonnet is the cheapest frontier model; keeps labels fast.
             cmd = [_claude_bin(), "-p", "--no-session-persistence",
-                   "--model", "haiku", ask]
+                   "--model", MODELS["sonnet"], ask]
         proc = await asyncio.create_subprocess_exec(
             *cmd, cwd=cwd if cwd and os.path.isdir(cwd) else None,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
@@ -6202,6 +6242,7 @@ async def _spawn_impl(request):
     uuid = sess.session_id.upper()
     KNOWN_AGENTS[uuid] = provider
     PANE_TOKENS[tok] = uuid
+    _save_pane_tokens()
     for cid, cred in released:
         vault.add_grant(uuid, cid, scopes=cred.get("scopes") or [])   # visible + revocable
         auth.audit(request, "integ.release",
@@ -6711,11 +6752,13 @@ async def api_effort(request):
         return bad
     if level not in EFFORTS:
         return web.json_response({"error": f"bad level {level!r}"}, status=400)
-    await send_slash(s, f"/effort {level}")
+    await _set_effort(s, level)
     return web.json_response({"ok": True, "level": level})
 
 
-MODELS = {"opus": "opus", "sonnet": "sonnet", "haiku": "haiku", "fable": "fable"}
+# Frontier only, pinned to full IDs so an alias can never resolve to an old
+# model. No Haiku: the newest Haiku is 4.5, a generation behind.
+MODELS = {"opus": "claude-opus-5-5", "sonnet": "claude-sonnet-5", "fable": "claude-fable-5-2"}
 
 # Allowlisted slash commands. Deliberately excludes anything that ends the
 # session or is hard to undo from a phone (/exit, /logout, /doctor).
@@ -7724,6 +7767,27 @@ async def _keep_model_session_local(prev):
     _restore_default_model(prev)
 
 
+async def _set_model(s, name):
+    """Fire /model <name> on a Claude pane, keeping the change local to it.
+
+    Shared by api_model (phone UI) and the agent self-serve tier endpoint.
+    `name` must already be validated against MODELS by the caller.
+    """
+    async with _settings_lock:
+        prev = _read_default_model()
+        await send_slash(s, f"/model {MODELS[name]}")
+        await _keep_model_session_local(prev)
+
+
+async def _set_effort(s, level):
+    """Fire /effort <level> on a Claude pane.
+
+    Shared by api_effort (phone UI) and the agent self-serve tier endpoint.
+    `level` must already be validated against EFFORTS by the caller.
+    """
+    await send_slash(s, f"/effort {level}")
+
+
 @writes("model")
 async def api_model(request):
     """Fire /model <name> for one pane only.
@@ -7765,10 +7829,7 @@ async def api_model(request):
         return bad
     if name not in MODELS:
         return web.json_response({"error": f"bad model {name!r}"}, status=400)
-    async with _settings_lock:
-        prev = _read_default_model()
-        await send_slash(s, f"/model {MODELS[name]}")
-        await _keep_model_session_local(prev)
+    await _set_model(s, name)
     return web.json_response({"ok": True, "model": name})
 
 
@@ -8422,46 +8483,6 @@ def _compute_usage_grok():
     return _usage_from_packs(packs, limits=limits)
 
 
-def _cswap_bin():
-    b = shutil.which("cswap")
-    if b:
-        return b
-    fallback = os.path.expanduser("~/.local/bin/cswap")
-    return fallback if os.path.isfile(fallback) else None
-
-
-@writes("claude_account")
-async def api_claude_account(request):
-    """Manually switch the active claude-swap account (usage page)."""
-    d = await request.json()
-    num = d.get("number")
-    if not isinstance(num, int) or num < 1:
-        return web.json_response({"error": "bad account number"}, status=400)
-    cswap = _cswap_bin()
-    if not cswap:
-        return web.json_response({"error": "cswap not installed"}, status=404)
-    try:
-        out = await asyncio.to_thread(
-            subprocess.run, [cswap, "switch", str(num)],
-            capture_output=True, text=True, timeout=30)
-    except Exception as e:
-        return web.json_response({"error": f"{type(e).__name__}: {e}"}, status=500)
-    if out.returncode != 0:
-        msg = (out.stderr or out.stdout or "switch failed").strip()[-300:]
-        return web.json_response({"error": msg}, status=500)
-    _claude_accounts_cache["at"] = 0          # force fresh list on next poll
-    _usage_cache.pop(DEFAULT_PROVIDER, None)
-    return web.json_response({"ok": True})
-
-
-def _compute_usage(provider=DEFAULT_PROVIDER):
-    if provider == "codex":
-        return _compute_usage_codex()
-    if provider == "grok":
-        return _compute_usage_grok()
-    return _compute_usage_claude()
-
-
 _claude_accounts_cache = {"at": 0, "data": []}   # cswap list --json, incl. failures
 CLAUDE_ACCOUNTS_TTL = 60
 
@@ -8514,6 +8535,46 @@ def _claude_accounts():
     _claude_accounts_cache["at"] = now
     _claude_accounts_cache["data"] = data
     return data
+
+
+def _cswap_bin():
+    b = shutil.which("cswap")
+    if b:
+        return b
+    fallback = os.path.expanduser("~/.local/bin/cswap")
+    return fallback if os.path.isfile(fallback) else None
+
+
+@writes("claude_account")
+async def api_claude_account(request):
+    """Manually switch the active claude-swap account (usage page)."""
+    d = await request.json()
+    num = d.get("number")
+    if not isinstance(num, int) or num < 1:
+        return web.json_response({"error": "bad account number"}, status=400)
+    cswap = _cswap_bin()
+    if not cswap:
+        return web.json_response({"error": "cswap not installed"}, status=404)
+    try:
+        out = await asyncio.to_thread(
+            subprocess.run, [cswap, "switch", str(num)],
+            capture_output=True, text=True, timeout=30)
+    except Exception as e:
+        return web.json_response({"error": f"{type(e).__name__}: {e}"}, status=500)
+    if out.returncode != 0:
+        msg = (out.stderr or out.stdout or "switch failed").strip()[-300:]
+        return web.json_response({"error": msg}, status=500)
+    _claude_accounts_cache["at"] = 0          # force fresh list on next poll
+    _usage_cache.pop(DEFAULT_PROVIDER, None)
+    return web.json_response({"ok": True})
+
+
+def _compute_usage(provider=DEFAULT_PROVIDER):
+    if provider == "codex":
+        return _compute_usage_codex()
+    if provider == "grok":
+        return _compute_usage_grok()
+    return _compute_usage_claude()
 
 
 @guard
@@ -9334,8 +9395,140 @@ def _new_track(now, st, has_prompt):
         "prompt_sent": False,       # rising-edge guard for the current prompt block
         "armed": True,              # may a "done" fire? re-armed by a confirmed working
         "last_done": 0.0,           # when we last pushed "done" (cooldown backstop)
+        "bg_wait": False,           # idle but background shells/agents still alive
         "seen": now,                # last poll this uuid appeared in the fleet
     }
+
+
+_NOTIFY_LOG = HERE / "notify.log"
+
+_ROUTE_MODE = os.environ.get("DISPATCH_ROUTER", "log")
+if _ROUTE_MODE not in ("off", "log", "suggest", "auto"):
+    _ROUTE_MODE = "log"
+_route_state = {}       # uuid -> dict (see router.new_track)
+_ROUTE_LOG = HERE / "route.log"
+
+
+def _route_log(line):
+    """Append one line per router decision — mirrors _notify_log exactly."""
+    print(f"  [route] {line}", flush=True)
+    try:
+        with open(_ROUTE_LOG, "a") as f:
+            f.write(line + "\n")
+    except OSError:
+        pass
+
+
+def _notify_log(event, uuid, name, st, bg, extra=""):
+    """Append one line per fire/hold/release decision so a chime heard on the
+    Mac can be matched back to the exact session + reason that caused it."""
+    line = (f"{time.strftime('%Y-%m-%d %H:%M:%S')} {event} uuid={uuid} "
+            f"name={name!r} state={st} bg={bg}" + (f" {extra}" if extra else ""))
+    print(f"  [notify] {line}", flush=True)
+    try:
+        with open(_NOTIFY_LOG, "a") as f:
+            f.write(line + "\n")
+    except OSError:
+        pass
+
+
+async def _notify_eval(uuid, r, now):
+    """Debounce one fleet row and push/log whatever decision falls out.
+
+    Split out of _notify_watcher so the decision logic — the part that was
+    silently misfiring — can be driven directly in tests without a live
+    fleet or event loop."""
+    st = r.get("state"); prm = r.get("prompt"); has_prompt = bool(prm)
+    # "bg" alone only counts background *shells* (Bash run_in_background) —
+    # a spawned Agent/Task subagent never touches that counter, so a pane that
+    # just handed control back after launching one looked bg==0 and fired a
+    # premature "done". "subs" is the live-subagent list (server.py ~L2534),
+    # fed by mtimes on each subagent's transcript, so it catches those too.
+    # "bga" counts background subagents Claude still has out even while they
+    # go quiet (a long API call writes nothing for >15s, so "subs" alone let
+    # the hold release early); max() so one writing agent isn't counted twice.
+    bg = (r.get("bg") or 0) + max(len(r.get("subs") or []), r.get("bga") or 0)
+    name = r.get("name") or "A session"
+    t = _notify_state.get(uuid)
+    if t is None:
+        # First sighting — seed confirmed = current, never fire on startup.
+        _notify_state[uuid] = _new_track(now, st, has_prompt)
+        return
+    t["seen"] = now
+
+    # ── working/idle debounce ──────────────────────────────────────────────
+    if st != t["raw"]:
+        t["raw"] = st; t["raw_since"] = now      # raw changed — restart clock
+    if st == t["raw"] and now - t["raw_since"] >= _CONFIRM_SECS \
+            and st != t["confirmed"]:
+        prior = t["confirmed"]
+        t["confirmed"] = st
+        if st == "working":
+            t["armed"] = True                    # re-arm for the next finish
+            t["bg_wait"] = False
+        elif prior == "working" and st == "idle" and not has_prompt \
+                and t["armed"] and now - t["last_done"] >= _DONE_COOLDOWN:
+            if bg > 0:
+                # Pane looks idle but a background shell/agent it spawned is
+                # still running — hold the "done" until that returns, not
+                # when the pane merely hands control back.
+                t["bg_wait"] = True
+                _notify_log("HOLD", uuid, name, st, bg, "reason=bg_running")
+            else:
+                t["armed"] = False                # one "done" per work cycle
+                t["last_done"] = now
+                _notify_log("FIRE", uuid, name, st, bg, "reason=idle_clean")
+                _push_attention(uuid, name, f"done-{uuid}")
+
+    # ── a held "done" releases once its background work returns ────────────
+    if t["bg_wait"] and st == "idle" and not has_prompt and bg == 0 \
+            and t["armed"] and now - t["last_done"] >= _DONE_COOLDOWN:
+        t["bg_wait"] = False
+        t["armed"] = False
+        t["last_done"] = now
+        _notify_log("FIRE", uuid, name, st, bg, "reason=bg_released")
+        _push_attention(uuid, name, f"done-{uuid}")
+
+    # ── prompt (needs-input) debounce ───────────────────────────────────────
+    if has_prompt != t["praw"]:
+        t["praw"] = has_prompt; t["praw_since"] = now
+    if has_prompt == t["praw"] and now - t["praw_since"] >= _PROMPT_CONFIRM \
+            and has_prompt != t["prompt_conf"]:
+        t["prompt_conf"] = has_prompt
+        if not has_prompt:
+            t["prompt_sent"] = False             # block cleared — re-arm
+        elif not t["prompt_sent"]:
+            t["prompt_sent"] = True
+            q = (prm.get("question") or "").strip()
+            if not q:
+                opts = [o.get("label", "") for o in prm.get("options") or []]
+                q = " / ".join(o for o in opts[:3] if o) or "waiting on a choice"
+            w = (prm.get("explain") or prm.get("warning") or "").strip()
+            if w:
+                # the reason leads — it's what the collapsed notification shows
+                room = max(60, 178 - len(q))
+                q = (w if len(w) <= room else w[:room - 1].rstrip() + "…") + "\n" + q
+            _notify_log("FIRE", uuid, name, st, bg, "reason=needs_input")
+            _push_attention(uuid, name, f"prompt-{uuid}", q)
+
+
+async def _route_eval(uuid, r, now):
+    """Feed one fleet row into the pure router module and log whatever
+    decision falls out. Hard-coded to "log" mode for this phase — no pushes,
+    no actual model/effort switching yet."""
+    if _ROUTE_MODE == "off" or r.get("provider") != DEFAULT_PROVIDER:
+        return
+    tp = _TP_BY_UUID.get(uuid, "")
+    ops = _OPS.get(tp) or {}
+    notes = _bga_notes(tp) if tp else {}
+    sig = router.signals(ops.get("res") or [], ops.get("apierr") or 0.0, notes, r, now)
+    t = _route_state.get(uuid)
+    if t is None:
+        _route_state[uuid] = router.new_track(now, r)
+        return
+    events = router.decide(t, sig, r, now, "log")
+    for event, extra in events:
+        _route_log(router.format_line(event, uuid, r, sig, extra, now))
 
 
 async def _notify_watcher():
@@ -9353,50 +9546,11 @@ async def _notify_watcher():
             live = set()
             for r in rows:
                 uuid = r.get("uuid"); live.add(uuid)
-                st = r.get("state"); prm = r.get("prompt"); has_prompt = bool(prm)
-                name = r.get("name") or "A session"
-                t = _notify_state.get(uuid)
-                if t is None:
-                    # First sighting — seed confirmed = current, never fire on startup.
-                    _notify_state[uuid] = _new_track(now, st, has_prompt)
-                    continue
-                t["seen"] = now
-
-                # ── working/idle debounce ──────────────────────────────────
-                if st != t["raw"]:
-                    t["raw"] = st; t["raw_since"] = now      # raw changed — restart clock
-                if st == t["raw"] and now - t["raw_since"] >= _CONFIRM_SECS \
-                        and st != t["confirmed"]:
-                    prior = t["confirmed"]
-                    t["confirmed"] = st
-                    if st == "working":
-                        t["armed"] = True                    # re-arm for the next finish
-                    elif prior == "working" and st == "idle" and not has_prompt \
-                            and t["armed"] and now - t["last_done"] >= _DONE_COOLDOWN:
-                        t["armed"] = False                   # one "done" per work cycle
-                        t["last_done"] = now
-                        _push_attention(uuid, name, f"done-{uuid}")
-
-                # ── prompt (needs-input) debounce ──────────────────────────
-                if has_prompt != t["praw"]:
-                    t["praw"] = has_prompt; t["praw_since"] = now
-                if has_prompt == t["praw"] and now - t["praw_since"] >= _PROMPT_CONFIRM \
-                        and has_prompt != t["prompt_conf"]:
-                    t["prompt_conf"] = has_prompt
-                    if not has_prompt:
-                        t["prompt_sent"] = False             # block cleared — re-arm
-                    elif not t["prompt_sent"]:
-                        t["prompt_sent"] = True
-                        q = (prm.get("question") or "").strip()
-                        if not q:
-                            opts = [o.get("label", "") for o in prm.get("options") or []]
-                            q = " / ".join(o for o in opts[:3] if o) or "waiting on a choice"
-                        w = (prm.get("explain") or prm.get("warning") or "").strip()
-                        if w:
-                            # the reason leads — it's what the collapsed notification shows
-                            room = max(60, 178 - len(q))
-                            q = (w if len(w) <= room else w[:room - 1].rstrip() + "…") + "\n" + q
-                        _push_attention(uuid, name, f"prompt-{uuid}", q)
+                await _notify_eval(uuid, r, now)
+                try:
+                    await _route_eval(uuid, r, now)
+                except Exception as e:
+                    print(f"  [route] {type(e).__name__}: {e}", flush=True)
 
             # Drop debounce state only after a grace window of not being seen, so a
             # one-poll stale/missing fleet file doesn't reset the machine and let the
@@ -9404,6 +9558,9 @@ async def _notify_watcher():
             for u in [u for u, t in _notify_state.items()
                       if u not in live and now - t["seen"] > _DROP_GRACE]:
                 _notify_state.pop(u, None)
+            for u in [u for u, t in _route_state.items()
+                      if u not in live and now - t["seen"] > _DROP_GRACE]:
+                _route_state.pop(u, None)
         except Exception as e:
             print(f"  [notify] {type(e).__name__}: {e}", flush=True)
         await asyncio.sleep(_POLL_SECS)
@@ -10122,7 +10279,28 @@ async def api_connlog(request):
 #     answer on loopback. Crucially, a secret is released only when the owner has
 #     already created a grant from the phone; the pane token authorizes nothing
 #     on its own.
-PANE_TOKENS = {}          # broker_token -> pane uuid, minted at spawn (ephemeral)
+PANE_TOKENS_FILE = HERE / ".pane_tokens.json"
+
+
+def _load_pane_tokens():
+    try:
+        return dict(json.loads(PANE_TOKENS_FILE.read_text()))
+    except Exception:
+        return {}
+
+
+def _save_pane_tokens():
+    """Persist so a server restart doesn't orphan live panes' broker handles."""
+    try:
+        tmp = PANE_TOKENS_FILE.with_suffix(".tmp")
+        tmp.write_text(json.dumps(PANE_TOKENS))
+        os.chmod(tmp, 0o600)
+        tmp.replace(PANE_TOKENS_FILE)
+    except Exception as e:
+        print(f"  [pane_tokens] save failed: {e}", flush=True)
+
+
+PANE_TOKENS = _load_pane_tokens()   # broker_token -> pane uuid, minted at spawn
 DEVICE_FLOWS = {}         # flow_id -> {device_code, interval, provider, ...}
 GITHUB_CLIENT_ID = os.environ.get("DISPATCH_GITHUB_CLIENT_ID", "")
 
@@ -10146,7 +10324,11 @@ async def _local_agent(request):
         b = await request.json()
     except Exception:
         b = {}
-    uuid = PANE_TOKENS.get(b.get("token") or "")
+    # GET callers (dispatch-tier's status check) have no body to speak of, so
+    # they may pass the token as a query param instead; POST callers always
+    # use the JSON body, same as the rest of /agent/*.
+    token = b.get("token") or request.query.get("token") or ""
+    uuid = PANE_TOKENS.get(token)
     if not uuid:
         return None, web.json_response({"error": "unknown agent"}, status=401)
     return (uuid, b), None
@@ -10214,6 +10396,133 @@ async def agent_list(request):
     uuid, _b = got
     mine = [g for g in vault.list_grants() if g["uuid"] == uuid]
     return web.json_response({"grants": mine})
+
+
+# ── agent self-serve tier switch ────────────────────────────────────────────
+# Same auth as the rest of /agent/*: loopback only, pane token resolves to the
+# caller's OWN pane — there is no uuid in the body, so an agent can only ever
+# touch the pane it is actually running in. Claude provider only, same reason
+# claude_only() exists: model/effort are steered by typing into Claude's own
+# TUI, which Codex and Grok don't draw.
+AGENT_TIER_EFFORTS = tuple(e for e in EFFORTS if e != "ultracode")
+_AGENT_TIER_POLL = 2.0
+_AGENT_TIER_TIMEOUT = 300          # give the pane ~5 minutes to go idle
+
+
+def _agent_tier_idle(uuid, text, f):
+    """Best-effort idle check, reusing the same hook state the fleet row uses.
+
+    f is this pane's read_fleet_files() record (or {} if we have none yet).
+    "ended" means the session is over — nothing to fire into, so give up
+    rather than spin for 5 minutes on a dead pane.
+    """
+    state = f.get("state", "idle")
+    if state == "ended":
+        return None
+    if state != "working":
+        return True
+    running = detect_running(DEFAULT_PROVIDER, text, f.get("transcript") or "")
+    return running is False
+
+
+async def _agent_tier_fire(uuid, model, effort, resume):
+    """Wait for the pane to go idle, then apply model/effort (in that order)
+    and, if given, send `resume` as a prompt so work continues at the new tier.
+
+    Runs as a detached task so the HTTP request can return 202 immediately.
+    Respects _PANE_WRITES so it never collides with a UI-driven write.
+    """
+    deadline = time.time() + _AGENT_TIER_TIMEOUT
+    while True:
+        sessions = await all_sessions()
+        s = sessions.get(uuid)
+        if not s:
+            print(f"  [agent-tier] {uuid} pane gone before firing", flush=True)
+            return
+        text = await pane_text(s)
+        f = read_fleet_files().get(uuid) or {}
+        idle = _agent_tier_idle(uuid, text, f)
+        if idle is None:
+            print(f"  [agent-tier] {uuid} session ended before firing", flush=True)
+            return
+        if idle and uuid not in _PANE_WRITES:
+            _PANE_WRITES.add(uuid)
+            try:
+                if model:
+                    await _set_model(s, model)
+                if effort:
+                    await _set_effort(s, effort)
+                if resume:
+                    await _send_provider_text(s, resume, DEFAULT_PROVIDER)
+            finally:
+                _PANE_WRITES.discard(uuid)
+            print(f"  [agent-tier] {uuid} applied model={model!r} effort={effort!r} "
+                  f"resume={'yes' if resume else 'no'}", flush=True)
+            return
+        if time.time() > deadline:
+            print(f"  [agent-tier] {uuid} gave up waiting for idle after "
+                  f"{_AGENT_TIER_TIMEOUT}s", flush=True)
+            return
+        await asyncio.sleep(_AGENT_TIER_POLL)
+
+
+async def agent_tier_set(request):
+    """POST /api/agent/tier — an agent switches its OWN pane's model/effort.
+
+    No uuid in the body: the pane token already names exactly one pane. The
+    change is queued and fired once the pane goes idle, since firing mid-turn
+    would type into a live response.
+    """
+    got, err = await _local_agent(request)
+    if err:
+        return err
+    uuid, b = got
+    model = b.get("model")
+    effort = b.get("effort")
+    resume = b.get("resume")
+    if model is not None and (not isinstance(model, str) or model not in MODELS):
+        return web.json_response({"error": f"bad model {model!r}"}, status=400)
+    if effort is not None and (not isinstance(effort, str) or effort not in AGENT_TIER_EFFORTS):
+        return web.json_response({"error": f"bad effort {effort!r}"}, status=400)
+    if resume is not None and not isinstance(resume, str):
+        return web.json_response({"error": "resume must be a string"}, status=400)
+    if not model and not effort:
+        return web.json_response({"error": "model or effort is required"}, status=400)
+    sessions = await all_sessions()
+    s = sessions.get(uuid)
+    if not s:
+        return web.json_response({"error": "no such pane"}, status=404)
+    job = await s.async_get_variable("jobName") or ""
+    if not is_agent_pane(uuid, job, await pane_text(s)):
+        return web.json_response({"error": "pane shows no agent UI"}, status=403)
+    if provider_of(uuid) != DEFAULT_PROVIDER:
+        return web.json_response(
+            {"error": "agent tier switch is a Claude control — this pane is "
+                      f"running {provider_of(uuid)}"}, status=409)
+    auth.audit(request, "agent.tier", {"uuid": uuid, "model": model,
+                                       "effort": effort, "resume": bool(resume)})
+    print(f"  [agent-tier] {uuid} queued model={model!r} effort={effort!r}", flush=True)
+    task = asyncio.ensure_future(_agent_tier_fire(uuid, model, effort, resume))
+    orchestrator.switching(uuid, task, bool(resume))
+    return web.json_response({"queued": True}, status=202)
+
+
+async def agent_tier_get(request):
+    """GET /api/agent/tier — current model/effort for the caller's own pane.
+
+    Read straight off the hook record read_fleet_files() already parses from
+    Claude's own statusline dump — the same source the fleet UI badges use.
+    Nulls when we have no record yet or the pane isn't Claude.
+    """
+    got, err = await _local_agent(request)
+    if err:
+        return err
+    uuid, _b = got
+    if provider_of(uuid) != DEFAULT_PROVIDER:
+        return web.json_response({"model": None, "effort": None})
+    f = read_fleet_files().get(uuid) or {}
+    return web.json_response({"model": f.get("model") or None,
+                              "effort": f.get("effort") or None})
 
 
 # ── phone-side: integrations (the vault) ─────────────────────────────────────
@@ -10727,6 +11036,21 @@ async def api_mute(request):
     except (RuntimeError, asyncio.TimeoutError) as e:
         return web.json_response({"error": str(e) or "osascript timed out"}, status=502)
     return web.json_response({"muted": state == "true"})
+
+
+@guard
+async def api_sleep_now(request):
+    """Put *this* Mac (the one running the server) to sleep now."""
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "pmset", "sleepnow",
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        out, err = await asyncio.wait_for(proc.communicate(), timeout=5)
+        if proc.returncode != 0:
+            raise RuntimeError((err or b"").decode("utf-8", "replace").strip() or "pmset failed")
+    except (RuntimeError, asyncio.TimeoutError) as e:
+        return web.json_response({"error": str(e) or "pmset timed out"}, status=502)
+    return web.json_response({"ok": True})
 
 
 # ── background load sampler ─────────────────────────────────────────────────
@@ -11453,6 +11777,27 @@ def _write_pidfile():
         print(f"  [reload] pidfile write failed: {type(e).__name__}: {e}", flush=True)
 
 
+# iterm2.run_until_complete() connects once and never retries: when iTerm2 quits,
+# crashes or relaunches (an app update does this), the API socket dies and main()
+# goes on sleeping. The HTTP side stays up, so /api/ping answers 200 while every
+# fleet read fails with ConnectionClosedError and the phone shows nothing — and
+# because the process is alive, neither launchd's KeepAlive nor ensure-dispatch.sh
+# ever restarts it. The old cookie is dead with the old iTerm2 anyway, so there is
+# nothing to salvage in-process: exit and let the supervisor start a fresh one.
+async def _iterm_watchdog(connection):
+    while True:
+        await asyncio.sleep(5)
+        ws = getattr(connection, "websocket", None)
+        if ws is not None and not ws.open:
+            print("  [iterm] API connection to iTerm2 lost — exiting so the "
+                  "supervisor restarts dispatch against the live iTerm2", flush=True)
+            try:
+                PID_FILE.unlink(missing_ok=True)
+            except Exception:
+                pass
+            os._exit(75)                        # EX_TEMPFAIL: restart me
+
+
 def _install_hot_reload(runner):
     _reloading = False
 
@@ -11553,6 +11898,7 @@ async def main(connection):
     app.router.add_get("/api/devices", api_devices)
     app.router.add_post("/api/wake", api_wake)
     app.router.add_post("/api/sleep", api_sleep)
+    app.router.add_post("/api/sleep-now", api_sleep_now)
     app.router.add_get("/api/mute", api_mute)
     app.router.add_post("/api/mute", api_mute)
     app.router.add_get("/api/sysinfo", api_sysinfo)
@@ -11589,6 +11935,8 @@ async def main(connection):
     app.router.add_post("/agent/request", agent_request)
     app.router.add_post("/agent/fetch", agent_fetch)
     app.router.add_post("/agent/list", agent_list)
+    app.router.add_post("/api/agent/tier", agent_tier_set)
+    app.router.add_get("/api/agent/tier", agent_tier_get)
     # passkey enrolment and unlock — the only endpoints a locked session may use
     app.router.add_get("/manifest.webmanifest", manifest)
     app.router.add_get("/icons/{name}", icon)
@@ -11631,6 +11979,7 @@ async def main(connection):
 
     _write_pidfile()
     _install_hot_reload(runner)                 # `kill -HUP` re-execs in place (deploy)
+    asyncio.create_task(_iterm_watchdog(connection))  # exit (→ restart) if iTerm2 goes away
 
     asyncio.create_task(_conn_watch())         # conn.log: restarts, loop stalls, Tailscale flaps
     asyncio.create_task(_notify_watcher())     # push when sessions finish / need input

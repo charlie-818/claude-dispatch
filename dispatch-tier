@@ -1,0 +1,119 @@
+#!/usr/bin/env python3
+"""dispatch-tier — let the agent in this Dispatch pane switch its OWN model/effort.
+
+    dispatch-tier                              # print current model/effort
+    dispatch-tier <model> <effort>              # queue a switch
+    dispatch-tier <model> <effort> --resume "text"   # ...then continue with this prompt
+
+Either <model> or <effort> may be "-" to leave that one alone. The switch is
+queued, not immediate: the broker waits for this pane to go idle before it
+types /model and /effort, so it never interrupts a turn in flight.
+
+Auth is the same per-pane capability handle dispatch-auth uses: the
+DISPATCH_AGENT_TOKEN and DISPATCH_URL env vars injected at spawn. There is no
+uuid to pass — the token already names this pane and only this pane.
+"""
+import json
+import os
+import sys
+import urllib.error
+import urllib.request
+
+URL = os.environ.get("DISPATCH_URL", "http://127.0.0.1:8788").rstrip("/")
+TOKEN = os.environ.get("DISPATCH_AGENT_TOKEN", "")
+
+
+def _need_token():
+    if not TOKEN:
+        sys.stderr.write("dispatch-tier: not in a Dispatch pane\n")
+        sys.exit(3)
+
+
+def _post(path, body):
+    data = json.dumps(body).encode()
+    req = urllib.request.Request(URL + path, data=data,
+                                 headers={"Content-Type": "application/json"},
+                                 method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return r.status, json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        try:
+            return e.code, json.loads(e.read() or b"{}")
+        except Exception:
+            return e.code, {}
+    except Exception as e:
+        return 0, {"error": str(e)}
+
+
+def _get(path, params):
+    data = json.dumps(params).encode()
+    req = urllib.request.Request(URL + path, data=data,
+                                 headers={"Content-Type": "application/json"},
+                                 method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return r.status, json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        try:
+            return e.code, json.loads(e.read() or b"{}")
+        except Exception:
+            return e.code, {}
+    except Exception as e:
+        return 0, {"error": str(e)}
+
+
+def cmd_status():
+    _need_token()
+    st, d = _get("/api/agent/tier", {"token": TOKEN})
+    if st != 200:
+        sys.stderr.write(f"dispatch-tier: {d.get('error', st)}\n")
+        return 1
+    model = d.get("model") or "(unknown)"
+    effort = d.get("effort") or "(unknown)"
+    print(f"model: {model}")
+    print(f"effort: {effort}")
+    return 0
+
+
+def cmd_set(model, effort, resume=None):
+    _need_token()
+    body = {"token": TOKEN}
+    if model and model != "-":
+        body["model"] = model
+    if effort and effort != "-":
+        body["effort"] = effort
+    if resume is not None:
+        body["resume"] = resume
+    st, d = _post("/api/agent/tier", body)
+    if st == 202 and d.get("queued"):
+        sys.stderr.write("Queued — will apply once this pane goes idle.\n")
+        return 0
+    sys.stderr.write(f"dispatch-tier: {d.get('error', st)}\n")
+    return 1
+
+
+USAGE = __doc__
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        sys.stderr.write(USAGE)
+        return 0
+    if len(argv) < 2:
+        sys.stderr.write("usage: dispatch-tier <model> <effort> [--resume \"text\"]\n")
+        return 2
+    model, effort, rest = argv[0], argv[1], argv[2:]
+    resume = None
+    if rest:
+        if rest[0] != "--resume" or len(rest) < 2:
+            sys.stderr.write("usage: dispatch-tier <model> <effort> [--resume \"text\"]\n")
+            return 2
+        resume = rest[1]
+    return cmd_set(model, effort, resume)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 1:
+        sys.exit(cmd_status())
+    sys.exit(main(sys.argv[1:]))
