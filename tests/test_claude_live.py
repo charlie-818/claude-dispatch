@@ -62,3 +62,21 @@ def test_is_spinner_new_and_old_format():
     assert srv._is_spinner("· Pulling Helius bill and usage… (4m 42s · ↓ 22.6k tokens · thought for 2s)")
     assert srv._is_spinner("✶ Seasoning… (2m 52s)")
     assert not srv._is_spinner("✻ Worked for 1m 3s")
+
+
+def test_hook_status_first_and_summary_row():
+    # pasted from a live pane: hook status ahead of the elapsed time, and a
+    # "N/M tasks done" summary row with the list flush left under it
+    lv = srv.parse_claude_live(
+        "· Cutting bank-p3 duplicate reads… (running Stop hooks… 0/4 · 8s · ↓ 391 tokens · thought for 3s)\n"
+        "0/3 tasks done · 2 in progress\n"
+        "◼ bank-p3: stop duplicate watcher reads\n"
+        "◻ Slim signer feed streams\n"
+        "◼ Dashboard: fix wasted Helius re-reads (keep 5 min)\n"
+        "──────────────────────────────────────────\n"
+        "──⏵⏵ bypass permissions on (shift+tab to cycle) · esc to interrupt\n")
+    assert lv["verb"] == "Cutting bank-p3 duplicate reads"
+    assert (lv["elapsed"], lv["tokens"], lv["thought"]) == (8, 391, 3)
+    assert [t["st"] for t in lv["tasks"]] == ["in_progress", "pending", "in_progress"]
+    assert (lv["done"], lv["total"]) == (0, 3)
+    assert lv["step"] == "bank-p3: stop duplicate watcher reads"

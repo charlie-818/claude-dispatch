@@ -5209,7 +5209,7 @@ function stripGrokPrompt(lines){
 // Newer builds put the in-progress task's activeForm there instead of one
 // gerund ("· Pulling Helius bill and usage… (4m 42s · ↓ 22.6k tokens)"), so a
 // multi-word head counts too — but only with the live "… (<time>" after it.
-const STATUS_LINE = /^\s*[·✢✳✶✻✽*]\s+(?:[A-Z][^\s…]*(?:…|\s+for\s+\d)|\S[^…]{0,200}…\s*\(\d)/;   // [^\s…]: verbs like "Sautéed"
+const STATUS_LINE = /^\s*[·✢✳✶✻✽*]\s+(?:[A-Z][^\s…]*(?:…|\s+for\s+\d)|\S[^…]{0,200}…\s*\((?:\d|running\b))/;   // [^\s…]: verbs like "Sautéed"
 const KEY_HINT = /\bctrl\+(enter|[botre])\b/gi;
 function linkKeys(html){
   return html.replace(KEY_HINT, (m, c) =>
@@ -5278,12 +5278,13 @@ function turnTokens(rows){
      ⎿  ✔ Done step / ◼ In progress / ◻ Pending / … +3 pending
    Rows after the spinner at index i → {n (rows used), tasks, hidden}. */
 const LTASK = /^\s*(?:⎿\s*)?([◼◻☐☑✔✓■□◾◽])\s+(\S.*?)\s*$/;
+const LSUM = /^\s*(?:⎿\s*)?(\d+)\/(\d+)\s+tasks?\s+done\b/;   // "0/3 tasks done · 2 in progress"
 const LMORE = /^\s*(?:⎿\s*)?…\s*\+(\d+)\s+(pending|completed|in progress|more)\b/i;
 const LMARK = {'◼':'in_progress','■':'in_progress','◾':'in_progress','◻':'pending',
   '□':'pending','◽':'pending','☐':'pending','✔':'completed','✓':'completed','☑':'completed'};
 function liveTasks(lines, i){
   const tasks = [], hidden = {pending:0, completed:0, in_progress:0};
-  let j = i + 1, col = -1;
+  let j = i + 1, col = -1, sum = null;
   // a narrow pane wraps the spinner's "(…)" onto the next row or two
   if (!/\)/.test(lines[i])) while (j < lines.length && j - i <= 3 && !/^\s*(?:⎿|[◼◻✔])/.test(lines[j])){
     const c = /\)/.test(lines[j]); j++; if (c) break;
@@ -5292,6 +5293,8 @@ function liveTasks(lines, i){
   for (; j < lines.length; j++){
     const l = lines[j].replace(/\u00a0/g, ' ');
     if (!l.trim()) break;
+    const sm = !tasks.length && l.match(LSUM);
+    if (sm){ sum = [+sm[1], +sm[2]]; continue; }
     const m = l.match(LTASK);
     if (m && LMARK[m[1]]){ tasks.push({s: m[2], st: LMARK[m[1]]}); col = l.indexOf(m[1]); continue; }
     const mm = l.match(LMORE);
@@ -5301,7 +5304,7 @@ function liveTasks(lines, i){
     }
     break;
   }
-  return {n: j - i - 1, wrap, tasks, hidden};
+  return {n: j - i - 1, wrap, tasks, hidden, sum};
 }
 let LSTRIP_OPEN = false, LSTRIP_KEY = '';
 function toggleLstrip(){
@@ -5316,11 +5319,12 @@ function renderLstrip(lt){
     return;
   }
   const h = lt.hidden;
-  const done = tasks.filter(t => t.st === 'completed').length + h.completed;
-  const total = tasks.length + h.pending + h.completed + h.in_progress;
+  let done = tasks.filter(t => t.st === 'completed').length + h.completed;
+  let total = tasks.length + h.pending + h.completed + h.in_progress;
+  if (lt.sum && lt.sum[1] >= total) [done, total] = lt.sum;   // Claude's own count wins
   const cur = tasks.find(t => t.st === 'in_progress');
   const step = cur ? cur.s : done >= total ? 'All steps done' : 'Next: ' + ((tasks.find(t => t.st === 'pending') || {}).s || '');
-  const key = JSON.stringify([tasks, h, LSTRIP_OPEN]);
+  const key = JSON.stringify([tasks, h, lt.sum, LSTRIP_OPEN]);
   if (key === LSTRIP_KEY) return;           // nothing moved: leave the DOM alone
   LSTRIP_KEY = key;
   let html = `<div class="bga-prow"><b>${esc(step)}</b><span class="bga-pmeta">${done}/${total}</span></div>`

@@ -470,6 +470,8 @@ def _is_spinner(line):
 # ✔ done). parse_claude_live() turns that into numbers for the fleet row.
 _LIVE_HEAD_RE = re.compile(r"^\s*[·✢✳✶✻✽*]\s+(\S.*?)…\s*\((.*)$")
 _LIVE_TASK_RE = re.compile(r"^\s*(?:⎿\s*)?([◼◻☐☑✔✓■□◾◽])\s+(\S.*?)\s*$")
+# "0/3 tasks done · 2 in progress" — a summary row some builds put above the list
+_LIVE_SUM_RE = re.compile(r"^\s*(?:⎿\s*)?(\d+)/(\d+)\s+tasks?\s+done\b")
 _LIVE_MORE_RE = re.compile(
     r"^\s*(?:⎿\s*)?…\s*\+(\d+)\s+(pending|completed|in progress|more)\b", re.I)
 _LIVE_MARK = {"◼": "in_progress", "■": "in_progress", "◾": "in_progress",
@@ -522,11 +524,13 @@ def parse_claude_live(text):
         j += 1
     inside = inside.split(")", 1)[0]
     parts = [p.strip() for p in inside.split("·")]
-    elapsed = _dur_secs(parts[0]) if parts else None
+    # usually first, but "(running Stop hooks… 0/4 · 8s · …)" puts a hook
+    # status ahead of it
+    elapsed = next((d for d in map(_dur_secs, parts) if d is not None), None)
     if elapsed is None:
         return None                          # not a live spinner after all
     tokens = thought = None
-    for p in parts[1:]:
+    for p in parts:
         t = re.match(r"[↓↑]?\s*([\d.,]+\s*[kKmM]?)\s+tokens?\b", p)
         if t:
             tokens = _tok_count(t.group(1))
@@ -535,10 +539,14 @@ def parse_claude_live(text):
         if t:
             thought = _dur_secs(t.group(1))
     tasks, hidden = [], {"pending": 0, "completed": 0, "in_progress": 0}
-    mark_col = None
+    mark_col = summary = None
     for l in lines[j:]:
         if not l.strip() or BOX_RULE_RE.match(l.strip()) or "❯" in l:
             break
+        sm = _LIVE_SUM_RE.match(l)
+        if sm and not tasks:
+            summary = (int(sm.group(1)), int(sm.group(2)))
+            continue
         tm = _LIVE_TASK_RE.match(l)
         if tm and tm.group(1) in _LIVE_MARK:
             tasks.append({"s": tm.group(2)[:200], "st": _LIVE_MARK[tm.group(1)]})
@@ -556,6 +564,8 @@ def parse_claude_live(text):
         break
     done = sum(t["st"] == "completed" for t in tasks) + hidden["completed"]
     total = len(tasks) + sum(hidden.values())
+    if summary and summary[1] >= total:      # Claude's own count wins
+        done, total = summary
     step = next((t["s"] for t in tasks if t["st"] == "in_progress"), "")
     return {"verb": verb[:120], "elapsed": elapsed, "tokens": tokens,
             "thought": thought, "tasks": tasks, "done": done, "total": total,
