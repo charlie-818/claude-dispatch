@@ -163,7 +163,9 @@ cmd_wake() {
   fi
 
   say "checking dispatch ..."
-  if ssh_to "$addr" 'pgrep -f "claude-dispatch/server.py" >/dev/null'; then
+  # Ask the port, not pgrep: launchd starts it as a bare `python server.py`, so
+  # its command line never contains the repo path a pattern could match.
+  if ssh_to "$addr" 'lsof -nP -iTCP:8788 -sTCP:LISTEN >/dev/null'; then
     say "  server.py already running"
   else
     say "  not running - starting it via launchd"
@@ -262,7 +264,7 @@ cmd_status() {
     say "ssh        : up ($addr)"
     say "sleep      : $(ssh_to "$addr" 'pmset -g | grep -E "^[[:space:]]*(SleepDisabled|sleep)[[:space:]]" | head -2 | tr "\n" "; "')"
     say "power      : $(ssh_to "$addr" "pmset -g batt | tail -1 | sed 's/^[[:space:]]*//'")"
-    say "dispatch   : $(ssh_to "$addr" 'pgrep -f "claude-dispatch/server.py" >/dev/null && echo running || echo "not running"')"
+    say "dispatch   : $(ssh_to "$addr" 'lsof -nP -iTCP:8788 -sTCP:LISTEN >/dev/null && echo running || echo "not running"')"
     say "auto-sleep : $(ssh_to "$addr" "launchctl list 2>/dev/null | grep -q $AUTOSLEEP_LABEL && echo 'armed (${IDLE_MIN}m idle)' || echo 'NOT armed'")"
     say "idle for   : $(ssh_to "$addr" 'st=$(stat -f %m $HOME/claude-dispatch/.last_activity 2>/dev/null || echo 0); [ "$st" = 0 ] && echo "no stamp yet" || echo "$(( ($(date +%s) - st) / 60 ))m"')"
   else
