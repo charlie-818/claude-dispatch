@@ -445,12 +445,121 @@ def trust_dir(path):
 # changing spinner line (so the surrounding footer copies become byte-identical),
 # then collapse adjacent duplicate blocks. Applied to scrollback ONLY — the live
 # screen (`pane_text`) keeps its footer so the phone still shows real-time status.
-_SPINNER_RE = re.compile(r"…\s*\((?:\d+m(?:\s*\d+s)?|\d+s)\)\s*$")
+# Elapsed first, then (newer builds) "· ↓ 22.6k tokens · thought for 2s".
+_SPINNER_RE = re.compile(
+    r"…\s*\((?:\d+h\s*)?(?:\d+m(?:\s*\d+s)?|\d+s)(?:\s*·[^()]*)?\)\s*$")
 
 
 def _is_spinner(line):
-    s = line.strip().lstrip("·⎿✢✳✶✽*⏺ ").strip()
+    s = line.strip().lstrip("·⎿✢✳✶✻✽*⏺ ").strip()
     return bool(s) and bool(_SPINNER_RE.search(s))
+
+
+# ── Claude's live turn line ─────────────────────────────────────────────────
+# Newer Claude Code paints, above the input box while a turn runs:
+#
+#   · Pulling Helius bill and usage… (4m 42s · ↓ 22.6k tokens · thought for 2s)
+#     ⎿  ◼ Get real Helius bill + usage
+#        ◻ Price Helius plans and alternatives
+#        ✔ Done step
+#        … +3 pending
+#
+# The verb is the in-progress task's activeForm (or a random gerund), the
+# parenthesis the turn's elapsed time, output tokens and thinking time, and the
+# ⎿ block the TaskCreate/TodoWrite checklist (◼ in progress, ◻ pending,
+# ✔ done). parse_claude_live() turns that into numbers for the fleet row.
+_LIVE_HEAD_RE = re.compile(r"^\s*[·✢✳✶✻✽*]\s+(\S.*?)…\s*\((.*)$")
+_LIVE_TASK_RE = re.compile(r"^\s*(?:⎿\s*)?([◼◻☐☑✔✓■□◾◽])\s+(\S.*?)\s*$")
+_LIVE_MORE_RE = re.compile(
+    r"^\s*(?:⎿\s*)?…\s*\+(\d+)\s+(pending|completed|in progress|more)\b", re.I)
+_LIVE_MARK = {"◼": "in_progress", "■": "in_progress", "◾": "in_progress",
+              "◻": "pending", "□": "pending", "◽": "pending", "☐": "pending",
+              "✔": "completed", "✓": "completed", "☑": "completed"}
+
+
+def _dur_secs(s):
+    """'1h 2m 3s' / '4m 42s' / '34s' / '2m' → seconds, or None."""
+    m = re.fullmatch(r"\s*(?:(\d+)h)?\s*(?:(\d+)m)?\s*(?:(\d+)s)?\s*", s or "")
+    if not m or not any(m.groups()):
+        return None
+    h, mi, se = (int(g or 0) for g in m.groups())
+    return h * 3600 + mi * 60 + se
+
+
+def _tok_count(s):
+    """'22.6k' / '1.2M' / '842' → int, or None."""
+    m = re.fullmatch(r"\s*([\d.,]+)\s*([kKmM]?)\s*", s or "")
+    if not m:
+        return None
+    try:
+        v = float(m.group(1).replace(",", ""))
+    except ValueError:
+        return None
+    return int(round(v * {"k": 1e3, "m": 1e6}.get(m.group(2).lower(), 1)))
+
+
+def parse_claude_live(text):
+    """The live turn line + checklist on Claude's screen, or None when no turn
+    is running. {verb, elapsed, tokens, thought, tasks:[{s, st}], done, total,
+    step}; elapsed/thought in seconds, tokens = output tokens this turn. Tasks
+    hidden behind a "… +N pending" row count toward total but are not listed."""
+    lines = (text or "").replace("\xa0", " ").splitlines()
+    # only the bottom of the screen is live; old spinners in scrollback are not
+    lo = max(0, len(lines) - 60)
+    head = None
+    for i in range(len(lines) - 1, lo - 1, -1):
+        if _LIVE_HEAD_RE.match(lines[i]):
+            head = i
+            break
+    if head is None:
+        return None
+    m = _LIVE_HEAD_RE.match(lines[head])
+    verb, inside = m.group(1).strip(), m.group(2)
+    j = head + 1
+    # a narrow pane hard-wraps the parenthesis onto the next row or two
+    while ")" not in inside and j < len(lines) and j - head <= 3:
+        inside += " " + lines[j].strip()
+        j += 1
+    inside = inside.split(")", 1)[0]
+    parts = [p.strip() for p in inside.split("·")]
+    elapsed = _dur_secs(parts[0]) if parts else None
+    if elapsed is None:
+        return None                          # not a live spinner after all
+    tokens = thought = None
+    for p in parts[1:]:
+        t = re.match(r"[↓↑]?\s*([\d.,]+\s*[kKmM]?)\s+tokens?\b", p)
+        if t:
+            tokens = _tok_count(t.group(1))
+            continue
+        t = re.match(r"thought for\s+(.+)$", p)
+        if t:
+            thought = _dur_secs(t.group(1))
+    tasks, hidden = [], {"pending": 0, "completed": 0, "in_progress": 0}
+    mark_col = None
+    for l in lines[j:]:
+        if not l.strip() or BOX_RULE_RE.match(l.strip()) or "❯" in l:
+            break
+        tm = _LIVE_TASK_RE.match(l)
+        if tm and tm.group(1) in _LIVE_MARK:
+            tasks.append({"s": tm.group(2)[:200], "st": _LIVE_MARK[tm.group(1)]})
+            mark_col = l.find(tm.group(1))
+            continue
+        mm = _LIVE_MORE_RE.match(l)
+        if mm:
+            k = mm.group(2).lower().replace(" ", "_")
+            hidden["pending" if k == "more" else k] += int(mm.group(1))
+            continue
+        # a long task wraps onto rows indented past its mark
+        if tasks and mark_col is not None and len(l) - len(l.lstrip()) > mark_col:
+            tasks[-1]["s"] = (tasks[-1]["s"] + " " + l.strip())[:200]
+            continue
+        break
+    done = sum(t["st"] == "completed" for t in tasks) + hidden["completed"]
+    total = len(tasks) + sum(hidden.values())
+    step = next((t["s"] for t in tasks if t["st"] == "in_progress"), "")
+    return {"verb": verb[:120], "elapsed": elapsed, "tokens": tokens,
+            "thought": thought, "tasks": tasks, "done": done, "total": total,
+            "step": step}
 
 
 # Full-width box borders are the width fingerprint of a TUI frame: it draws
@@ -4268,6 +4377,10 @@ async def _fleet_row(uuid, s, files):
             "subs": (f or {}).get("subs") or [],  # in-flight subagents → yard pets
             # background subagents still running (None: provider has no count)
             "bga": (f or {}).get("bga"),
+            # the live turn line + checklist (elapsed, output tokens, steps);
+            # None while idle or on a build without it
+            "live": (parse_claude_live(txt)
+                     if provider == DEFAULT_PROVIDER and state == "working" else None),
             **_row_brief(uuid, (f or {}).get("prompts"), (f or {}).get("transcript"),
                          (f or {}).get("prompt_text")),
             # Enough lines that the current `⏺ Tool(args)` action line is in the

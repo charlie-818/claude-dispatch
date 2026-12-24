@@ -554,6 +554,15 @@
   .hstat::before{content:'\00a0·\00a0';color:var(--dim)}
   .smrow .meta:empty + .hstat::before{content:none}
   .hstat.done{color:var(--dim)}
+  /* Claude's live checklist (TaskCreate/TodoWrite), lifted out of the pane:
+     one row "2/4  Step in progress" over a thin bar; tap for every step. */
+  .lstrip{flex:none;position:relative;z-index:2;background:var(--bg);
+    padding:0 16px 8px;display:flex;flex-direction:column;gap:6px;cursor:pointer}
+  .lstrip[hidden]{display:none}
+  .lstrip .bga-prow{justify-content:flex-start;min-height:20px}
+  .lstrip .bga-prow b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .lstrip .bga-pmeta{flex:none}
+  .lstrip .bga-check-list{margin-top:2px;max-height:40vh;overflow-y:auto}
   .bgabtn::before{content:"";width:8px;height:8px;border-radius:50%;
     border:1.5px solid currentColor;border-right-color:transparent;
     animation:sendspin .9s linear infinite}
@@ -1966,6 +1975,8 @@
     </button>
     </div>
   </header>
+  <div class="lstrip" id="lstrip" hidden role="button" aria-expanded="false"
+       onclick="toggleLstrip()"></div>
   <div class="sessinfo" id="sessinfo" hidden>
     <div class="ss-row">
       <div class="ss-head">
@@ -3498,6 +3509,9 @@ function activity(s){
   if (st === 'waiting') return {verb:'!', rest:(s.prompt && s.prompt.question) || 'needs an answer'};
   if (st === 'ended')   return {verb:'', rest:'done'};
   if (st === 'idle')    return {verb:'', rest:'idle'};
+  // Claude's own checklist says which step of how many — the clearest answer
+  const lv = s.live;
+  if (lv && lv.total && lv.step) return {verb:`${lv.done}/${lv.total}`, rest:lv.step};
   // Working: the newest tool call from the transcript is authoritative — the
   // screen scrape lost it under tool output. Fall back to the scrape, then to a
   // plain thinking/working, only when there's no transcript action yet.
@@ -4858,6 +4872,7 @@ function openSession(uuid){
   history = []; live = ''; pinBottom = true; lastSig = null; readLost = null;   // land at newest output
   dropTailSlack(document.getElementById('pane'));
   renderHstat('');                 // the last chat's timer mustn't flash on this one
+  LSTRIP_OPEN = false; renderLstrip(null);
   TURN_TOK = {uuid: current && current.uuid, turns: [], n: -1};
   // A summary we've already shown for this chat paints with the page, not
   // after the fetch — the refetch below only swaps the text if it changed.
@@ -5191,7 +5206,10 @@ function stripGrokPrompt(lines){
    ("✻ Cooked for 14s"). It lives in the strip above the pane, not in the
    transcript. Only the screen's last few lines are searched — the same glyph
    in old scrollback is history. */
-const STATUS_LINE = /^\s*[·✢✳✶✻✽*]\s+[A-Z][^\s…]*(?:…|\s+for\s+\d)/;   // [^\s…]: verbs like "Sautéed"
+// Newer builds put the in-progress task's activeForm there instead of one
+// gerund ("· Pulling Helius bill and usage… (4m 42s · ↓ 22.6k tokens)"), so a
+// multi-word head counts too — but only with the live "… (<time>" after it.
+const STATUS_LINE = /^\s*[·✢✳✶✻✽*]\s+(?:[A-Z][^\s…]*(?:…|\s+for\s+\d)|\S[^…]{0,200}…\s*\(\d)/;   // [^\s…]: verbs like "Sautéed"
 const KEY_HINT = /\bctrl\+(enter|[botre])\b/gi;
 function linkKeys(html){
   return html.replace(KEY_HINT, (m, c) =>
@@ -5208,7 +5226,10 @@ function renderHstat(found){
     const fr = found.match(/\bfor\s+((?:\d+[hms]\s*)+)/);
     done = !!fr && !/…/.test(found);
     const time = (parts.find(s => /^\d+[hms]\b/.test(s)) || (fr && fr[1]) || '').trim();
-    html = time || (done ? 'done' : 'working');
+    // newer builds: "(4m 42s · ↓ 22.6k tokens · thought for 2s)" — the turn's
+    // output tokens ride along with the time
+    const tk = parts.map(s => s.match(/^[↓↑]?\s*([\d.,]+\s*[kKmM]?)\s+tokens?\b/)).find(Boolean);
+    html = (time || (done ? 'done' : 'working')) + (tk && !done ? ` · ${tk[1].replace(/\s+/g, '')} tok` : '');
   }
   if (el.__h !== html){ el.textContent = html; el.__h = html; el.title = found; }
   el.classList.toggle('done', done);
@@ -5253,21 +5274,91 @@ function turnTokens(rows){
   }
   return out;
 }
+/* The checklist Claude hangs under its live spinner:
+     ⎿  ✔ Done step / ◼ In progress / ◻ Pending / … +3 pending
+   Rows after the spinner at index i → {n (rows used), tasks, hidden}. */
+const LTASK = /^\s*(?:⎿\s*)?([◼◻☐☑✔✓■□◾◽])\s+(\S.*?)\s*$/;
+const LMORE = /^\s*(?:⎿\s*)?…\s*\+(\d+)\s+(pending|completed|in progress|more)\b/i;
+const LMARK = {'◼':'in_progress','■':'in_progress','◾':'in_progress','◻':'pending',
+  '□':'pending','◽':'pending','☐':'pending','✔':'completed','✓':'completed','☑':'completed'};
+function liveTasks(lines, i){
+  const tasks = [], hidden = {pending:0, completed:0, in_progress:0};
+  let j = i + 1, col = -1;
+  // a narrow pane wraps the spinner's "(…)" onto the next row or two
+  if (!/\)/.test(lines[i])) while (j < lines.length && j - i <= 3 && !/^\s*(?:⎿|[◼◻✔])/.test(lines[j])){
+    const c = /\)/.test(lines[j]); j++; if (c) break;
+  }
+  const wrap = j - i - 1;
+  for (; j < lines.length; j++){
+    const l = lines[j].replace(/\u00a0/g, ' ');
+    if (!l.trim()) break;
+    const m = l.match(LTASK);
+    if (m && LMARK[m[1]]){ tasks.push({s: m[2], st: LMARK[m[1]]}); col = l.indexOf(m[1]); continue; }
+    const mm = l.match(LMORE);
+    if (mm){ const k = mm[2].toLowerCase().replace(' ', '_'); hidden[k === 'more' ? 'pending' : k] += +mm[1]; continue; }
+    if (tasks.length && col >= 0 && l.length - l.trimStart().length > col){
+      tasks[tasks.length - 1].s += ' ' + l.trim(); continue;
+    }
+    break;
+  }
+  return {n: j - i - 1, wrap, tasks, hidden};
+}
+let LSTRIP_OPEN = false, LSTRIP_KEY = '';
+function toggleLstrip(){
+  LSTRIP_OPEN = !LSTRIP_OPEN; LSTRIP_KEY = '';
+  if (typeof paint === 'function') paint(true);
+}
+function renderLstrip(lt){
+  const el = document.getElementById('lstrip');
+  const tasks = (lt && lt.tasks) || [];
+  if (!tasks.length){
+    if (!el.hidden){ el.hidden = true; el.innerHTML = ''; LSTRIP_KEY = ''; }
+    return;
+  }
+  const h = lt.hidden;
+  const done = tasks.filter(t => t.st === 'completed').length + h.completed;
+  const total = tasks.length + h.pending + h.completed + h.in_progress;
+  const cur = tasks.find(t => t.st === 'in_progress');
+  const step = cur ? cur.s : done >= total ? 'All steps done' : 'Next: ' + ((tasks.find(t => t.st === 'pending') || {}).s || '');
+  const key = JSON.stringify([tasks, h, LSTRIP_OPEN]);
+  if (key === LSTRIP_KEY) return;           // nothing moved: leave the DOM alone
+  LSTRIP_KEY = key;
+  let html = `<div class="bga-prow"><b>${esc(step)}</b><span class="bga-pmeta">${done}/${total}</span></div>`
+    + `<div class="bga-bar"><i style="width:${total ? (done / total * 100).toFixed(0) : 0}%"></i></div>`;
+  if (LSTRIP_OPEN){
+    html += '<div class="bga-check-list">' + tasks.map(t =>
+      `<div class="bga-check-row${t.st === 'completed' ? ' done' : t.st === 'in_progress' ? ' active' : ''}">`
+      + `<span class="m">${t.st === 'completed' ? '✓' : t.st === 'in_progress' ? '●' : '○'}</span>`
+      + `<span>${esc(t.s)}</span></div>`).join('')
+      + (h.pending + h.completed + h.in_progress
+          ? `<div class="bga-check-row done"><span class="m"></span><span>+${h.pending + h.completed + h.in_progress} more</span></div>` : '')
+      + '</div>';
+  }
+  el.innerHTML = html;
+  el.setAttribute('aria-expanded', LSTRIP_OPEN);
+  el.hidden = false;
+}
 function liftStatus(text, prov){
-  let found = '';
+  let found = '', lt = null;
   if (prov === 'claude' && text){
     const lines = text.split('\n');
-    for (let i = lines.length - 1; i >= Math.max(0, lines.length - 12); i--){
+    // 40 rows up: a long checklist sits between the spinner and the bottom
+    for (let i = lines.length - 1; i >= Math.max(0, lines.length - 40); i--){
       if (!STATUS_LINE.test(lines[i])) continue;
       // a finished section's "✻ Worked for 1m 30s" stays at the bottom of the
       // transcript (it carries the section's tokens, see turnTokens); only the
-      // live spinner moves up into the header
-      if (!DONE_LINE.test(lines[i])){ found = lines[i].trim(); lines.splice(i, 1); }
+      // live spinner moves up into the header, its checklist into the strip
+      if (!DONE_LINE.test(lines[i])){
+        lt = liveTasks(lines, i);
+        found = lines.slice(i, i + 1 + lt.wrap).map(l => l.trim()).join(' ');
+        lines.splice(i, 1 + lt.n);
+      }
       break;
     }
     if (found) text = lines.join('\n').replace(/\n+$/, '');
   }
   renderHstat(found);
+  renderLstrip(lt);
   return text;
 }
 
