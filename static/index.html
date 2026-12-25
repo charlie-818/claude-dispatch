@@ -5296,13 +5296,20 @@ const LMORE = /^\s*(?:⎿\s*)?…\s*\+(\d+)\s+(pending|completed|in progress|mor
 const LMARK = {'◼':'in_progress','■':'in_progress','◾':'in_progress','◻':'pending',
   '□':'pending','◽':'pending','☐':'pending','✔':'completed','✓':'completed','☑':'completed'};
 function liveTasks(lines, i){
-  const tasks = [], hidden = {pending:0, completed:0, in_progress:0};
-  let j = i + 1, col = -1, sum = null;
+  let j = i + 1;
   // a narrow pane wraps the spinner's "(…)" onto the next row or two
   if (!/\)/.test(lines[i])) while (j < lines.length && j - i <= 3 && !/^\s*(?:⎿|[◼◻✔])/.test(lines[j])){
     const c = /\)/.test(lines[j]); j++; if (c) break;
   }
   const wrap = j - i - 1;
+  const r = collectTasks(lines, j);
+  return {n: r.end - i - 1, wrap, tasks: r.tasks, hidden: r.hidden, sum: r.sum};
+}
+/* The checklist rows from index j down: an optional "N/M tasks done" row,
+   ◼/◻/✔ rows, "… +N pending", wrapped task text. Stops at anything else. */
+function collectTasks(lines, j){
+  const tasks = [], hidden = {pending:0, completed:0, in_progress:0};
+  let col = -1, sum = null;
   for (; j < lines.length; j++){
     const l = lines[j].replace(/\u00a0/g, ' ');
     if (!l.trim()) break;
@@ -5317,7 +5324,27 @@ function liveTasks(lines, i){
     }
     break;
   }
-  return {n: j - i - 1, wrap, tasks, hidden, sum};
+  return {end: j, tasks, hidden, sum};
+}
+/* An idle chat keeps its unfinished checklist on screen with no spinner:
+     ✻ Cooked for 20s · done 10:31 PM
+       2/3 tasks done
+       ✔ … / ◻ …
+   Only a block that ends the screen counts, and only behind a summary row or
+   a done line — a "✔ Tests pass" in a reply must stay where it is. */
+function idleTasks(lines){
+  let end = lines.length;
+  while (end > 0 && !lines[end - 1].trim()) end--;
+  for (let s = end - 1; s >= Math.max(0, end - 40); s--){
+    const l = lines[s].replace(/\u00a0/g, ' ');
+    if (!l.trim()) return null;
+    const anchored = LSUM.test(l) || (LTASK.test(l) && s > 0 && DONE_LINE.test(lines[s - 1]));
+    if (!anchored) continue;
+    const r = collectTasks(lines, s);
+    if (r.end < end || !r.tasks.length) return null;
+    return {start: s, n: r.end - s, wrap: 0, tasks: r.tasks, hidden: r.hidden, sum: r.sum};
+  }
+  return null;
 }
 let LSTRIP_OPEN = false, LSTRIP_KEY = '';
 function toggleLstrip(){
@@ -5377,7 +5404,11 @@ function liftStatus(text, prov){
       }
       break;
     }
-    if (found) text = lines.join('\n').replace(/\n+$/, '');
+    if (!found){
+      lt = idleTasks(lines);
+      if (lt) lines.splice(lt.start, lt.n);
+    }
+    if (found || lt) text = lines.join('\n').replace(/\n+$/, '');
   }
   renderHstat(found);
   renderLstrip(lt, found);
