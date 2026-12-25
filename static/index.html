@@ -5232,10 +5232,7 @@ function linkKeys(html){
 }
 /* "✳ Skedaddling… (1m 12s · ↓ 2.3k tokens · esc to interrupt)" or
    "✻ Worked for 1m 3s" → the subtitle's status: just the elapsed time. */
-// rounded for the header; the strip's detail has the exact figure
-const tokRound = t => { const m = t.match(/^([\d.,]+)([kKmM]?)$/); if (!m) return t;
-  const v = parseFloat(m[1].replace(/,/g, '')); return m[2] && v >= 10 ? Math.round(v) + m[2].toLowerCase() : t; };
-function renderHstat(found, quiet){
+function renderHstat(found){
   const el = document.getElementById('hstat');
   let html = '', done = false;
   if (found){
@@ -5244,11 +5241,8 @@ function renderHstat(found, quiet){
     const fr = found.match(/\bfor\s+((?:\d+[hms]\s*)+)/);
     done = !!fr && !/…/.test(found);
     const time = (parts.find(s => /^\d+[hms]\b/.test(s)) || (fr && fr[1]) || '').trim();
-    // newer builds: "(4m 42s · ↓ 22.6k tokens · thought for 2s)" — the turn's
-    // output tokens ride along with the time
-    const tk = parts.map(s => s.match(/^[↓↑]?\s*([\d.,]+\s*[kKmM]?)\s+tokens?\b/)).find(Boolean);
-    html = (time || (done ? 'done' : 'working'))
-      + (tk && !done && !quiet ? ` · ${tokRound(tk[1].replace(/\s+/g, ''))} tok` : '');
+    // just the time: tokens live in the checklist strip's detail
+    html = time || (done ? 'done' : 'working');
   }
   if (el.__h !== html){ el.textContent = html; el.__h = html; el.title = found; }
   el.classList.toggle('done', done);
@@ -5385,7 +5379,7 @@ function liftStatus(text, prov){
     }
     if (found) text = lines.join('\n').replace(/\n+$/, '');
   }
-  renderHstat(found, !!(lt && lt.tasks.length));
+  renderHstat(found);
   renderLstrip(lt, found);
   return text;
 }
