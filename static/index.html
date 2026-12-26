@@ -3280,7 +3280,7 @@ function connSnapshot(){
   const onChat = document.getElementById('s-session').classList.contains('on');
   return {
     offline: CONN.offline,
-    down: (started && !sockOpen(fleetWS)) || (!!paneWantUuid && !sockOpen(paneWS)),
+    down: !!CONN.authDown || (started && !sockOpen(fleetWS)) || (!!paneWantUuid && !sockOpen(paneWS)),
     unreach: CONN.unreach,
     stuck: sockOpen(fleetWS) && CONN.fleet.age > STUCK_AGE_S,
     busy: !!uuid && onChat && stateOf(current) === 'working'
@@ -10796,6 +10796,7 @@ async function authState(){
 async function revive(){
   const a = await authState();
   if (a._ok === false){ scheduleReconnect(); return; }      // still down — keep trying
+  if (CONN.authDown){ CONN.authDown = false; connPaint(); }
   if (a.level === 'verified'){ unlockUI(); started ? connectFleet() : start(); return; }
   relock(a);                                                // truly expired → Face ID / enrol
 }
@@ -10842,11 +10843,13 @@ function relock(a){
     // still draw. Keep retrying underneath; only take the screen when there
     // is nothing to show, or when contact has been gone long enough that
     // something is genuinely wrong.
-    if (started && SESSIONS.length && Date.now() - lastContact < 8000){
-      scheduleReconnect(); return true;
-    }
-    lock('reconnect'); scheduleReconnect(); return true;
+    // Never a full-screen cover either: the last yard/chat stays painted
+    // (cold loads repaint it from the fleetSnap) and the top pill says
+    // "Reconnecting…" while revive() keeps asking.
+    CONN.authDown = true; connPaint();
+    scheduleReconnect(); return true;
   }
+  if (CONN.authDown){ CONN.authDown = false; connPaint(); }
   if (a.level === 'verified') return false;
   if (a.passkey_capable && a.passkey_registered){ lock('idle'); return true; }
   if (!a.session){ lock('gone'); return true; }
