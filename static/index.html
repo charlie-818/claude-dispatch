@@ -10307,11 +10307,11 @@ async function loadHistory(){
 
 const histOpen = new Set();   // which folders are expanded (by cwd)
 const HIST_PAGE = 40;         // rows per page; also caps how many names we ask for
-let histShown = HIST_PAGE, HIST_VIEW = 'recent';
-try { if (localStorage.getItem('histView') === 'folders') HIST_VIEW = 'folders'; } catch(_){}
+// History opens on Folders every launch; Recent is a tap away for the session
+let histShown = HIST_PAGE, HIST_VIEW = 'folders';
 function setHistView(v){
   HIST_VIEW = v; histShown = HIST_PAGE;
-  try { localStorage.setItem('histView', v); } catch(_){}
+  // not persisted: History always opens on Folders
   buzz(8); renderHistory();
   document.getElementById('hist-body').scrollTop = 0;
 }
