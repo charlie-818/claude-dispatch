@@ -1902,6 +1902,8 @@
   /* the front page's spend: one figure per row, shaped like the limits above */
   /* front-page spend: today as the one big figure, the month's bars under it,
      and a one-line caption (the longer totals live on the spend page) */
+  .u-hero{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+  .u-wk{flex:none;margin-top:1px;font:500 12px var(--ui);color:var(--dim);font-variant-numeric:tabular-nums}
   .u-hero em{display:block;font:500 13px var(--ui);color:var(--dim)}
   .u-hero b{display:block;margin-top:2px;font:700 30px/1.1 var(--ui);letter-spacing:-.02em;
     font-variant-numeric:tabular-nums}
@@ -1938,6 +1940,9 @@
   .u-line > span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .u-line > span:last-child{flex:none}
   .u-where{display:flex;align-items:center;gap:11px}
+  .u-logo{flex:none;width:22px;height:22px;border-radius:6px;object-fit:cover;margin-right:-1px}
+  .u-logo.none{display:grid;place-items:center;background:var(--panel3);color:var(--dim);font:600 11px var(--ui)}
+  .u-logo.none:empty{background:none}
   .u-where + .u-where{margin-top:12px}
   .u-where .s-name{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .u-where em{flex:none;width:34px;font:13px var(--ui);color:var(--dim);text-align:right}
@@ -10731,7 +10736,10 @@ function usageWeeks(daily, key){
 function whereRows(rows, total, full){
   return rows.map(r => {
     const p = total ? r.cost / total * 100 : 0;
-    return `<span class="u-where${full ? ' full' : ''}"><span class="s-name">${esc(r.name)}</span>
+    // the project's own little logo (~/.claude/project-logos), else its initial
+    const mark = r.logo ? `<img class="u-logo" alt="" src="/api/project_logo/${encodeURIComponent(r.name)}">`
+      : `<span class="u-logo none">${/^\d+ more$|^No project$/.test(r.name) ? '' : esc((r.name.match(/[a-z0-9]/i) || ['·'])[0].toUpperCase())}</span>`;
+    return `<span class="u-where${full ? ' full' : ''}">${mark}<span class="s-name">${esc(r.name)}</span>
       <span class="s-meter"><i style="width:${Math.min(100, p).toFixed(1)}%;background:var(--accent-hi)"></i></span>
       ${full ? `<em>${p < 1 ? '&lt;1' : Math.round(p)}%</em>` : ''}<b>${full ? usd(r.cost) : usd0(r.cost)}</b></span>`;
   }).join('');
@@ -10749,9 +10757,10 @@ const USAGE_VIEWS = {
     return uTitle('Spend')
       + `<button class="s-block u-tap" onclick="openUsage('spend')">${(() => {
           const fig = v => v ? hasCost ? usd0(v.cost) : toks(v.tokens) : '—';
-          return `<span class="u-hero"><em>${cells[0][0]}</em><b>${fig(cells[0][1])}</b></span>
-        ${daily.length ? usageBars(daily, hasCost ? 'cost' : 'tokens', daily.length - 1) : ''}${wk && wk.text ? `<span class="u-cap">Last 7 days ${
-          hasCost ? usd0(wk.now) : toks(wk.now)} · ${wk.text}</span>` : ''}`; })()}</button>`
+          const by = wk && wk.was ? Math.round((wk.now - wk.was) / wk.was * 100) : null;
+          return `<span class="u-hero"><span><em>${cells[0][0]}</em><b>${fig(cells[0][1])}</b></span>${wk ? `<span class="u-wk">7d ${
+            hasCost ? usd0(wk.now) : toks(wk.now)}${by == null ? '' : by === 0 ? ' · flat' : ` · ${by > 0 ? '↑' : '↓'}${Math.abs(by)}%`}</span>` : ''}</span>
+        ${daily.length ? usageBars(daily, hasCost ? 'cost' : 'tokens', daily.length - 1) : ''}`; })()}</button>`
       + uTitle('Limits')
       + `<button class="s-block u-tap" onclick="openUsage('limits')">${usageWindows(acct).map(w => usageWindow(w)).join('')}${otherAccounts()}</button>`
       + (split && split.projects.length ? uTitle('Where it went', `last ${daily.length} days`)

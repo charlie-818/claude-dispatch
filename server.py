@@ -5342,6 +5342,34 @@ async def icon(request):
     return web.FileResponse(path, headers={"Cache-Control": "public, max-age=86400"})
 
 
+# Each project's little logo: ~/.claude/project-logos/<project>.svg|png, named
+# by the folder the usage breakdown shows. Agents draw one when they create a
+# project (rule in ~/.claude/CLAUDE.md); the usage page shows it beside spend.
+PROJECT_LOGOS = pathlib.Path.home() / ".claude" / "project-logos"
+
+
+def _project_logo(name):
+    if not re.fullmatch(r"[\w.-]{1,80}", name or "") or name.startswith("."):
+        return None
+    for ext in ("svg", "png"):
+        f = PROJECT_LOGOS / f"{name}.{ext}"
+        if f.is_file():
+            return f
+    return None
+
+
+@guard
+async def api_project_logo(request):
+    f = _project_logo(request.match_info["name"])
+    if not f:
+        return web.Response(status=404)
+    # served as an <img>, never inlined, so an SVG's scripts can't run
+    return web.FileResponse(f, headers={
+        "Content-Type": "image/svg+xml" if f.suffix == ".svg" else "image/png",
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
+        "Cache-Control": "private, max-age=600"})
+
+
 @guard
 async def api_deliverable(request):
     """Serve the file a chat Wrote, keyed by its pane uuid rather than a raw
@@ -8060,6 +8088,9 @@ def _compute_usage_claude():
     except Exception as e:
         print(f"  [usage] breakdown: {type(e).__name__}: {e}", flush=True)
         split = None
+    for row in (split or {}).get("projects", []):
+        if _project_logo(row["name"]):
+            row["logo"] = True
     return {
         **({"breakdown": split} if split else {}),
         "today": {"tokens": tokens.get(today, 0),
@@ -11940,6 +11971,7 @@ async def main(connection):
     # passkey enrolment and unlock — the only endpoints a locked session may use
     app.router.add_get("/manifest.webmanifest", manifest)
     app.router.add_get("/icons/{name}", icon)
+    app.router.add_get("/api/project_logo/{name}", api_project_logo)
     app.router.add_post("/api/clientlog", client_log)
     app.router.add_post("/api/connlog", api_connlog)
     app.router.add_post("/auth/bootstrap", auth.bootstrap)
