@@ -527,7 +527,8 @@
     padding:9px 14px 10px!important;text-indent:0!important;line-height:1.45;
     background:var(--panel3);box-shadow:none;border-radius:20px 20px 6px 20px}
   .pane.sans.wrap .ln.uprompt.up-first.up-last .upg,
-  .pane.sans.wrap .paneecho .echoln .upg{display:none}
+  .pane.sans.wrap .paneecho .echoln .upg,
+  .pane.sans.wrap .ln.uprompt.up-first.up-last .upq{display:none}
   /* Claude's own queued rows: a ❯ line without the sent highlight. An outline,
      not a fill: queued, not yet sent. */
   .pane.sans.wrap .ln.uprompt.up-first.up-last:not(:has(.upg)){background:none;
@@ -6171,7 +6172,12 @@ function paint(force){
       if (sh[1]) shSt = null;
     } else h = tbl.kind[i] ? colorizeTable(l) : colorizeLine(l, prov);
     const th = compactMode && heads && heads.get(i);
-    if (upRows.get(i) & 1) h = h.replace(/^(<span class="c-sel">\s*)([❯›])/, '$1<span class="upg">$2</span>');
+    if (upRows.get(i) & 1){
+      const g = h.replace(/^(<span class="c-sel">\s*)([❯›])/, '$1<span class="upg">$2</span>');
+      // a queued or received prompt (a peer's message) has no sent highlight:
+      // its › gets its own span so the bubble view can drop it like the ❯
+      h = g !== h ? g : h.replace(/^((?:<span[^>]*>)*\s*)([❯›])/, '$1<span class="upq">$2</span>');
+    }
     if (PANE_SANS && prov === 'claude' && !tbl.kind[i] && !(heads && heads.has(i))
         && !inBody.has(i) && !/^\s*(?:[╭╮╰╯│┃─━✻✽⎿]|\* )/.test(l)){
       const ind = l.match(/^ */)[0].length;
@@ -6179,7 +6185,7 @@ function paint(force){
       const mk = /^ *[⏺●\uE000❯›] /.test(l) ? 2 : lm ? lm[1].length + 1 : 0;
       prose.set(i, [ind + mk, mk]);
       h = h.replace(/^((?:<span[^>]*>)*) +/, '$1')
-        .replace(/(<span class="(?:tdot|upg)[^"]*">[^<]*<\/span>) /, '$1');
+        .replace(/(<span class="(?:tdot|upg|upq)[^"]*">[^<]*<\/span>) /, '$1');
       if (lm) h = h.replace(/^((?:<span[^>]*>)*)([-•]|\d+\.) /, (_, pre, m) =>
         `${pre}<span class="lmk">${m === '-' ? '•' : m}</span>`);
     }
