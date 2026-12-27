@@ -10700,7 +10700,8 @@ class _SignHooks:
 
 
 _ORCH_ACTS = {"send": api_send, "key": api_key, "select": api_select, "prompt": api_prompt,
-              "kill": api_kill, "model": api_model, "effort": api_effort, "spawn": api_spawn}
+              "kill": api_kill, "model": api_model, "effort": api_effort, "spawn": api_spawn,
+              "resume": api_resume}
 _rows_lock = asyncio.Lock()
 
 
@@ -10754,6 +10755,17 @@ class _OrchHooks:
     async def resume(sid, cwd):
         sess, err, _status = await _open_resume_pane(sid, DEFAULT_PROVIDER, cwd)
         return (None, err) if err else (sess.session_id.upper(), None)
+
+    @staticmethod
+    async def history(sid):
+        """A past chat's record by session id: cwd, provider, title, summary."""
+        return await asyncio.to_thread(_history_record, sid)
+
+    @staticmethod
+    async def ready(uuid, provider):
+        """Wait for a pane that was just resumed to take input. False if it never does."""
+        s = (await all_sessions()).get(uuid)
+        return bool(s) and await _await_resume_ready(s, provider)
 
     @staticmethod
     def token_of(uuid):

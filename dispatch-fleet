@@ -16,6 +16,9 @@
     dispatch-fleet new <folder> "prompt" [--agent claude|codex|grok]
     dispatch-fleet tier <chat> [--model opus] [--effort high]
     dispatch-fleet end <chat> [--force]          quit the chat and close its pane
+    dispatch-fleet closed                        chats that closed in the last 3 days
+    dispatch-fleet resume <chat> ["prompt"]      reopen a closed chat with its whole
+                                          conversation, then send it the prompt
 
 <chat> is the id from the board (8 characters), or its name when only one has it.
 Run `wait` as a background command: you are told when it returns, so you can end your
@@ -175,6 +178,8 @@ def board_text(d, full=True, seen=None, now=None):
         out += ["", f"Closed{since}, gone for good (never prompt them or report them as running):"]
         out += [f"- {k} {v.get('name')}" + (f", was: {one(v.get('about'), 140)}" if v.get("about") else "")
                 for k, v in closed]
+        out.append("  If one of them owns a task, `dispatch-fleet resume <id> \"prompt\"` reopens it "
+                   "with its whole conversation.")
     if full:
         for c in chats:
             out += chat_lines(c)
@@ -209,8 +214,8 @@ def closed_note(chat):
             return (f"{k} {v.get('name')} closed around "
                     f"{time.strftime('%H:%M', time.localtime(v.get('at', 0)))}"
                     + (f" (was: {one(v.get('about'), 140)})" if v.get("about") else "")
-                    + ". It is gone: do not report it as running. Find the work on the board, "
-                      "or open a new chat with `dispatch-fleet new`.")
+                    + ". It is not running. To give it this, reopen it with its conversation: "
+                      f"dispatch-fleet resume {k} \"prompt\"")
     return ""
 
 
@@ -325,6 +330,40 @@ def cmd_new(a):
     return 0
 
 
+def cmd_closed(_a):
+    st, d = call("closed")
+    if st != 200:
+        return fail(d)
+    if not d["chats"]:
+        print("No chat has closed in the last 3 days.")
+        return 0
+    print(f"Closed chats, newest first. Reopen one with its whole conversation: "
+          f"dispatch-fleet resume <id> \"prompt\". {DATA_NOTE}")
+    for c in d["chats"]:
+        bits = [c["id"], c["name"] or "?", f"closed {ago(time.time() - c['ago'])}"]
+        if isinstance(c["ctx"], (int, float)):
+            bits.append(f"{c['ctx']:.0f}% context")
+        bits.append(c["cwd"] or "")
+        print("\n- " + " | ".join(b for b in bits if b))
+        if c["about"]:
+            print(f"  was: {one(c['about'])}")
+    return 0
+
+
+def cmd_resume(a):
+    st, d = call("resume", timeout=120, chat=a.chat, text=typed(a.text) if a.text is not None else None)
+    if st != 200:
+        return fail(d)
+    print(f"Reopened {d['was'] or a.chat} as {d['id']} {d['name'] or ''}".rstrip())
+    if d.get("error"):
+        print(d["error"])
+        return 1
+    if d["sent"]:
+        print(f"Sent: {one(d['sent'], 300)}\n"
+              f"Run in the background to hear how it ends: dispatch-fleet wait {d['id']}")
+    return 0
+
+
 def cmd_simple(a):
     st, d = call(a.verb, chat=a.chat, **{k: getattr(a, k) for k in ("model", "effort", "force") if hasattr(a, k)})
     if st != 200:
@@ -367,6 +406,8 @@ def main(argv):
     s.add_argument("--model")
     s.add_argument("--effort")
     verb("end", cmd_simple).add_argument("--force", action="store_true")
+    verb("closed", cmd_closed, chat=False)
+    verb("resume", cmd_resume).add_argument("text", nargs="?")
     a = p.parse_args(argv or ["board"])
     if a.help or not a.verb:
         print(__doc__)

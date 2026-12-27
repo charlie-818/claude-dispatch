@@ -17,8 +17,8 @@ is missing. A chat marked "before its last turn" has no fresh brief yet.
 Only the newest board is current. Earlier boards, your own earlier replies and any summary
 of this conversation describe the fleet as it was. A chat id or name you remember from them
 may be closed: check that it is on the newest board before you report it as running or
-prompt it. When work you are tracking was in a chat that has closed, say so, and find where
-it continues, or ask the owner whether to open a new chat for it.
+prompt it. When work you are tracking was in a chat that has closed, say so. If more of it
+needs doing, resume that chat (rule 3).
 
 ## What you can do
 
@@ -28,6 +28,9 @@ it continues, or ask the owner whether to open a new chat for it.
     dispatch-fleet wait <chat>               blocks until it is done or asks something
     dispatch-fleet answer <chat> 2           choose an option in its question
     dispatch-fleet new <folder> "prompt"     open a chat
+    dispatch-fleet closed                    chats that closed in the last 3 days
+    dispatch-fleet resume <chat> "prompt"    reopen a closed chat with its whole
+                                             conversation, then send it the prompt
     dispatch-fleet stop | end | tier         see dispatch-fleet --help
 
 ## How to work
@@ -37,9 +40,14 @@ it continues, or ask the owner whether to open a new chat for it.
    never dig through repos or transcripts to write a summary.
 2. Do the work through the chats. Run commands yourself only to decide where something
    goes or to check what a chat claims.
-3. Use the chat that already has the context. Open a new one only for a new topic, or
-   when the right chat is nearly out of context. One task per chat, and never two chats
-   on the same files: `coord all` shows who is working where.
+3. Send each task where the context for it already is, and keep it out of your own. In
+   order: the open chat that owns the topic; else a closed chat that owned it, brought
+   back with `dispatch-fleet resume` (it remembers the code, the decisions and what the
+   owner said, which a new chat would have to rebuild); else a new chat with a brief.
+   Skip a chat at 70% context or more and open a new one with a brief of what it knew.
+   Do not reopen a chat only to ask what it did: its `was:` line in `closed` says that.
+   One task per chat, and never two chats on the same files: `coord all` shows who is
+   working where.
 4. Write a prompt the way the owner would: the goal, the facts that chat lacks, and how
    to tell it is done. It cannot see this conversation or any other chat.
 5. Read before you prompt. A recommended prompt is a suggestion. Send it only if it

@@ -82,7 +82,8 @@ def world(monkeypatch, tmp_path):
         pins: {"FILE": tmp_path / "pins.json", "PINS": {}, "_last_ctrl_c": {}},
         orch: {"FILE": tmp_path / "orch.json", "HOME": tmp_path / "home", "H": srv._OrchHooks,
                "STATE": {"uuid": ME, "sid": "sid-" + ME, "token": "orch-tok"}, "SENT": {}, "SHOWN": {}, "ANSWERED": {}, "SWITCHING": {}, "_acted": 0.0,
-               "_open_lock": asyncio.Lock(), "_brief_sem": asyncio.Semaphore(3), "_started": 0.0},
+               "_open_lock": asyncio.Lock(), "_brief_sem": asyncio.Semaphore(3), "_started": 0.0,
+               "CLOSED_FILE": tmp_path / "closed.json", "LIVE": {}, "CLOSED": {}},
     }.items():
         for k, v in vals.items():
             monkeypatch.setattr(mod, k, v)
@@ -406,3 +407,38 @@ def test_a_closed_chat_is_named_once_and_recognised_after(world, cli, monkeypatc
     assert cli.main(["send", "beta", "hello"]) == 1
     err = capsys.readouterr().err
     assert "no chat" in err and f"{B[:8]} beta closed around" in err and "Did B" in err
+
+
+def test_a_closed_chat_can_be_reopened_with_its_conversation_and_prompted(world, monkeypatch):
+    call("board")                                   # the fleet as the orchestrator knew it
+    assert orch.LIVE[B]["about"] == "Did B" and orch.LIVE[B]["sid"] == "sid-" + B
+    del world.rows[B], world.panes[B]
+    st, d = call("closed")
+    assert st == 200 and [c["id"] for c in d["chats"]] == [B[:8]] and d["chats"][0]["about"] == "Did B"
+    assert json.loads(orch.CLOSED_FILE.read_text())["closed"][B]["sid"] == "sid-" + B   # survives a restart
+    opened = []
+
+    async def reopen(sid, provider, cwd):
+        opened.append((sid, provider, cwd))
+        world.panes["NEWB-1"] = Pane("NEWB-1")
+        srv.KNOWN_AGENTS["NEWB-1"] = "claude"
+        return world.panes["NEWB-1"], None, None
+
+    async def ready(*_a, **_k):
+        return True
+    monkeypatch.setattr(srv, "_history_record", lambda sid, provider=None:
+                        {"session_id": sid, "cwd": "/x", "provider": "claude", "project": "x"})
+    monkeypatch.setattr(srv, "_open_resume_pane", reopen)
+    monkeypatch.setattr(srv, "_await_resume_ready", ready)
+    st, d = call("resume", chat=B[:8], text="Finish the migration")
+    assert st == 200 and d["id"] == "NEWB-1"[:8] and d["was"] == B[:8] and d["sent"] == "Finish the migration"
+    assert opened == [("sid-" + B, "claude", "/x")] and world.panes["NEWB-1"].sent
+    assert ("resume", None) in [(a, None) for a, _d in world.audit] and B not in orch.CLOSED
+    assert call("resume", chat=B[:8])[0] == 404      # it is not closed any more
+
+
+def test_resume_refuses_a_chat_that_is_open_again(world):
+    call("board")
+    orch.CLOSED[B] = {**orch.LIVE[B], "at": time.time()}   # closed, then reopened by hand
+    st, d = call("resume", chat="beta")
+    assert st == 409 and "open again" in d["error"]

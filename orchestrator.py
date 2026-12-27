@@ -21,6 +21,7 @@ from aiohttp import web
 
 HERE = pathlib.Path(__file__).resolve().parent
 FILE = HERE / ".orchestrator.json"
+CLOSED_FILE = HERE / ".orchestrator_closed.json"
 GUIDE = HERE / "orchestrator.md"
 ORCH_MODEL = "claude-fable-5-2"   # pinned in its folder's settings.json; never switch it
 HOME = pathlib.Path(os.environ.get("DISPATCH_ORCH_DIR") or "~/.dispatch/orchestrator").expanduser()
@@ -36,12 +37,16 @@ TYPE_ROW = re.compile(r"type something", re.I)      # the free-text row of a Cla
 TYPE_OPENS = 0.5        # s that row takes to become a text field
 SETTLE = 10             # s an answered question may take to leave the screen
 ACT_AGE = 2             # s the fleet picture may be old before something is done to a chat
+CLOSED_KEEP = 3 * 86400 # s a closed chat stays on the `closed` list, ready to resume
+CLOSED_SHOW = 15        # how many of them `closed` lists
 
 H = None                # hooks from server.py, see register()
 SENT = {}               # pane uuid -> {"at", "prompts"}: the last prompt sent there
 SHOWN = {}              # pane uuid -> the question the orchestrator last saw there
 ANSWERED = {}           # pane uuid -> (the question it answered there, when)
 SWITCHING = {}          # pane uuid -> (task, resumes): a chat changing its own model or effort
+LIVE = {}               # pane uuid -> what a closed chat is remembered by, for every open chat
+CLOSED = {}             # pane uuid -> the same, plus "at": chats that closed, newest kept
 _started = 0.0
 _acted = 0.0            # when it last did something to a chat
 _open_lock = asyncio.Lock()
@@ -72,6 +77,59 @@ def _save():
         os.replace(tmp, FILE)
     except OSError as e:
         print(f"  [orch] save failed: {e}", flush=True)
+
+
+def _load_closed():
+    try:
+        d = json.loads(CLOSED_FILE.read_text())
+        return d.get("live") or {}, d.get("closed") or {}
+    except (OSError, ValueError, AttributeError):
+        return {}, {}
+
+
+def _save_closed():
+    tmp = CLOSED_FILE.with_suffix(".tmp")
+    try:
+        tmp.write_text(json.dumps({"live": LIVE, "closed": CLOSED}))
+        os.replace(tmp, CLOSED_FILE)
+    except OSError as e:
+        print(f"  [orch] could not save closed chats: {e}", flush=True)
+
+
+LIVE, CLOSED = _load_closed()
+
+
+def _track(rows, now):
+    """Remember every open chat by what it would take to bring it back (its session
+    and folder) and what it was about, and move the ones that left to CLOSED, so the
+    orchestrator can reopen the chat that already holds a task's context rather than
+    explain the task again to a new one."""
+    live = {r["uuid"]: r for r in rows
+            if not r.get("orch") and r.get("state") != "ended" and r.get("sid")}
+    changed = False
+    for uuid, r in live.items():
+        was = LIVE.get(uuid) or {}
+        keep = {"sid": r["sid"], "name": r.get("name"), "cwd": r.get("cwd"),
+                "provider": r.get("provider") or "claude", "ctx": r.get("ctx"),
+                "prompts": r.get("prompts") or 0, "about": was.get("about") or r.get("gist")}
+        if keep != was:
+            LIVE[uuid], changed = keep, True
+    sids = {r["sid"] for r in live.values()}
+    for uuid in [u for u in LIVE if u not in live]:
+        CLOSED[uuid] = {**LIVE.pop(uuid), "at": now}
+        changed = True
+    for uuid in [u for u, c in CLOSED.items() if c.get("sid") in sids or now - c.get("at", 0) > CLOSED_KEEP]:
+        del CLOSED[uuid]            # reopened (a resume is a new pane), or too old
+        changed = True
+    if changed:
+        _save_closed()
+
+
+def _about(uuid, text):
+    """The brief the board showed, a better memory of a chat than its gist."""
+    if text and uuid in LIVE and LIVE[uuid].get("about") != text:
+        LIVE[uuid]["about"] = text
+        _save_closed()
 
 
 def mark(rows):
@@ -180,6 +238,7 @@ async def _rows(age=10):
     without a question it just answered that is still on the screen."""
     now = time.time()
     rows = await H.rows(min(age, now - _acted))
+    _track(rows, now)
     out = []
     for r in rows:
         key, at = ANSWERED.get(r["uuid"], (None, 0))
@@ -297,6 +356,7 @@ async def board(b, _request):
     out = []
     for r in rows:
         br, uuid = briefs[r["uuid"]], r["uuid"]
+        _about(uuid, br.get("summary"))
         out.append({
             "id": uuid[:8], "name": r.get("name"), "state": _state(r), "provider": r.get("provider"),
             "model": r.get("model"), "effort": r.get("effort"), "ctx": r.get("ctx"),
@@ -446,7 +506,73 @@ async def new(b, request):
     return {"id": out["uuid"][:8], "dir": out["dir"], "provider": out["provider"]}
 
 
-VERBS = {f.__name__: f for f in (board, read, state, send, answer, stop, end, tier, new)}
+def _closed_view(uuid, c, now):
+    return {"id": uuid[:8], "name": c.get("name"), "cwd": c.get("cwd"), "ctx": c.get("ctx"),
+            "about": c.get("about"), "ago": round(now - c.get("at", now)), "provider": c.get("provider")}
+
+
+async def closed(b, _request):
+    """Chats that closed in the last few days, newest first, each one resumable."""
+    await _rows()
+    now = time.time()
+    newest = sorted(CLOSED.items(), key=lambda kv: -kv[1].get("at", 0))[:CLOSED_SHOW]
+    return {"chats": [_closed_view(u, c, now) for u, c in newest]}
+
+
+def _pick_closed(chat):
+    want = str(chat or "").strip()
+    if not want:
+        raise Refuse("which chat? give its id from `dispatch-fleet closed`")
+    hits = [(u, c) for u, c in CLOSED.items() if len(want) >= 4 and u.startswith(want.upper())] \
+        or [(u, c) for u, c in CLOSED.items() if (c.get("name") or "").lower() == want.lower()]
+    if len(hits) > 1:
+        hits.sort(key=lambda kv: -kv[1].get("at", 0))
+        raise Refuse(f"{want!r} is {len(hits)} closed chats, use the id: "
+                     + ", ".join(u[:8] for u, _c in hits), 409)
+    return hits[0] if hits else (None, None)
+
+
+async def resume(b, request):
+    """Reopen a closed chat with its whole conversation, then send it `text`.
+    Takes an id from `closed` (or a closed board), or a session id from history."""
+    rows = await _rows(ACT_AGE)
+    chat, text = b.get("chat"), b.get("text")
+    if text is not None and (not isinstance(text, str) or len(text) > TEXT_MAX):
+        raise Refuse(f"the prompt must be text of at most {TEXT_MAX} characters")
+    uuid, c = _pick_closed(chat)
+    sid = c["sid"] if c else str(chat or "").strip()
+    if not c:
+        try:
+            live = _pick(rows, chat)            # closed, then opened again by hand
+        except Refuse:
+            live = None
+        if live:
+            raise Refuse(f"it is open again as {live['uuid'][:8]}: send to that", 409)
+        rec = await H.history(sid) if len(sid) >= 32 else None
+        if not rec:
+            raise Refuse(f"no closed chat {chat!r}: `dispatch-fleet closed` lists them", 404)
+        c = {"sid": rec["session_id"], "name": rec.get("project"), "provider": rec.get("provider") or "claude"}
+    open_now = next((r for r in rows if r.get("sid") and r["sid"].upper() == c["sid"].upper()
+                     and r.get("state") != "ended"), None)
+    if open_now:
+        raise Refuse(f"it is open again as {open_now['uuid'][:8]}: send to that", 409)
+    out = await _act(request, "resume", {"session_id": c["sid"], "provider": c.get("provider")})
+    new_uuid = out["uuid"]
+    if uuid:
+        CLOSED.pop(uuid, None)
+        _save_closed()
+    res = {"id": new_uuid[:8], "name": c.get("name"), "was": uuid[:8] if uuid else None, "sent": None}
+    if text and text.strip():
+        if not await H.ready(new_uuid, c.get("provider") or "claude"):
+            return {**res, "error": "it reopened but never showed its prompt box: nothing was sent"}
+        await _act(request, "send", {"uuid": new_uuid, "text": text.strip(), "submit": True})
+        # its transcript already holds the old prompts: wait counts from there
+        SENT[new_uuid] = {"at": time.time() + START_GRACE, "prompts": c.get("prompts") or 0}
+        res["sent"] = text.strip()
+    return res
+
+
+VERBS = {f.__name__: f for f in (board, read, state, send, answer, stop, end, tier, new, closed, resume)}
 
 
 async def agent_fleet(request):
@@ -470,8 +596,8 @@ def register(app, hooks, writes):
     """Add the routes. `hooks` supplies: sessions() and rows(max_age) for the fleet, act(request,
     what, body) to run one of the phone's handlers, prompt(uuid) for the question on a
     pane right now, brief(uuid, compute), asked(uuid), transcript(uuid, chars), spawn(request),
-    resume(sid, cwd), resumable(sid), token_of(uuid), adopt(token, uuid), pin(uuid),
-    local_agent(request) and host()."""
+    resume(sid, cwd), resumable(sid), history(sid), ready(uuid, provider), token_of(uuid),
+    adopt(token, uuid), pin(uuid), local_agent(request) and host()."""
     global H
     H = hooks
     if STATE.get("token") and STATE.get("uuid"):
