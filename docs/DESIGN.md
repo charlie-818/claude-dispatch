@@ -1,7 +1,8 @@
 # Design guide
 
-How every screen in CC Dispatch should look and behave. Settings and Usage are the
-reference: open them first. New features and reworked screens follow this guide;
+How every screen in CC Dispatch should look and behave. It should feel like a
+consumer AI app: warm, soft and calm, not a terminal dashboard. Settings and Usage
+are the reference: open them first. New features and reworked screens follow this guide;
 older screens move to it when they are next changed.
 
 ## The idea
@@ -22,7 +23,7 @@ everything behind it.
 
 ## Page anatomy
 
-    ‹  TITLE                    front page: robot logo; inner page: back arrow
+    ‹  Title                    front page: robot logo; inner page: back arrow
     ┌───────────────────────┐
     │ 48%   30%   67%  31°C │   strip: up to 4 readings, each with a thin bar
     └───────────────────────┘
@@ -62,6 +63,7 @@ All of these live in `static/index.html`. Use them before writing new CSS.
 | Day bars | `usageBars(daily, metric, selected, big)` |
 | Main action on a page | `.sys-btn`, plus `.danger` if it destroys something |
 | Header action | `.hico`: a bare icon, no box; hide it when it has nothing to do |
+| Primary filled button | `var(--accent)` background, `#fff` ink, pill or `--r2` |
 | Small note, error, success | `.st-note`, plus `.bad` or `.good` |
 
 `sItem` keys share one open/closed set: prefix yours and route the prefix to your
@@ -70,16 +72,30 @@ that isn't yours through `esc()`.
 
 ## Type, colour, icons
 
-- **Type:** `--ui` everywhere; `--mono` only for values in detail rows. Menu names
-  16px/500, row names 14px/600, key numbers 17–20px/600, captions and notes 12px,
-  section titles 13px/600 in `--dim`. Capitals only in the page title.
-- **Surfaces:** page `--bg`, block `--panel`, pressed `--panel2`, control `--panel3`,
-  lines `--line`. Use the variables, never a new hex value.
-- **Meaning:** green fine, amber look soon, red act now or destructive, blue
-  selected or interactive. Never colour alone: a number or word says it too.
+- **Type:** `--ui` everywhere; `--mono` only for code, paths and values in detail
+  rows. Page titles 21px/700, sentence case ("Settings", not "SETTINGS"). Menu names
+  16px/500, list row names 15px/600, key numbers 17–20px/600, captions and notes
+  12–13px, section titles 13px/600 in `--dim`. No all-caps labels or letter-spacing
+  anywhere.
+- **Surfaces:** warm neutral dark. Page `--bg`, block `--panel`, pressed `--panel2`,
+  control `--panel3`, lines `--line`. Floating things (composer, toast, answer
+  cards, brief) share `--shadow`. Use the variables, never a new hex value.
+- **Accent:** one, clay, the logo's colour. `--accent` fills a primary button with
+  white ink (send, New chat, Start, switches that are on); `--accent-hi` is for text,
+  icons and outlines on the page (current tab, chosen option, focus); `--accent-soft`
+  tints a selection. Blue is no longer "selected": it stays for links, code and data.
+- **Meaning:** green fine, amber look soon, red act now or destructive, clay
+  selected or primary. Never colour alone: a number or word says it too.
 - **Icon tiles:** 30px, radius 8px, bright fill with a dark line icon (24px viewBox,
   2.2 stroke, added to `M_ICONS`). Menu rows only, one hue per row.
-- **Radius:** blocks `--r3`, controls `--r`.
+- **Radius:** soft. Blocks `--r3` (20px), inner cards and options `--r2` (14px),
+  controls `--r` (10px). Segments, chips, search, toast and the FAB are pills
+  (999px); the composer is 24px; sheets open with 28px top corners.
+- **Tab bar:** icon over a short label; the current tab gets a clay pill behind
+  its icon. Labels come from the button's `aria-label`.
+- **Chat:** the prompt you sent sits in a `--panel2` bubble (background plus spread
+  shadow, never padding, so row widths don't change). Main action on the yard is
+  the "New chat" pill.
 
 ## Yard characters
 

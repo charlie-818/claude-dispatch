@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#14171b">
+<meta name="theme-color" content="#1a1918">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/icons/icon-180.png">
 <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
@@ -35,15 +35,22 @@
   :root{
     /* Surfaces lifted off black: the list gutter, the row, the control.
        Three steps that are actually distinguishable on a phone in daylight. */
-    --bg:#14171b; --panel:#1a1d23; --panel2:#22262d; --panel3:#2a2f38;
-    --line:#333944; --line2:#434b58;
-    --fg:#f2f5f9; --fg2:#cfd6df; --dim:#a8b2bf; --dimmer:#78828f;
-    --red:#ff6b61; --amber:#ffc233; --green:#3ddc5c; --blue:#66a9ff;
-    --violet:#bd8dff; --cyan:#5bd6cd;
+    /* Warm neutral dark, like paper in low light rather than a terminal:
+       page, block, pressed, control. Each step is visible on a phone in daylight. */
+    --bg:#1a1918; --panel:#242321; --panel2:#2d2c29; --panel3:#373531;
+    --line:#34322f; --line2:#46433e;
+    --fg:#f5f2ec; --fg2:#d9d4cb; --dim:#aaa398; --dimmer:#7c766c;
+    --red:#f4766b; --amber:#f2b844; --green:#52d07c; --blue:#7aaeff;
+    --violet:#c29cff; --cyan:#62d0c6;
+    /* The one accent: clay, the logo's colour. --accent fills a primary
+       button (white ink on it); --accent-hi is the same hue lifted for text,
+       icons and outlines on the dark page; --accent-soft tints a selection. */
+    --accent:#c96442; --accent-hi:#e8906f; --accent-soft:rgba(232,144,111,.15);
+    --shadow:0 12px 32px -8px rgba(0,0,0,.55),0 2px 6px rgba(0,0,0,.22);
     --mono:ui-monospace,"SF Mono",Menlo,monospace;
     --ui:"DM Sans","Google Sans","Google Sans Text","Product Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
-    /* Squared off. Nothing rounder than a control needs to be. */
-    --r:6px; --r2:8px; --r3:14px;
+    /* Soft, friendly corners: controls, inner cards, blocks. Pills use 999px. */
+    --r:10px; --r2:14px; --r3:20px;
   }
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   .material-symbols-rounded{font-family:"Material Symbols Rounded";font-weight:normal;
@@ -62,7 +69,9 @@
     display:flex;flex-direction:column;
     padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);}
   .screen{display:none;flex-direction:column;flex:1;min-height:0}
-  .screen.on{display:flex}
+  .screen.on{display:flex;animation:scrin .18s ease-out}
+  @keyframes scrin{from{opacity:0}}
+  @media (prefers-reduced-motion:reduce){.screen.on{animation:none}}
 
   /* Keep the compact chrome visible on every dashboard screen. */
   .compact-nav .screen > header > .meta{display:none}
@@ -72,14 +81,14 @@
      carries (the chat header's two stacked lines) sets it, and min-height holds
      the text-only headers to the same line so the band doesn't jump between
      tabs. Vertical padding is a floor, not the height. */
-  header{display:flex;align-items:center;gap:10px;padding:8px 14px;
-    min-height:48px;box-sizing:border-box;
+  header{display:flex;align-items:center;gap:10px;padding:10px 16px;
+    min-height:56px;box-sizing:border-box;
     border-bottom:0;background:var(--bg);flex:none}
   #s-session > header{position:relative;z-index:3;background:var(--bg);border-bottom:0;
     backdrop-filter:blur(24px);
     -webkit-backdrop-filter:blur(24px)}
-  header .title{font:700 13px var(--ui);letter-spacing:.1em;flex:1;min-width:0;
-    text-transform:uppercase;color:var(--fg);
+  header .title{font:650 16px var(--ui);letter-spacing:-.005em;flex:1;min-width:0;
+    color:var(--fg);
     overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   /* The yard's clawd, sized to span the title and the model/effort line and
      set in a touch: stock-still unless the pane is working, then he runs in
@@ -103,7 +112,7 @@
   .sesshead{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
   .sesshead .title{flex:none}
   .sesshead .meta{max-width:100%;overflow:hidden;text-overflow:ellipsis;
-    white-space:nowrap;letter-spacing:.04em}
+    white-space:nowrap}
   /* Brand lockup: the clawd head as a mark, then the wordmark. Same block-guy
      geometry as the yard sprite, so the icon and the critters are one family. */
   .brand{display:flex;align-items:center;gap:10px;flex:1;min-width:0}
@@ -111,11 +120,11 @@
   .brand svg{width:26px;height:26px;display:block}
   .brand .body{fill:#d77757}
   .brand .eye{fill:var(--bg)}
-  .brand .wm{font:700 17px var(--ui);letter-spacing:.16em;color:var(--fg);
+  .brand .wm{font:700 21px var(--ui);letter-spacing:-.02em;color:var(--fg);
     white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .brand .wm b{font-weight:700;color:#d77757}
+  .brand .wm b{font-weight:700;color:inherit}
   header .back{font:600 24px/1 var(--ui);color:var(--dim);padding:6px 12px 6px 0;margin:-6px 0;cursor:pointer}
-  .meta{font:11px var(--mono);color:var(--dim);flex:none}
+  .meta{font:500 12px var(--ui);color:var(--dim);flex:none;font-variant-numeric:tabular-nums}
   /* Device swapper: a list on the system page, not a pill in the yard header —
      hopping machines is a settings-shaped act, not something you do mid-glance.
      Each tailnet Mac is its own origin (own passkey/cookie), so picking one
@@ -146,8 +155,8 @@
      the composer — panel, hairline, soft shadow — dropped in under the header
      rather than a tinted bar welded to it. */
   .sessinfo{margin:8px 10px 2px;padding:11px 12px 12px;
-    background:var(--panel);border:1px solid var(--line2);border-radius:var(--r3);
-    box-shadow:0 5px 16px rgba(0,0,0,.5);
+    background:var(--panel);border:1px solid var(--line);border-radius:var(--r3);
+    box-shadow:var(--shadow);
     display:flex;flex-direction:column;gap:10px}
   /* only a tap on the eye drops it in; reopening a chat shows it already there */
   .sessinfo.drop{animation:briefdrop .18s ease both}
@@ -164,10 +173,9 @@
   .sessinfo .ss-head{display:flex;align-items:center;gap:6px;user-select:none}
   .sessinfo .ss-ico{width:14px;height:14px;flex:none;color:var(--dimmer)}
   /* blue marks the live thing here too: the goal is what the run is aiming at */
-  .sessinfo .ss-ico-goal{color:var(--blue)}
-  .sessinfo .ss-lab{font:600 9.5px/1 var(--ui);letter-spacing:.1em;
-    text-transform:uppercase;color:var(--dimmer)}
-  .sessinfo .ss-lab-goal{color:var(--blue)}
+  .sessinfo .ss-ico-goal{color:var(--accent-hi)}
+  .sessinfo .ss-lab{font:600 12px/1 var(--ui);color:var(--dim)}
+  .sessinfo .ss-lab-goal{color:var(--accent-hi)}
   .sessinfo .ss-sum{font:400 13.5px/1.55 var(--ui);color:var(--fg)}
   .sessinfo .ss-goal{font:400 13px/1.55 var(--ui);color:var(--fg2)}
   /* no clear goal yet — say so plainly rather than hiding the block */
@@ -186,7 +194,7 @@
   /* ends sessions over REAP_H hours old; only there when some are, with how many */
   header .reap[hidden]{display:none}
   /* off is a struck-through bell, not only a dimmer one */
-  header .bell.on{color:var(--blue)}
+  header .bell.on{color:var(--accent-hi)}
   header .bell.on .off{display:none}
   /* yard ⇄ list: shows where a tap takes you */
   header .vtog .i-yard,header .vtog[aria-pressed="true"] .i-list{display:none}
@@ -306,7 +314,7 @@
      the next-prompt rows keep (measured). */
   .pane-hello .ph-inner{max-width:560px;width:100%}
   .pane-hello .ph-title,.pane-hello .ph-meta{padding:0 15px}
-  .pane-hello .ph-title{font:600 16px/1.3 var(--ui);color:var(--fg);
+  .pane-hello .ph-title{font:650 20px/1.3 var(--ui);letter-spacing:-.01em;color:var(--fg);
     overflow-wrap:anywhere}
   .pane-hello .ph-meta{margin-top:2px;font:11px/1.5 var(--mono);color:var(--dimmer);
     overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -318,8 +326,8 @@
   .pane-hello .ph-list button::before{content:"❯";flex:none;font:11px var(--mono);color:var(--dimmer);
     transition:color .15s}
   .pane-hello .ph-list button:hover,.pane-hello .ph-list button:active{color:var(--fg)}
-  .pane-hello .ph-list button.ph-mine::before{content:"↻";color:var(--blue)}
-  .pane-hello .ph-list button:hover::before,.pane-hello .ph-list button:active::before{color:var(--blue)}
+  .pane-hello .ph-list button.ph-mine::before{content:"↻";color:var(--accent-hi)}
+  .pane-hello .ph-list button:hover::before,.pane-hello .ph-list button:active::before{color:var(--accent-hi)}
   /* The echo lives INSIDE #pane as its last child, after paint()'s rows, so it
      sits at the bottom of the transcript and scrolls away with it — as a
      sibling under the scroller it stayed parked on screen while you read up. */
@@ -448,8 +456,16 @@
      reply under it rather than floating between sections */
   .pane .ln.uprompt.up-first,.paneecho .echoln{padding-top:6px}
   /* every row of a prompt, not just the ❯ row that carries .c-sel */
-  .pane .ln.uprompt,.pane .ln.uprompt .c-sel,.paneecho .echoln .c-sel{color:#fff;font-weight:600}
-  .pane .upg{color:var(--violet);font-weight:700}
+  .pane .ln.uprompt,.pane .ln.uprompt .c-sel,.paneecho .echoln .c-sel{color:var(--fg);font-weight:500}
+  /* The prompt you sent sits in a soft bubble, as in any chat app. Background
+     plus a spread shadow, never padding or margin: the rows' boxes (and so
+     fit-mode widths and paint()'s diff) stay exactly as they were, and block
+     backgrounds paint under every row's text, so the spread never covers ink. */
+  .pane .ln.uprompt,.paneecho .echoln{background:var(--panel2);box-shadow:0 0 0 6px var(--panel2)}
+  .pane .ln.uprompt.up-first{border-radius:10px 10px 0 0}
+  .pane .ln.uprompt.up-last{border-radius:0 0 10px 10px}
+  .pane .ln.uprompt.up-first.up-last,.paneecho .echoln{border-radius:10px}
+  .pane .upg{color:var(--accent-hi);font-weight:700}
   /* capped at 40% of the width: a terminal row padded with a long run of
      spaces (a right-aligned "idle" in an agent list) has an indent wider than
      the phone, and an uncapped hang pushed the line box past the right edge */
@@ -520,7 +536,7 @@
     border-radius:var(--r);color:var(--dim);font:700 13px/1 var(--ui);
     letter-spacing:.06em;padding:8px 11px;cursor:pointer;margin:0}
   .hdrbtn:active{background:var(--line2)}
-  .hdrbtn.on{background:var(--blue);border-color:var(--blue);color:#06172e}
+  .hdrbtn.on{background:var(--accent);border-color:var(--accent);color:#fff}
   /* The summary and controls buttons sit side by side at the right edge — one
      square, one border, one icon size between them, so they read as a pair. */
   .hdracts{flex:none;display:flex;align-items:center;gap:6px}
@@ -548,7 +564,7 @@
   .smrow{display:flex;align-items:baseline;min-width:0;max-width:100%;overflow:hidden}
   /* the meta shrinks (ellipsis) first, so the time at the end always shows */
   .smrow .meta{flex:0 1 auto;min-width:0}
-  .hstat{flex:none;font:11px var(--mono);letter-spacing:.04em;white-space:nowrap;
+  .hstat{flex:none;font:500 12px var(--ui);white-space:nowrap;
     color:var(--amber);font-variant-numeric:tabular-nums}
   .hstat[hidden]{display:none}
   .hstat::before{content:'\00a0·\00a0';color:var(--dim)}
@@ -577,7 +593,7 @@
   #s-session .hdracts .hdrbtn.ico:active{background:var(--panel2)}
   #s-session .hdracts .hdrbtn.ico.on,
   #s-session .hdracts .hdrbtn.ico[aria-expanded="true"],
-  #s-session .hdracts .hdrbtn.ico[aria-pressed="true"]{background:none;border-color:transparent;color:var(--blue)}
+  #s-session .hdracts .hdrbtn.ico[aria-pressed="true"]{background:none;border-color:transparent;color:var(--accent-hi)}
   .bgabtn::before{content:"";width:8px;height:8px;border-radius:50%;
     border:1.5px solid currentColor;border-right-color:transparent;
     animation:sendspin .9s linear infinite}
@@ -618,8 +634,7 @@
   .bga-stat .bga-dot{align-self:center}
   .bga-sec{margin-top:20px}
   .bga-sec[hidden]{display:none}
-  .bga-lab{font:600 9.5px/1 var(--ui);letter-spacing:.1em;text-transform:uppercase;
-    color:var(--dimmer);margin-bottom:9px}
+  .bga-lab{font:600 13px/1 var(--ui);color:var(--dim);margin-bottom:10px}
   .bga-prose{font:13px/1.5 var(--ui);color:var(--fg2);white-space:pre-wrap;
     overflow-wrap:anywhere}
   .bga-prose.clamp{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;
@@ -662,7 +677,7 @@
   .bga-prow b{font-weight:600;color:var(--fg)}
   .bga-pmeta{font:11px var(--mono);color:var(--dim);font-variant-numeric:tabular-nums}
   .bga-bar{height:4px;border-radius:2px;background:var(--line2);overflow:hidden}
-  .bga-bar i{display:block;height:100%;background:var(--blue);border-radius:2px;
+  .bga-bar i{display:block;height:100%;background:var(--accent-hi);border-radius:2px;
     transition:width .3s}
   .bga-check{margin-top:9px}
   .bga-check-tog{display:flex;align-items:center;gap:6px;background:none;border:0;
@@ -713,40 +728,41 @@
     background:rgba(102,169,255,.16);color:var(--blue)}
   .chips::-webkit-scrollbar{display:none}
   .chips button{flex:0 0 auto;font:600 12px var(--ui);color:var(--fg);
-    background:var(--panel3);border:1px solid var(--line2);border-radius:var(--r);
-    padding:7px 9px;cursor:pointer;white-space:nowrap;
+    background:var(--panel2);border:1px solid var(--line);border-radius:999px;
+    padding:7px 12px;transition:transform .12s ease,background-color .15s;cursor:pointer;white-space:nowrap;
     display:inline-flex;align-items:center;gap:5px}
-  .chips button:not(:has(.cv)){padding:7px 8px}    /* icon-only */
+  .chips button:not(:has(.cv)){padding:7px 10px}    /* icon-only */
   .chips button svg{width:15px;height:15px;flex:none;opacity:.85}
   .chips button .cv{font:600 12px var(--ui);color:var(--fg)}   /* current value */
-  .chips button:active{background:var(--line2)}
-  .chips button.ghost.on{color:var(--violet);background:rgba(189,141,255,.14);
-    border-color:rgba(189,141,255,.55)}
+  .chips button:active{background:var(--panel3);transform:scale(.95)}
+  .chips button.ghost.on{color:var(--accent-hi);background:var(--accent-soft);
+    border-color:transparent}
   .chips button.ghost.on svg{opacity:1}
   .chips button:disabled{opacity:.4}
 
-  #sheet-bg{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:70;
+  #sheet-bg{position:fixed;inset:0;background:rgba(8,7,6,.62);z-index:70;
     opacity:0;pointer-events:none;transition:opacity .2s}
   #sheet-bg.on{opacity:1;pointer-events:auto}
   #sheet{position:fixed;left:0;right:0;bottom:0;z-index:71;
-    background:var(--panel2);border-top:1px solid var(--line2);
-    border-radius:var(--r2) var(--r2) 0 0;padding:8px 14px
+    background:var(--panel);border-top:1px solid var(--line);
+    border-radius:28px 28px 0 0;padding:8px 16px
       calc(env(safe-area-inset-bottom) + 16px);
     transform:translateY(110%);transition:transform .26s cubic-bezier(.2,.9,.3,1);
     max-height:72vh;overflow-y:auto;overscroll-behavior:contain}
   #sheet.on{transform:translateY(0)}
-  #sheet .grab{width:36px;height:4px;border-radius:2px;background:var(--line2);
-    margin:4px auto 14px}
-  .sheet-title{font:700 11px var(--ui);color:var(--dim);
-    letter-spacing:.12em;text-transform:uppercase;margin-bottom:10px}
+  #sheet .grab{width:38px;height:5px;border-radius:3px;background:var(--line2);
+    margin:4px auto 16px}
+  .sheet-title{font:650 19px var(--ui);color:var(--fg);letter-spacing:-.01em;
+    margin:0 2px 14px}
+  .sheet-title::first-letter{text-transform:uppercase}
   .sheet-body{display:flex;flex-direction:column;gap:7px}
   .opt{display:flex;align-items:center;gap:11px;width:100%;
-    background:var(--panel3);border:1px solid var(--line2);border-radius:var(--r);
-    padding:14px 15px;cursor:pointer;text-align:left;color:var(--fg);
+    background:var(--panel2);border:1px solid transparent;border-radius:var(--r2);
+    padding:14px 16px;transition:transform .12s ease,background-color .15s;cursor:pointer;text-align:left;color:var(--fg);
     font:600 15px var(--ui)}
-  .opt:active{background:var(--line2)}
+  .opt:active{background:var(--panel3);transform:scale(.985)}
   .opt .desc{font:400 12px var(--mono);color:var(--dim);margin-left:auto}
-  .opt.cur{border-color:var(--blue);background:rgba(102,169,255,.16);color:var(--blue)}
+  .opt.cur{border-color:color-mix(in srgb,var(--accent-hi) 45%,transparent);background:var(--accent-soft);color:var(--accent-hi)}
   .opt.confirm{border-color:var(--red);background:rgba(255,107,97,.18);color:var(--red)}
   .opt:disabled{opacity:.38}
   .sheet-note{font:11px/1.55 var(--ui);color:var(--dim);margin-top:6px}
@@ -773,7 +789,7 @@
   .dp-search input{width:100%;box-sizing:border-box;
     background:var(--panel3);border:1px solid var(--line2);border-radius:var(--r);
     padding:11px 12px;color:var(--fg);font:14px var(--ui);outline:none}
-  .dp-search input:focus{border-color:var(--blue)}
+  .dp-search input:focus{border-color:var(--accent-hi)}
   .dp-search input::placeholder{color:var(--dimmer)}
   /* while a folder change is in flight, keep the current view up and just fade
      it — avoids the blank flash of clearing before the fetch returns */
@@ -792,11 +808,11 @@
   /* "new folder" row — tapping it swaps in a name field + create button */
   .dp-new,.dp-new .dp-ico{color:var(--blue)}
   .dp-newform{cursor:default;padding:6px 6px 6px 13px}
-  .dp-newform:focus-within{border-color:var(--blue)}
+  .dp-newform:focus-within{border-color:var(--accent-hi)}
   .dp-newform input{flex:1;min-width:0;background:transparent;border:none;outline:none;
     color:var(--fg);font:600 14px var(--ui);padding:6px 0}
   .dp-newform input::placeholder{color:var(--dimmer)}
-  .dp-mk{flex:none;background:var(--blue);color:#06172e;border:none;border-radius:var(--r);
+  .dp-mk{flex:none;background:var(--accent);color:#fff;border:none;border-radius:var(--r);
     padding:8px 12px;font:700 13px var(--ui);cursor:pointer}
   .dp-mk:disabled{opacity:.5}
   .dp-empty{font:12px var(--ui);color:var(--dim);text-align:center;padding:16px 0}
@@ -805,8 +821,7 @@
     gap:14px;min-height:96px;padding:14px;font-size:15px}
   .dp-tile .dp-ico{width:26px;height:26px}
   .dp-tile .dp-name{flex:none;width:100%}
-  .dp-lab{font:600 10px var(--ui);letter-spacing:.08em;text-transform:uppercase;
-    color:var(--dim);padding:10px 4px 3px}
+  .dp-lab{font:600 13px var(--ui);color:var(--dim);padding:12px 4px 4px}
   /* compact "N ideas · headline" row — opens the dedicated ideas sheet */
 
   /* ── ideas sheet — full-text usage suggestions, opened over the same
@@ -853,16 +868,16 @@
   .dp-foot{position:sticky;bottom:0;z-index:3;display:flex;gap:9px;
     margin:4px -14px 0;
     padding:11px 14px calc(env(safe-area-inset-bottom) + 12px);
-    background:var(--panel2);box-shadow:0 -10px 18px -8px var(--panel2)}
+    background:var(--panel);box-shadow:0 -10px 18px -8px var(--panel)}
   .dp-btn{display:flex;align-items:center;justify-content:center;gap:8px;
     border-radius:var(--r);padding:14px;font:700 15px var(--ui);cursor:pointer;
     border:1px solid var(--line2)}
   .dp-btn svg{width:18px;height:18px;flex:none}
   .dp-back{flex:none;padding:14px 20px;background:var(--panel3);color:var(--fg2)}
   .dp-back:active{background:var(--line2)}
-  .dp-start{flex:1;min-width:0;background:#d77757;border-color:#d77757;color:#2a1206}
+  .dp-start{flex:1;min-width:0;background:var(--accent);border-color:var(--accent);color:#fff}
   .dp-start span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .dp-start:active{background:#c56b4a}
+  .dp-start:active{filter:brightness(.9)}
   .dp-start:disabled{opacity:.4}
   /* reaper sheet: one row per stale session — name truncates, age stays put —
      over the same pinned cancel / confirm bar the folder picker uses */
@@ -894,7 +909,7 @@
   .actionbar .warn::before{content:'⚠';position:absolute;left:10px;top:7px;
     color:#ffb020;font-size:14px}
   .actionbar .ask{background:var(--panel);border:1px solid var(--line2);border-radius:var(--r3);
-    padding:11px 13px 12px;margin:0 0 8px;box-shadow:0 5px 16px rgba(0,0,0,.5)}
+    padding:11px 13px 12px;margin:0 0 8px;box-shadow:var(--shadow)}
   .ask .ask-t{font:500 12px/1.3 var(--ui);color:var(--dim)}
   .ask .ask-d{font:500 14px/1.4 var(--ui);color:var(--fg);margin-top:2px;overflow-wrap:anywhere}
   .ask .ask-c{margin:9px 0 0;padding:9px 10px;max-height:138px;overflow-y:auto;touch-action:pan-y;
@@ -921,27 +936,28 @@
   /* Options float over the transcript on the same card surface as the composer
      box below them — panel + hairline + a soft drop shadow, no bar behind. */
   .act{display:flex;align-items:center;gap:10px;width:100%;text-align:left;
-    background:var(--panel);border:1px solid var(--line2);border-radius:var(--r3);
+    background:var(--panel);border:1px solid var(--line);border-radius:var(--r2);
+    transition:transform .12s ease,background-color .15s;
     padding:12px 13px;cursor:pointer;color:var(--fg);font:500 14px var(--ui);
-    box-shadow:0 5px 16px rgba(0,0,0,.5)}
-  .act:active{background:var(--panel2)}
+    box-shadow:var(--shadow)}
+  .act:active{background:var(--panel2);transform:scale(.985)}
   .act .num{display:inline-flex;align-items:center;justify-content:center;
-    width:21px;height:21px;border-radius:4px;background:var(--panel3);
+    width:22px;height:22px;border-radius:7px;background:var(--panel3);
     color:var(--dim);font:600 11px var(--mono);flex:none}
   /* blue marks the live choice, exactly as it does everywhere else */
-  .act.sel{border-color:var(--blue)}
-  .act.sel .num{background:var(--panel3);color:var(--blue)}
+  .act.sel{border-color:var(--accent-hi)}
+  .act.sel .num{background:var(--accent-soft);color:var(--accent-hi)}
   .act.slim{flex:1;justify-content:center;padding:12px 8px;font-size:13px}
   .act.stop{color:var(--red);border-color:rgba(255,107,97,.4)}
   .act .desc{display:block;font:12px/1.35 var(--ui);color:var(--dim);margin-top:2px}
   .act .num.check{background:none;width:19px;height:19px;color:var(--dim)}
   .act .num.check svg{width:19px;height:19px;display:block}
-  .act.sel .num.check{color:var(--blue)}
+  .act.sel .num.check{color:var(--accent-hi)}
   /* the multi-select's submit — same card shape as the rows above it, blue
      fill. Not .send: that's the composer's round icon button. */
-  .act.submit{justify-content:center;margin-top:6px;border-color:var(--blue);
-    background:var(--blue);color:#06172e;font-weight:600}
-  .act.submit:active{filter:brightness(.92);background:var(--blue)}
+  .act.submit{justify-content:center;margin-top:6px;border-color:var(--accent);
+    background:var(--accent);color:#fff;font-weight:600}
+  .act.submit:active{filter:brightness(.92);background:var(--accent)}
   .act.submit:disabled{opacity:.55;cursor:default}
 
   /* One box holds everything: the text on top, spanning the full width, and a
@@ -949,9 +965,9 @@
      count INSIDE the box, so the icons never move relative to the text. */
   .composer{flex:none;padding:9px 10px 11px;background:transparent}
   .cbox{position:relative;display:flex;flex-direction:column;gap:2px;
-    background:var(--panel);border:1px solid var(--line2);border-radius:var(--r3);
-    padding:9px 9px 8px;transition:border-color .15s}
-  .cbox:focus-within{border-color:var(--blue)}
+    background:var(--panel2);border:1px solid var(--line);border-radius:24px;
+    padding:9px 9px 8px;transition:border-color .15s;box-shadow:var(--shadow)}
+  .cbox:focus-within{border-color:var(--line2)}
   /* staged attachments: a row of icon+name chips above the text, each with
      its own remove button — never the raw path, that's what this replaces */
   .attachments{display:flex;flex-wrap:wrap;gap:6px}
@@ -1004,7 +1020,7 @@
     transition:color .15s}
   .nexts button span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .nexts button:hover,.nexts button:active{color:var(--fg)}
-  .nexts button:hover::before,.nexts button:active::before{color:var(--blue)}
+  .nexts button:hover::before,.nexts button:active::before{color:var(--accent-hi)}
   /* the persistent bottom line — icons pushed right, under the text */
   .cbar{display:flex;align-items:center;gap:4px}
   .cbar .gap{flex:1}
@@ -1018,9 +1034,11 @@
     font-size:21px;font-variation-settings:"FILL" 0,"wght" 700,"GRAD" -25,"opsz" 21}
   #micbtn{display:none}
   .send svg{width:17px;height:17px;display:block}
-  #sendbtn{width:34px;height:34px}
-  .send{border:none;background:var(--blue);color:#06172e;position:relative}
-  .send:disabled{background:var(--line);color:var(--dimmer)}
+  #sendbtn{width:36px;height:36px}
+  .send{border:none;background:var(--accent);color:#fff;position:relative;
+    transition:transform .12s ease,background-color .15s}
+  .send:active{transform:scale(.9)}
+  .send:disabled{background:var(--panel3);color:var(--dimmer)}
   /* Busy = in-flight post. The arrow hides, a ring spins in its place. */
   .send.busy svg{visibility:hidden}
   .send.busy::after{content:'';position:absolute;width:14px;height:14px;
@@ -1052,13 +1070,14 @@
   #toast{position:fixed;left:10px;right:10px;bottom:calc(env(safe-area-inset-bottom) + 118px);
     width:fit-content;max-width:calc(100% - 20px);margin:0 auto;
     display:flex;align-items:center;gap:9px;
-    background:var(--panel);border:1px solid var(--line2);border-radius:var(--r3);
-    padding:11px 14px;box-shadow:0 5px 16px rgba(0,0,0,.5);
+    background:rgba(45,44,41,.94);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
+    border:1px solid var(--line2);border-radius:999px;
+    padding:11px 18px;box-shadow:var(--shadow);
     font:400 13px/1.45 var(--ui);color:var(--fg);
     z-index:60;opacity:0;transform:translateY(10px);
     transition:opacity .18s ease,transform .18s ease;pointer-events:none}
   #toast.on{opacity:1;transform:translateY(0)}
-  #toast .t-dot{width:6px;height:6px;border-radius:50%;flex:none;background:var(--blue)}
+  #toast .t-dot{width:7px;height:7px;border-radius:50%;flex:none;background:var(--accent-hi)}
   #toast .t-msg{min-width:0;overflow-wrap:anywhere}
   #toast.err{border-color:rgba(255,107,97,.4)}
   #toast.err .t-dot{background:var(--red)}
@@ -1123,18 +1142,19 @@
   @keyframes qfade{from{opacity:0}}
   /* spawn a new agent — terracotta FAB, bottom-right of the yard */
   .fab{position:absolute;right:16px;bottom:16px;z-index:9;
-    width:54px;height:54px;border-radius:50%;border:none;cursor:pointer;
-    background:#d77757;color:#2a1206;
-    box-shadow:0 5px 16px rgba(0,0,0,.5);display:flex;align-items:center;
-    justify-content:center;padding:0;transition:transform .1s,background .15s}
-  .fab svg{width:26px;height:26px;display:block}
-  .fab:active{background:#c56b4a;transform:scale(.94)}
+    min-width:54px;height:54px;border-radius:27px;border:none;cursor:pointer;
+    background:var(--accent);color:#fff;font:650 15px var(--ui);gap:8px;
+    box-shadow:0 12px 28px -8px rgba(201,100,66,.6),0 2px 6px rgba(0,0,0,.3);
+    display:flex;align-items:center;justify-content:center;padding:0 22px 0 17px;
+    transition:transform .12s ease,filter .15s}
+  .fab svg{width:22px;height:22px;display:block;flex:none}
+  .fab:active{filter:brightness(.92);transform:scale(.95)}
   .fab:disabled{opacity:.5}
   /* secondary FAB — ideas entry point, smaller + muted so the primary spawn
      action still reads as the main one; stacked just above it */
-  .fab2{width:40px;height:40px;bottom:82px;right:19px;
-    background:var(--panel3);color:var(--fg2);font-size:18px;line-height:1;
-    box-shadow:0 3px 10px rgba(0,0,0,.4)}
+  .fab2{min-width:0;width:44px;height:44px;bottom:84px;right:21px;padding:0;
+    border-radius:50%;background:var(--panel3);color:var(--fg2);font-size:18px;line-height:1;
+    box-shadow:var(--shadow)}
   .fab2 .material-symbols-rounded{font-size:22px}
   .fab2:active{background:var(--line2);transform:scale(.94)}
   .fabbadge{position:absolute;top:-4px;right:-4px;min-width:16px;height:16px;
@@ -1146,10 +1166,10 @@
      red instead of terracotta. Only appears mid-drag. */
   .trash{position:absolute;left:16px;bottom:16px;transform:scale(.8);
     z-index:10;width:54px;height:54px;border-radius:50%;
-    border:2px dashed rgba(255,107,97,.6);background:rgba(20,23,27,.9);
+    border:2px dashed rgba(244,118,107,.6);background:rgba(26,25,24,.9);
     display:flex;align-items:center;justify-content:center;
     font:300 26px/1 var(--ui);color:var(--red);opacity:0;pointer-events:none;
-    box-shadow:0 5px 16px rgba(0,0,0,.5);
+    box-shadow:var(--shadow);
     transition:opacity .16s,transform .16s,border-color .16s,background .16s}
   .trash.on{opacity:1;transform:scale(1)}
   .trash.hot{border-color:var(--red);border-style:solid;color:#2a0606;
@@ -1181,13 +1201,14 @@
   .yl-dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--line2)}
   .yl.working .yl-dot{background:var(--green)}
   .yl.waiting .yl-dot{background:var(--red);animation:pulse 1.3s infinite}
-  .yl-name{flex:1;min-width:0;font:600 14px/1.3 var(--ui);color:var(--fg);
+  .yl-name{flex:1;min-width:0;font:600 15px/1.3 var(--ui);letter-spacing:-.005em;color:var(--fg);
     overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .yl.idle .yl-name{color:var(--fg2)}
   .yl.ended .yl-name{color:var(--dimmer)}
   /* fixed-width, right-aligned: "now"/"5m"/"12h"/"100d" differ in length, and
      anything left of this column (the deliverable icon) must not drift */
-  .yl-when{flex:none;min-width:3ch;text-align:right;font:500 11px var(--mono);color:var(--dimmer)}
+  .yl-when{flex:none;min-width:3ch;text-align:right;font:500 12px var(--ui);color:var(--dimmer);
+    font-variant-numeric:tabular-nums}
   /* "waiting on a background agent/shell" — shown independent of the main dot
      and of state: a backgrounded Task or shell can still be running after the
      main turn looks done, or even while it's idle. */
@@ -1204,7 +1225,7 @@
   /* pin: centred under the status dot on the second line, which every row keeps
      for it. Outlined until used. A pinned row has no ✕ at all. */
   .yl-mid{min-height:17px}
-  .yl-pin{position:absolute;left:3.5px;top:25px;width:32px;height:32px;
+  .yl-pin{position:absolute;left:3.5px;top:26px;width:32px;height:32px;
     display:flex;align-items:center;justify-content:center;color:var(--dimmer)}
   .yl-pin svg{width:13px;height:13px}
   .yl-pin:active{color:var(--fg)}
@@ -1230,16 +1251,16 @@
   .yl-deliv-thumb{width:20px;height:20px;border-radius:5px;object-fit:cover}
   .yl-deliv:has(.yl-deliv-thumb) .material-symbols-rounded{display:none}
   /* What the chat has done, in a few words — one line, never wraps. */
-  .yl-sum{margin:2px 0 0 18px;font:400 12.5px/1.35 var(--ui);color:var(--fg2);
+  .yl-sum{margin:2px 0 0 18px;font:400 13px/1.4 var(--ui);color:var(--fg2);
     overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .yl-sum:empty{display:none}
   .yl.ended .yl-sum{color:var(--dimmer)}
   /* What the chat needs from Charlie, if anything — one line, never wraps. */
-  .yl-need{margin:2px 0 0 18px;font:500 12.5px/1.35 var(--ui);color:var(--amber);
+  .yl-need{margin:2px 0 0 18px;font:500 13px/1.4 var(--ui);color:var(--amber);
     overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .yl-need:empty{display:none}
   .yl.ended .yl-need{display:none}
-  .yl-act{margin:3px 0 0 18px;font:400 12.5px/1.35 var(--ui);color:var(--dim);
+  .yl-act{margin:3px 0 0 18px;font:400 13px/1.4 var(--ui);color:var(--dim);
     overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .yl-act:empty{display:none}
   .yl-act .verb{color:var(--green)}
@@ -1253,13 +1274,14 @@
 
   /* The orchestrator: the one chat that manages the others. Its row is the same
      row, fixed above the yard and the list alike, and there before it is started. */
-  #orch{flex:none;display:none;background:var(--bg);border-bottom:1px solid var(--line);
+  #orch{flex:none;display:none;background:var(--bg);border-bottom:0;padding:2px 12px 8px;
     user-select:none;-webkit-user-select:none}
   #orch.on{display:block}
   /* the line divides it from the rows in the list; over the clawds it drew a box */
   #orch:has(+ #yard:not(.listing)){border-bottom-color:transparent}
-  #orch .yl{background:none}
+  #orch .yl{background:var(--panel);border-radius:var(--r2);padding-left:14px;padding-right:14px}
   #orch .yl:active{background:var(--panel2)}
+  #orch .yl .yl-pin{left:1.5px}
   #orch .yl .yl-name{color:var(--fg)}
   #orch .yl.off .yl-pin,#orch .yl.off .yl-when{display:none}
 
@@ -1428,10 +1450,15 @@
   .tabbar::before{content:"";position:absolute;left:0;right:0;bottom:100%;height:28px;
     pointer-events:none;background:linear-gradient(to bottom,transparent,var(--bg))}
   .tabbar button{flex:1;background:none;border:none;cursor:pointer;
-    display:flex;align-items:center;justify-content:center;
-    min-height:52px;padding:11px 0 10px;color:var(--dim)}
-  .tabbar button svg{width:25px;height:25px;display:block}
-  .tabbar button.cur{color:var(--blue)}
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+    min-height:58px;padding:6px 0 7px;color:var(--dim)}
+  .tabbar button svg{width:56px;height:30px;padding:4px 17px;box-sizing:border-box;display:block;
+    border-radius:15px;transition:background-color .2s ease,color .2s ease}
+  .tabbar button::after{content:attr(aria-label);font:600 11px/1.2 var(--ui);
+    text-transform:capitalize;letter-spacing:.01em}
+  .tabbar button.cur{color:var(--fg)}
+  .tabbar button.cur svg{background:var(--accent-soft);color:var(--accent-hi)}
+  .tabbar button:active svg{background:var(--panel2)}
   .tabbar button{position:relative}
   .tabdot{display:none;position:absolute;top:9px;margin-left:5px;width:7px;height:7px;
     border-radius:50%;background:var(--red);box-shadow:0 0 0 2px var(--bg)}
@@ -1440,13 +1467,12 @@
   /* ── auth / integrations ─────────────────────────────── */
   #auth-body{flex:1;min-height:0;overflow-y:auto;padding:6px 0 20px}
   #auth-body section{padding:6px 14px 12px}
-  .auth-h{display:flex;align-items:center;font:700 11px var(--ui);letter-spacing:.12em;
-    text-transform:uppercase;color:var(--dim);margin:10px 0 8px}
-  .auth-add{margin-left:auto;font:700 11px var(--ui);color:var(--blue);background:none;
-    border:1px solid var(--line2);border-radius:var(--r);padding:5px 10px;cursor:pointer}
+  .auth-h{display:flex;align-items:center;font:600 13px var(--ui);color:var(--dim);margin:10px 0 8px}
+  .auth-add{margin-left:auto;font:600 12px var(--ui);color:var(--accent-hi);background:var(--accent-soft);
+    border:0;border-radius:999px;padding:6px 12px;cursor:pointer}
   .auth-add:active{background:var(--line2)}
   .icard{display:flex;align-items:center;gap:11px;padding:11px 13px;margin-bottom:8px;
-    background:var(--panel);border:1px solid var(--line);border-radius:var(--r2)}
+    background:var(--panel);border:0;border-radius:var(--r2)}
   .icard .pv{flex:none;width:34px;height:34px;border-radius:8px;display:flex;
     align-items:center;justify-content:center;font:700 13px var(--mono);color:#0d0f12;
     background:#fff;overflow:hidden}
@@ -1506,7 +1532,7 @@
     border-top:1px solid var(--line);z-index:1}
   .s-block.menu{overflow:hidden}
   .m-ico{flex:none;display:flex;align-items:center;justify-content:center;width:30px;height:30px;
-    border-radius:8px;color:var(--bg)}
+    border-radius:9px;color:var(--bg)}
   .m-ico svg{width:18px;height:18px}
   .m-row .s-name{flex:1;min-width:0;font:500 16px/1.3 var(--ui)}
   .m-val{flex:none;font:14px var(--ui);color:var(--dim)}
@@ -1571,8 +1597,8 @@
     white-space:nowrap}
   .s-body .sys-row > span:last-child{flex:none}
   .s-facts{padding:8px 0}
-  .sys-h{font:700 10px var(--ui);letter-spacing:.13em;text-transform:uppercase;
-    color:var(--dim);margin-bottom:12px}
+  .sys-h{font:600 13px var(--ui);color:var(--dim);margin-bottom:12px}
+  .sys-h::first-letter{text-transform:uppercase}
   .sys-row{display:flex;align-items:center;justify-content:space-between;gap:10px;
     padding:6px 0;font:13px var(--ui);color:var(--dim)}
   .sys-row > span:last-child{font:13px var(--mono);color:var(--fg);text-align:right;
@@ -1582,22 +1608,26 @@
   .sys-dot.on{background:var(--green)}
   .sys-dot.off{background:var(--red)}
   .sys-dots{display:inline-flex;flex-wrap:wrap;gap:14px}
-  .sys-sw{position:relative;width:42px;height:24px;flex:none;border-radius:12px;
-    background:var(--panel3);border:1px solid var(--line2);cursor:pointer}
-  .sys-sw i{position:absolute;top:2px;left:2px;width:18px;height:18px;
-    border-radius:50%;background:var(--dim);transition:transform .15s,background .15s}
-  .sys-sw.on{background:rgba(102,169,255,.25);border-color:var(--blue)}
-  .sys-sw.on i{transform:translateX(18px);background:var(--blue)}
+  .sys-sw{position:relative;width:46px;height:28px;flex:none;border-radius:14px;
+    background:var(--panel3);border:1px solid var(--line2);cursor:pointer;
+    transition:background-color .2s,border-color .2s}
+  .sys-sw i{position:absolute;top:2px;left:2px;width:22px;height:22px;
+    border-radius:50%;background:var(--fg2);box-shadow:0 1px 3px rgba(0,0,0,.35);
+    transition:transform .2s cubic-bezier(.3,.7,.4,1),background .15s}
+  .sys-sw.on{background:var(--accent);border-color:var(--accent)}
+  .sys-sw.on i{transform:translateX(18px);background:#fff}
   .sys-seg{display:flex;gap:6px;flex:none}
-  .sys-seg button{font:700 11px var(--ui);border-radius:var(--r);padding:6px 10px;
-    cursor:pointer;border:1px solid var(--line2);background:var(--panel3);color:var(--dim)}
-  .sys-seg button.on{color:var(--blue);border-color:var(--blue)}
-  .sys-btn{display:block;width:100%;text-align:center;font:700 13px var(--ui);
-    color:var(--fg2);background:var(--panel3);border:1px solid var(--line2);
-    border-radius:var(--r);padding:11px 0;margin-top:8px;cursor:pointer}
-  .sys-btn:active{background:var(--panel2)}
+  .sys-seg button{font:600 12px var(--ui);border-radius:999px;padding:7px 13px;
+    cursor:pointer;border:1px solid var(--line);background:var(--panel2);color:var(--dim);
+    transition:background-color .15s,color .15s}
+  .sys-seg button.on{color:var(--accent-hi);border-color:transparent;background:var(--accent-soft)}
+  .sys-btn{display:block;width:100%;text-align:center;font:600 14px var(--ui);
+    color:var(--fg);background:var(--panel3);border:1px solid var(--line2);
+    border-radius:var(--r2);padding:13px 0;margin-top:8px;cursor:pointer;
+    transition:transform .12s ease,background-color .15s}
+  .sys-btn:active{background:var(--panel2);transform:scale(.985)}
   .sys-btn:disabled{opacity:.5;cursor:default}
-  .sys-btn.danger{color:var(--red);border-color:rgba(255,107,97,.4)}
+  .sys-btn.danger{color:var(--red);border-color:rgba(244,118,107,.4)}
 
   /* ── storage ── */
   .st-head{display:flex;align-items:center;justify-content:space-between;min-height:44px}
@@ -1629,7 +1659,7 @@
   .st-item b{flex:none;font:12px var(--mono)}
   .st-item i{flex:none;width:15px;height:15px;border-radius:4px;border:1px solid var(--line2);
     display:flex;align-items:center;justify-content:center;font:700 10px var(--ui);color:var(--bg)}
-  .st-item[aria-checked="true"] i{background:var(--blue);border-color:var(--blue)}
+  .st-item[aria-checked="true"] i{background:var(--accent);border-color:var(--accent)}
   .st-item[aria-checked="false"]{opacity:.5}
   .st-list{max-height:44vh;overflow-y:auto;-webkit-overflow-scrolling:touch}
   .rr .sys-seg button{flex:1;padding:8px 0;min-width:0}
@@ -1650,13 +1680,13 @@
      idiom this app uses nowhere else. Now: ONE box holds icon, field and
      clear (the composer's rule). */
   .hsearch{flex:none;display:flex;align-items:center;gap:10px;padding:9px 16px 10px}
-  .hqbox{flex:1;min-width:0;display:flex;align-items:center;gap:9px;height:40px;background:var(--panel);
-    border:1px solid var(--line2);border-radius:var(--r3);padding:0 11px;
+  .hqbox{flex:1;min-width:0;display:flex;align-items:center;gap:9px;height:42px;background:var(--panel);
+    border:1px solid var(--line);border-radius:999px;padding:0 14px;
     transition:border-color .15s}
-  .hqbox:focus-within{border-color:var(--blue)}
+  .hqbox:focus-within{border-color:var(--line2)}
   .hqbox > svg{width:15px;height:15px;flex:none;color:var(--dimmer);
     transition:color .15s}
-  .hqbox:focus-within > svg{color:var(--blue)}
+  .hqbox:focus-within > svg{color:var(--fg2)}
   .hsearch input{flex:1;min-width:0;background:none;color:var(--fg);border:none;
     border-radius:0;padding:10px 0;font:14px var(--ui);outline:none;
     -webkit-appearance:none}
@@ -1670,7 +1700,7 @@
     padding:7px 0;cursor:pointer;-webkit-tap-highlight-color:transparent}
   .hs:active{color:var(--fg)}
   /* blue marks the live choice here exactly as it does in the tab bar below */
-  .hs.on{background:var(--panel3);color:var(--blue)}
+  .hs.on{background:var(--accent-soft);color:var(--accent-hi)}
   #s-usage{touch-action:pan-y}
   #s-usage .tabbar{touch-action:manipulation}
   #s-usage.swiping{user-select:none}
@@ -1683,7 +1713,8 @@
      Flat rows on the page, hairlines between, as on System. One row shape
      everywhere: name and when, then a dim caption. */
   #hist-body{padding:12px 16px calc(env(safe-area-inset-bottom) + 28px)}
-  #hist-seg button{height:40px;padding:0 12px;border-radius:var(--r3)}   /* matches .hqbox */
+  #hist-seg button{height:42px;padding:0 14px;border-radius:999px}
+  #hist-seg button::first-letter{text-transform:uppercase}   /* matches .hqbox */
   #hist-seg[hidden]{display:none}   /* beat .sys-seg's flex */
   .hsec{margin-bottom:24px}
   .hsec .sys-h{margin-bottom:4px}
@@ -1700,7 +1731,7 @@
     color:var(--dim);cursor:pointer;-webkit-tap-highlight-color:transparent}
   .hx svg{width:14px;height:14px;transition:transform .15s}
   .hline:not(:has(.hx)) .hrow{padding-right:20px}   /* keeps the times in one column */
-  .hx[aria-expanded="true"]{color:var(--blue)}
+  .hx[aria-expanded="true"]{color:var(--accent-hi)}
   .hx[aria-expanded="true"] svg{transform:rotate(180deg)}
   .htl{max-height:60vh;overflow-y:auto;-webkit-overflow-scrolling:touch;
     margin-bottom:12px;padding:10px 0;border-top:1px solid var(--line);
@@ -1708,9 +1739,9 @@
   .hrow:active{background:var(--panel)}
   .hrow.busy{opacity:.55;pointer-events:none}
   .hrow .htop{display:flex;align-items:baseline;gap:10px}
-  .hrow .htitle{flex:1;min-width:0;font:600 14px/1.35 var(--ui);color:var(--fg);
+  .hrow .htitle{flex:1;min-width:0;font:600 15px/1.35 var(--ui);letter-spacing:-.005em;color:var(--fg);
     overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .hrow .hwhen{flex:none;font:12px var(--mono);color:var(--dim)}
+  .hrow .hwhen{flex:none;font:500 12px var(--ui);color:var(--dim);font-variant-numeric:tabular-nums}
   .hrow .hmeta{display:block;margin-top:3px;font:12px/1.4 var(--ui);color:var(--dim);
     overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .hrow .hmeta b{font-family:var(--mono);font-weight:400;color:var(--fg2)}
@@ -1725,7 +1756,7 @@
   /* folder view: a folder's chats hang off a rule under its name */
   .hitems{margin:0 0 10px 2px;padding-left:14px;border-left:1px solid var(--line2)}
   .hitems .htitle{font-weight:500;color:var(--fg2)}
-  .hgroup.open > .hrow .htitle{color:var(--blue)}
+  .hgroup.open > .hrow .htitle{color:var(--accent-hi)}
   #usage-body{padding:18px 16px calc(env(safe-area-inset-bottom) + 14px)}
   /* a block that is one big button into its page */
   .u-tap{display:block;width:100%;border:0;color:var(--fg);text-align:left;cursor:pointer;
@@ -1759,7 +1790,7 @@
   .u-day + .u-day{border-top:1px solid var(--line)}
   .u-day span{color:var(--dim);font-variant-numeric:tabular-nums}
   .u-day b{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
-  .u-day[aria-pressed="true"]{color:var(--blue)}
+  .u-day[aria-pressed="true"]{color:var(--accent-hi)}
   .s-cap.need{color:var(--amber)}
   .u-line{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
   .u-line + .u-line{margin-top:8px;padding-top:0;border:0}
@@ -1783,7 +1814,7 @@
   #conn{position:fixed;left:50%;top:calc(env(safe-area-inset-top,0px) + 54px);z-index:80;
     transform:translate(-50%,-8px);display:flex;align-items:center;gap:7px;
     padding:6px 12px;border-radius:999px;border:1px solid var(--line2);
-    background:rgba(26,29,35,.92);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);
+    background:rgba(36,35,33,.92);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);
     color:var(--fg2);font:600 12px var(--ui);letter-spacing:.02em;white-space:nowrap;
     opacity:0;pointer-events:none;transition:opacity .2s,transform .2s}
   #conn.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
@@ -1799,13 +1830,14 @@
   #lock.on{display:flex}
   #lock .mark svg{width:56px;height:56px}
   #lock .mark .body{fill:#d77757} #lock .mark .eye{fill:var(--bg)}
-  #lock h2{font:700 15px var(--ui);letter-spacing:.14em;text-transform:uppercase;
+  #lock h2{font:650 22px var(--ui);letter-spacing:-.015em;
     color:var(--fg);margin:4px 0 0}
   #lock p{font:13px/1.6 var(--ui);color:var(--dim);margin:0;max-width:19em}
-  #lock button{background:#d77757;border:none;border-radius:var(--r);
-    color:#2a1206;font:700 15px var(--ui);padding:14px 26px;cursor:pointer}
-  #lock button:active{background:#c56b4a}
-  #lock button.ghost{background:none;border:1px solid var(--line2);color:var(--dim);
+  #lock button{background:var(--accent);border:none;border-radius:999px;
+    color:#fff;font:650 15px var(--ui);padding:15px 30px;cursor:pointer;
+    box-shadow:0 12px 28px -8px rgba(201,100,66,.6)}
+  #lock button:active{filter:brightness(.92)}
+  #lock button.ghost{background:none;box-shadow:none;border:1px solid var(--line2);color:var(--dim);
     font-weight:600;padding:10px 18px}
   #lock .warn{color:var(--amber);font:12px/1.6 var(--mono);max-width:22em}
   #lock .err{color:var(--red);font:12px/1.5 var(--mono);max-width:22em;min-height:1em}
@@ -1825,7 +1857,7 @@
 <div class="screen on" id="s-fleet">
   <header>
     <div class="brand" id="brand"><span class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><rect class="body" x="2.5" y="6.5" width="19" height="14" rx="4.5"/><rect class="body" x="5" y="2" width="2.6" height="5" rx="1.3"/><rect class="body" x="16.4" y="2" width="2.6" height="5" rx="1.3"/><rect class="eye" x="7.4" y="11" width="3.6" height="5" rx="1.4"/><rect class="eye" x="13" y="11" width="3.6" height="5" rx="1.4"/></svg></span>
-      <span class="wm"><b>THE</b> YARD</span></div>
+      <span class="wm">The Yard</span></div>
     <button class="hico reap" id="reap" onclick="askReap()" hidden
             aria-label="end old sessions" title="end sessions over 3h old">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
@@ -1846,7 +1878,7 @@
     <div id="yard-status" class="quiet"><span class="dots"><i></i><i></i><i></i></span></div>
     <div class="trash" id="trash" aria-hidden="true">✕</div>
     <div class="trash pindrop" id="pindrop" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/><path class="slash" d="M3 3l18 18"/></svg></div>
-    <button class="fab" id="fab" onclick="spawnSession()" title="new session"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg></button>
+    <button class="fab" id="fab" onclick="spawnSession()" title="new session"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg><span class="fab-l">New chat</span></button>
     <button class="fab fab2" id="ideasfab" onclick="openIdeasSheet()" title="ideas" style="display:none">
       <span class="material-symbols-rounded" aria-hidden="true">lightbulb</span>
       <span class="fabbadge" id="ideasbadge" style="display:none">0</span>
@@ -1856,7 +1888,7 @@
     <button class="cur" onclick="showFleet()" aria-label="yard"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9.5 12 3l9 6.5"/><path d="M5 10.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-9.5"/><path d="M9.5 21v-6h5v6"/></svg></button>
     <button onclick="showHistory()" aria-label="history"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3.5 2"/></svg></button>
     <button onclick="showUsage()" aria-label="usage"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg></button>
-    <button onclick="showSys()" aria-label="system"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button>
+    <button onclick="showSys()" aria-label="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button>
   </div>
 </div>
 
@@ -1864,21 +1896,21 @@
   <header>
     <button class="sys-back" id="usage-back" onclick="window.history.back()" aria-label="back to usage" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg></button>
     <div class="brand"><span class="logo" id="usage-logo"><svg viewBox="0 0 24 24" aria-hidden="true"><rect class="body" x="2.5" y="6.5" width="19" height="14" rx="4.5"/><rect class="body" x="5" y="2" width="2.6" height="5" rx="1.3"/><rect class="body" x="16.4" y="2" width="2.6" height="5" rx="1.3"/><rect class="eye" x="7.4" y="11" width="3.6" height="5" rx="1.4"/><rect class="eye" x="13" y="11" width="3.6" height="5" rx="1.4"/></svg></span>
-      <span class="wm" id="usage-title">USAGE</span></div>
+      <span class="wm" id="usage-title">Usage</span></div>
   </header>
   <div id="usage-body"><div class="sk"><span class="sk-edge"></span><div class="sk-body"><div class="sk-line tall w60"></div><div class="sk-line w90"></div><div class="sk-line w40"></div></div><span class="sk-tag"></span></div><div class="sk"><span class="sk-edge"></span><div class="sk-body"><div class="sk-line tall w60"></div><div class="sk-line w90"></div><div class="sk-line w40"></div></div><span class="sk-tag"></span></div><div class="sk"><span class="sk-edge"></span><div class="sk-body"><div class="sk-line tall w60"></div><div class="sk-line w90"></div><div class="sk-line w40"></div></div><span class="sk-tag"></span></div></div>
   <div class="tabbar">
     <button onclick="showFleet()" aria-label="yard"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9.5 12 3l9 6.5"/><path d="M5 10.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-9.5"/><path d="M9.5 21v-6h5v6"/></svg></button>
     <button onclick="showHistory()" aria-label="history"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3.5 2"/></svg></button>
     <button class="cur" onclick="showUsage()" aria-label="usage"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg></button>
-    <button onclick="showSys()" aria-label="system"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button>
+    <button onclick="showSys()" aria-label="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button>
   </div>
 </div>
 
 <div class="screen" id="s-history">
   <header>
     <div class="brand"><span class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><rect class="body" x="2.5" y="6.5" width="19" height="14" rx="4.5"/><rect class="body" x="5" y="2" width="2.6" height="5" rx="1.3"/><rect class="body" x="16.4" y="2" width="2.6" height="5" rx="1.3"/><rect class="eye" x="7.4" y="11" width="3.6" height="5" rx="1.4"/><rect class="eye" x="13" y="11" width="3.6" height="5" rx="1.4"/></svg></span>
-      <span class="wm">PAST</span></div>
+      <span class="wm">History</span></div>
     <div class="meta" id="hist-meta"></div>
   </header>
   <div class="hsearch">
@@ -1903,14 +1935,14 @@
     <button onclick="showFleet()" aria-label="yard"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9.5 12 3l9 6.5"/><path d="M5 10.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-9.5"/><path d="M9.5 21v-6h5v6"/></svg></button>
     <button class="cur" onclick="showHistory()" aria-label="history"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3.5 2"/></svg></button>
     <button onclick="showUsage()" aria-label="usage"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg></button>
-    <button onclick="showSys()" aria-label="system"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button>
+    <button onclick="showSys()" aria-label="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button>
   </div>
 </div>
 
 <div class="screen" id="s-auth">
   <header>
     <div class="brand"><span class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><rect class="body" x="2.5" y="6.5" width="19" height="14" rx="4.5"/><rect class="body" x="5" y="2" width="2.6" height="5" rx="1.3"/><rect class="body" x="16.4" y="2" width="2.6" height="5" rx="1.3"/><rect class="eye" x="7.4" y="11" width="3.6" height="5" rx="1.4"/><rect class="eye" x="13" y="11" width="3.6" height="5" rx="1.4"/></svg></span>
-      <span class="wm">AUTH</span></div>
+      <span class="wm">Auth</span></div>
     <div class="meta" id="auth-meta"></div>
   </header>
   <div id="auth-body">
@@ -1932,7 +1964,7 @@
     <button onclick="showFleet()" aria-label="yard"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9.5 12 3l9 6.5"/><path d="M5 10.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-9.5"/><path d="M9.5 21v-6h5v6"/></svg></button>
     <button onclick="showHistory()" aria-label="history"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3.5 2"/></svg></button>
     <button onclick="showUsage()" aria-label="usage"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg></button>
-    <button onclick="showSys()" aria-label="system"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button>
+    <button onclick="showSys()" aria-label="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button>
   </div>
 </div>
 
@@ -1942,7 +1974,7 @@
   <header>
     <button class="sys-back" id="sys-back" onclick="window.history.back()" aria-label="back to settings" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg></button>
     <div class="brand"><span class="logo" id="sys-logo"><svg viewBox="0 0 24 24" aria-hidden="true"><rect class="body" x="2.5" y="6.5" width="19" height="14" rx="4.5"/><rect class="body" x="5" y="2" width="2.6" height="5" rx="1.3"/><rect class="body" x="16.4" y="2" width="2.6" height="5" rx="1.3"/><rect class="eye" x="7.4" y="11" width="3.6" height="5" rx="1.4"/><rect class="eye" x="13" y="11" width="3.6" height="5" rx="1.4"/></svg></span>
-      <span class="wm" id="sys-title">SETTINGS</span></div>
+      <span class="wm" id="sys-title">Settings</span></div>
     <div class="meta" id="sys-age"></div>
   </header>
   <div id="sys-body"></div>
@@ -1950,7 +1982,7 @@
     <button onclick="showFleet()" aria-label="yard"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9.5 12 3l9 6.5"/><path d="M5 10.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-9.5"/><path d="M9.5 21v-6h5v6"/></svg></button>
     <button onclick="showHistory()" aria-label="history"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.6-6.4L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3.5 2"/></svg></button>
     <button onclick="showUsage()" aria-label="usage"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg></button>
-    <button class="cur" onclick="showSys()" aria-label="system"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button>
+    <button class="cur" onclick="showSys()" aria-label="settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg></button>
   </div>
 </div>
 
@@ -2105,7 +2137,7 @@
         </button>
       </div>
       <svg class="ctxrule" id="ctxrule" role="progressbar" aria-label="context used"
-           aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><rect width="100%" height="100%" rx="13.5"/></svg>
+           aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><rect width="100%" height="100%" rx="23.5"/></svg>
     </div>
   </div>
 </div>
@@ -3495,7 +3527,7 @@ const stateOf = s => s.prompt ? 'waiting' : (s.state || 'idle');
 /* --c-red/--c-amber were never defined, so every reading over 60% resolved to an
    invalid colour (transparent fill, no ring stroke). Use the reserved status
    hues, which are: blue under 60, amber to 85, red above. */
-const ctxColor = p => p >= 85 ? 'var(--st-crit)' : p >= 60 ? 'var(--st-warn)' : 'var(--c-blue)';
+const ctxColor = p => p >= 85 ? 'var(--st-crit)' : p >= 60 ? 'var(--st-warn)' : 'var(--accent-hi)';
 
 /* what a pane is doing, distilled from its screen tail into {verb, rest} */
 // Skip Claude's chrome: mode/keybind footers AND the status line (model name,
@@ -4842,7 +4874,7 @@ function openSession(uuid){
   // its timeline → the next chat opens straight into its own timeline.
   // Swapped in place, before the pane paints, with no entry animation.
   if (TL.open) openTimeline(true);
-  setThemeColor('#14171b');
+  setThemeColor('#1a1918');
   pushNav({v: 'session', uuid});
   document.getElementById('st').textContent = current.name;
   applyProviderChrome();
@@ -5668,7 +5700,10 @@ function findPrompts(rows){
       if (!rows[j].trim()){
         let n = j;
         while (n < rows.length && !rows[n].trim()) n++;
-        if (n < rows.length && /^\s{2,}\S/.test(rows[n]) && !STOP.test(rows[n])){ j = n - 1; continue; }
+        // …but not into the reply: a tool summary whose ⏺ is blinked off
+        // ("  Called x 4 times (ctrl+o to expand)", "  Bash(…)") is indented too
+        if (n < rows.length && /^\s{2,}\S/.test(rows[n]) && !STOP.test(rows[n])
+            && !/\(ctrl\+o to expand\)|^ {2}[A-Z]\w*\(/.test(rows[n])){ j = n - 1; continue; }
         break;
       }
       if (!/^\s+\S/.test(rows[j]) || STOP.test(rows[j])) break;
@@ -7755,7 +7790,7 @@ function showFleet(){
   hideScreens();
   showPendingEchoes();
   document.getElementById('s-fleet').classList.add('on');
-  setThemeColor('#14171b');
+  setThemeColor('#1a1918');
   replaceNav({v: 'fleet'});   // fleet is home — collapse, don't stack
 }
 
@@ -7775,7 +7810,7 @@ function showAuth(){
   pushNav({v: 'auth'});
   hideScreens();
   document.getElementById('s-auth').classList.add('on');
-  setThemeColor('#14171b');
+  setThemeColor('#1a1918');
   loadAuth();
 }
 
@@ -9266,7 +9301,7 @@ function showUsage(page = ''){
   pushNav({v: 'usage', page});
   hideScreens();
   document.getElementById('s-usage').classList.add('on');
-  setThemeColor('#14171b');
+  setThemeColor('#1a1918');
   paintUsageTabs();
   setUsagePage(page);                  // paints from cache; a no-op if nothing changed
   loadUsage();                         // refetch only if this provider's snapshot is stale
@@ -9321,7 +9356,7 @@ function setSysPage(page){
   if (!SYS_PAGE) sysMenuTop = body.scrollTop;
   if (page !== SYS_PAGE){ SYS_OPEN.clear(); ST.arm = null; ST.msg = ''; }
   SYS_PAGE = page;
-  document.getElementById('sys-title').textContent = (SYS_PAGES[page] || 'Settings').toUpperCase();
+  document.getElementById('sys-title').textContent = (SYS_PAGES[page] || 'Settings');
   document.getElementById('sys-back').hidden = !page;
   document.getElementById('sys-logo').hidden = !!page;
   renderSys();
@@ -9340,7 +9375,7 @@ function showSys(page = ''){
   pushNav({v: 'sys', page});
   hideScreens();
   document.getElementById('s-sys').classList.add('on');
-  setThemeColor('#14171b');
+  setThemeColor('#1a1918');
   setSysPage(page);
   // Keep revisits instant while allowing a stale page to refresh on return.
   if (!SYS || Date.now()/1000 - SYS_AT >= SYS_EVERY) loadSys();
@@ -9976,7 +10011,7 @@ function showHistory(){
   pushNav({v: 'history'});
   hideScreens();
   document.getElementById('s-history').classList.add('on');
-  setThemeColor('#14171b');
+  setThemeColor('#1a1918');
   if (HISTORY.length) renderHistory();     // instant from cache
   loadHistory();                           // refresh in the background
 }
@@ -10348,7 +10383,7 @@ function setUsagePage(page){
     [...SYS_OPEN].forEach(k => k.startsWith('u-') && SYS_OPEN.delete(k));
   }
   USAGE_PAGE = page;
-  document.getElementById('usage-title').textContent = (USAGE_PAGES[page] || 'Usage').toUpperCase();
+  document.getElementById('usage-title').textContent = (USAGE_PAGES[page] || 'Usage');
   document.getElementById('usage-back').hidden = !page;
   document.getElementById('usage-logo').hidden = !!page;
   renderUsage();
