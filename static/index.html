@@ -5780,6 +5780,15 @@ function cleanCapture(rows){
     rows[i] = '\uE002';
     while (i + 1 < rows.length && /^\s+\S/.test(rows[i + 1])) rows[++i] = '\uE002';
   }
+  // After a compaction Claude lists the files it re-attached ("⎿ Referenced
+  // file …") and may note "∷ Compacted while idle…": bookkeeping, not
+  // conversation. Hidden with their wrap rows.
+  for (let i = 0; i < rows.length; i++){
+    if (!/^\s*(?:⎿\s+Referenced file\s|∷\s*Compacted\b)/.test(rows[i])) continue;
+    rows[i] = '\uE002';
+    while (i + 1 < rows.length && /^\s{3,}\S/.test(rows[i + 1]) && !/^\s*[⎿⏺●✻❯›∷]/.test(rows[i + 1]))
+      rows[++i] = '\uE002';
+  }
   // the input box's top border, frozen in scrollback right above the prompt
   // it held as that prompt moved into the transcript (often with iTerm's
   // U+FFFD glitch in it): not content. A rule anywhere else just gets mended.
