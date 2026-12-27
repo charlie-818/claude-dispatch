@@ -10752,7 +10752,7 @@ const USAGE_VIEWS = {
           return `<span class="u-hero"><em>${cells[0][0]}</em><b>${fig(cells[0][1])}</b></span>
         ${daily.length ? usageBars(daily, hasCost ? 'cost' : 'tokens', daily.length - 1) : ''}${wk && wk.text ? `<span class="u-cap">Last 7 days ${
           hasCost ? usd0(wk.now) : toks(wk.now)} · ${wk.text}</span>` : ''}`; })()}</button>`
-      + uTitle('Limits', acct ? esc([acctName(acct), acct.plan].filter(Boolean).join(' · ')) : '')
+      + uTitle('Limits')
       + `<button class="s-block u-tap" onclick="openUsage('limits')">${usageWindows(acct).map(w => usageWindow(w)).join('')}${otherAccounts()}</button>`
       + (split && split.projects.length ? uTitle('Where it went', `last ${daily.length} days`)
         + `<button class="s-block u-tap" onclick="openUsage('where')">${whereRows(split.projects.slice(0, 3), cells[1][1].cost)}</button>` : '')
