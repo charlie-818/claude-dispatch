@@ -1392,6 +1392,15 @@
   .yl.waiting .yl-act{color:var(--amber)}
   .yl.waiting .yl-act .verb{color:var(--red)}
 
+  /* cloud chats: the same rows, under their own title at the end of the list */
+  #cloud-list:not(:empty){margin-top:18px}
+  #cloud-list .s-title{padding:0 16px;margin:0 0 4px}
+  .cl-box{display:block;width:100%;box-sizing:border-box;min-height:96px;resize:none;margin:0 0 10px;
+    padding:12px 14px;border:1px solid var(--line2);border-radius:var(--r2);background:var(--panel2);
+    color:var(--fg);font:400 16px/1.4 var(--ui)}
+  .cl-box:focus{outline:none;border-color:var(--accent-hi)}
+  .cl-go{width:100%;margin-bottom:12px}
+
   /* the same rows in the sheet a stack opens */
   .repo-rows{margin:0 -14px}
   .repo-rows .yl{background:none}
@@ -3230,6 +3239,7 @@ function pumpGist(){
    repaint never flickers, and only a real change of order moves anything. */
 function renderYardList(rows){
   fillRows(document.getElementById('yard-list'), (rows || SESSIONS).filter(r => !r.orch));
+  renderCloudList();
 }
 function fillRows(el, rows, inRepo){
   // A stack says "1 waiting", so in its sheet that chat comes before all others.
@@ -3240,7 +3250,7 @@ function fillRows(el, rows, inRepo){
       bg: stateOf(r) === 'working' ? 2 : bgWait(r).agents > 0 ? 1 : 0}))
     .sort((a, b) => (inRepo ? (stateOf(b.r) === 'waiting') - (stateOf(a.r) === 'waiting') : 0)
       || !!b.r.pinned - !!a.r.pinned || b.bg - a.bg || b.t - a.t || a.r.name.localeCompare(b.r.name));
-  const have = new Map([...el.children].map(n => [n.dataset.u, n]));
+  const have = new Map([...el.children].filter(n => n.id !== 'cloud-list').map(n => [n.dataset.u, n]));
   list.forEach(({r, t}, i) => {
     let n = have.get(r.uuid); have.delete(r.uuid);
     if (!n){ n = newRow(r.uuid); n.setAttribute('role', 'listitem'); }
@@ -3248,6 +3258,107 @@ function fillRows(el, rows, inRepo){
     if (el.children[i] !== n) el.insertBefore(n, el.children[i] || null);
   });
   have.forEach(n => n.remove());
+}
+
+/* ── cloud chats ───────────────────────────────────────
+   Claude Code sessions on Anthropic's machines (cloud.py). Nothing tells us whether
+   one is working, so a row shows its repo and when it was last sent something, and
+   never a status dot. The chat itself is read in Claude; "Bring to this Mac" opens a
+   copy here as a normal chat. */
+let CLOUD = [], cloudSel = '', cloudDir = '', cloudDraft = '', cloudBusy = false;
+function setCloud(d){ CLOUD = d.chats || []; renderCloudList(); }
+async function loadCloud(){
+  try {
+    const r = await fetch('/api/cloud');
+    if (r.ok) setCloud(await r.json());
+  } catch(_){}                      // the last list stays up
+}
+const cloudRepo = c => (c.dir || '').replace(/\/+$/, '').split('/').pop();
+function renderCloudList(){
+  const box = document.getElementById('yard-list');
+  let el = document.getElementById('cloud-list');
+  if (!el){
+    el = document.createElement('div'); el.id = 'cloud-list';
+    el.addEventListener('click', e => {
+      const n = e.target.closest('[data-cloud]');
+      if (!n) return;
+      e.stopPropagation(); cloudSel = n.dataset.cloud; buzz(8); openSheet('cloud');
+    });
+  }
+  const html = !CLOUD.length ? '' : '<div class="s-title">Cloud</div>' + CLOUD.map(c =>
+    `<button class="yl idle" data-cloud="${esc(c.id)}"><div class="yl-top"><span class="yl-name">${esc(c.title)}</span>`
+    + `<span class="yl-when">${agoShort(c.last)}</span></div><div class="yl-mid"><div class="yl-line">`
+    + `<div class="yl-sum">${esc(cloudRepo(c))}</div></div></div></button>`).join('');
+  if (el._html !== html){ el._html = html; el.innerHTML = html; }
+  if (box.lastElementChild !== el) box.appendChild(el);
+}
+function cloudBox(body, placeholder, label, busy, go){
+  const t = document.createElement('textarea');
+  t.className = 'cl-box'; t.placeholder = placeholder; t.maxLength = 8000; t.value = cloudDraft;
+  t.setAttribute('aria-label', placeholder);
+  t.onfocus = () => { syncSheetKb(); setTimeout(syncSheetKb, 150); setTimeout(syncSheetKb, 400); };
+  const b = document.createElement('button');
+  b.className = 'dp-btn dp-start cl-go'; b.textContent = label;
+  const note = document.createElement('div');
+  note.className = 'st-note'; note.setAttribute('role', 'status');
+  const fit = () => { b.disabled = cloudBusy || !t.value.trim(); };
+  t.oninput = () => { cloudDraft = t.value; fit(); };
+  b.onclick = async () => {
+    if (cloudBusy || !t.value.trim()) return;
+    cloudBusy = true; const was = b.textContent; b.textContent = busy; fit(); buzz(14);
+    note.textContent = ''; note.className = 'st-note';
+    try { await go(t.value.trim()); cloudDraft = ''; }
+    catch(e){
+      note.className = 'st-note bad'; note.textContent = String(e.message || e);
+      b.textContent = e.label || was;
+    }
+    cloudBusy = false; fit();
+  };
+  fit(); body.append(t, b, note);
+  return note;
+}
+function openCloudNew(dir){ cloudDir = dir; cloudDraft = ''; openKind = 'cloudnew';
+  document.getElementById('sheet').classList.remove('dp'); renderSheet(); }
+function renderCloudNew(body){
+  let upload = false;               // only the second tap, after the question, sets this
+  const note = cloudBox(body, 'What should it do?', 'Start in cloud', 'Starting', async task => {
+    const r = await fetch('/api/cloud/start', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({dir: cloudDir, task, upload})});
+    const d = await r.json().catch(() => ({}));
+    if (r.status === 401){ authState().then(relock); throw new Error('locked'); }
+    if (d.needs_upload){
+      upload = true;
+      const e = new Error('This repo isn\u2019t linked to Claude through GitHub. Tap again to upload it to Anthropic instead, '
+        + 'with unpushed commits and uncommitted changes. Claude Code won\u2019t ask again for this repo.');
+      e.label = 'Upload and start'; throw e;
+    }
+    if (!r.ok) throw new Error(d.error || r.status);
+    setCloud(d); toast('started in the cloud');
+    if (openKind === 'cloudnew') closeSheet();
+  });
+  note.textContent = 'Runs on Anthropic\u2019s machines, so it keeps going when this Mac sleeps.';
+}
+function renderCloudChat(body, c){
+  cloudDraft = '';
+  cloudBox(body, 'Send a message', 'Send', 'Sending', async text => {
+    setCloud(await post('/api/cloud/send', {id: c.id, text}));
+    toast('sent, the reply shows in Claude');
+    if (openKind === 'cloud') closeSheet();
+  });
+  body.appendChild(opt('Open in Claude', {on: () => { closeSheet(); window.open(c.url, '_blank', 'noopener'); }}));
+  body.appendChild(opt('Bring to this Mac', {desc: 'opens a copy here', on: async () => {
+    closeSheet(); toast('bringing it here');
+    try { PENDING_PANE = (await post('/api/cloud/teleport', {id: c.id})).uuid; }
+    catch(e){ toast(String(e.message), true); }
+  }}));
+  let armed = false;
+  const rm = opt('Remove from this list', {cls: 'confirm', on: async () => {
+    if (!armed){ armed = true; rm.firstChild.textContent = 'Tap again to remove, it stays in Claude'; return; }
+    closeSheet();
+    try { setCloud(await post('/api/cloud/forget', {id: c.id})); }
+    catch(e){ toast(String(e.message), true); }
+  }});
+  body.appendChild(rm);
 }
 function newRow(uuid){
   const n = document.createElement('button');
@@ -7068,7 +7179,7 @@ function renderSheet(){
   const title = document.getElementById('sheet-title');
   body.innerHTML = '';
   // a chat or repo name is shown as written, not sentence-cased
-  title.classList.toggle('raw', openKind === 'rowmenu' || openKind === 'repo');
+  title.classList.toggle('raw', openKind === 'rowmenu' || openKind === 'repo' || openKind === 'cloud');
   const send = current && current.sendable;
 
   if (current && current.provider === 'codex' && openKind === 'effort'){
@@ -7163,6 +7274,15 @@ function renderSheet(){
     paintRepoSheet();
   }
 
+  else if (openKind === 'cloudnew'){
+    title.textContent = 'cloud chat in ' + cloudRepo({dir: cloudDir});
+    renderCloudNew(body);
+  }
+  else if (openKind === 'cloud'){
+    const c = CLOUD.find(x => x.id === cloudSel);
+    title.textContent = c ? c.title : 'Cloud chat';
+    if (c) renderCloudChat(body, c);
+  }
   else if (openKind === 'rowmenu'){
     const r = (SESSIONS || []).find(x => x.uuid === rowMenuU) || {uuid: rowMenuU, name: 'chat'};
     title.textContent = r.name || 'chat';
@@ -8607,7 +8727,15 @@ function renderDirPicker(data){
       spawnInDir(d.path);
     } catch(err){ start.disabled = false; toast(String(err.message || err), true); }
   };
-  foot.append(back, start);
+  foot.append(back);
+  if (!atRoot && agents.includes('claude')){
+    const cl = document.createElement('button');
+    cl.className = 'dp-btn dp-back'; cl.textContent = 'Cloud';
+    cl.setAttribute('aria-label', 'Start in the cloud');
+    cl.onclick = () => openCloudNew(data.path);
+    foot.append(cl);
+  }
+  foot.append(start);
   body.appendChild(foot);
 }
 
@@ -11295,6 +11423,7 @@ function start(){
     loadSys();
     loadDevices();
     loadSuggestionsData();
+    loadCloud();
   };
   document.addEventListener('fleet-first-message', warm, { once: true });
   setTimeout(warm, 1500);

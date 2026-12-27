@@ -31,6 +31,9 @@ vapid_public.txt
 .sign_panes.json
 .sign_panes.tmp
 .sign_logs/
+# Cloud chats started here (task text)
+.cloud_chats.json
+.cloud_chats.tmp
 # Which chats are pinned
 .pins.json
 

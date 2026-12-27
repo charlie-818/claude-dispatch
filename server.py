@@ -48,6 +48,7 @@ import iterm2
 from aiohttp import web
 
 import auth
+import cloud
 import pins
 import signing
 import storage
@@ -6292,6 +6293,88 @@ async def _spawn_impl(request):
 api_spawn = writes("spawn")(_spawn_impl)
 
 
+# ── cloud chats ─────────────────────────────────────────────────────────────
+# Claude Code sessions on Anthropic's machines. See cloud.py for what they can do.
+@guard
+async def api_cloud(request):
+    return web.json_response({"chats": cloud.rows()})
+
+
+def _cloud_error(e):
+    return web.json_response({"error": str(e), "needs_upload": isinstance(e, cloud.NeedsUpload)},
+                             status=409)
+
+
+@writes("cloud.start")
+async def api_cloud_start(request):
+    """Start a cloud chat on a repo. Uploading it needs `upload: true` from the owner."""
+    body = request.get("_body") or {}
+    dir_ = str(body.get("dir") or "").strip()
+    dir_ = os.path.abspath(os.path.expanduser(dir_)) if dir_ else ""
+    if not dir_ or not os.path.isdir(dir_):
+        return web.json_response({"error": "not a directory"}, status=400)
+    trust_dir(dir_)                        # same as a new pane in a folder the owner picked
+    try:
+        chat = await cloud.create(_claude_bin(), dir_, body.get("task"),
+                                  upload=body.get("upload") is True)
+    except cloud.CloudError as e:
+        return _cloud_error(e)
+    _note_recent_dir(dir_)
+    print(f"  [cloud] started {chat['id']} from {dir_}", flush=True)
+    return web.json_response({"ok": True, "id": chat["id"], "chats": cloud.rows()})
+
+
+@writes("cloud.send")
+async def api_cloud_send(request):
+    body = request.get("_body") or {}
+    try:
+        await cloud.send(_claude_bin(), str(body.get("id") or ""), body.get("text"))
+    except cloud.CloudError as e:
+        return _cloud_error(e)
+    return web.json_response({"ok": True, "chats": cloud.rows()})
+
+
+@writes("cloud.forget")
+async def api_cloud_forget(request):
+    body = request.get("_body") or {}
+    if not cloud.forget(str(body.get("id") or "")):
+        return web.json_response({"error": "no such cloud chat"}, status=404)
+    return web.json_response({"ok": True, "chats": cloud.rows()})
+
+
+@writes("cloud.teleport")
+async def api_cloud_teleport(request):
+    """Open a copy of a cloud chat in a pane here, in a worktree of its own."""
+    chat = cloud.get(str((request.get("_body") or {}).get("id") or ""))
+    if not chat:
+        return web.json_response({"error": "no such cloud chat"}, status=404)
+    try:
+        cwd = await asyncio.to_thread(cloud.worktree, chat)
+    except (cloud.CloudError, OSError, subprocess.SubprocessError) as e:
+        return web.json_response({"error": str(e)}, status=409)
+    trust_dir(cwd)
+    await APP.async_refresh()
+    tok = secrets.token_urlsafe(24)
+    cmd, launch_dir = _pane_launcher(cwd, _pane_env(tok), args=f"--teleport {chat['id']}")
+    try:
+        sess = await open_agent_pane(APP, cmd)
+    except Exception as e:
+        _discard_launcher(launch_dir)
+        return web.json_response(
+            {"error": f"could not open pane: {type(e).__name__}: {e}"}, status=500)
+    if sess is None:
+        _discard_launcher(launch_dir)
+        return web.json_response({"error": "no iTerm window open to bring it into"}, status=409)
+    uuid = sess.session_id.upper()
+    KNOWN_AGENTS[uuid] = DEFAULT_PROVIDER
+    PANE_TOKENS[tok] = uuid
+    _save_pane_tokens()
+    await normalize_pane(sess)
+    asyncio.create_task(_auto_trust(sess))
+    print(f"  [cloud] {chat['id']} → pane {uuid} in {cwd}", flush=True)
+    return web.json_response({"ok": True, "uuid": uuid, "dir": cwd})
+
+
 _AGENT_NOTE = """\
 # This pane is managed by CC Dispatch
 
@@ -11926,6 +12009,11 @@ async def main(connection):
     app.router.add_post("/api/upload", api_upload)
     app.router.add_post("/api/submit", api_submit)
     app.router.add_post("/api/spawn", api_spawn)
+    app.router.add_get("/api/cloud", api_cloud)
+    app.router.add_post("/api/cloud/start", api_cloud_start)
+    app.router.add_post("/api/cloud/send", api_cloud_send)
+    app.router.add_post("/api/cloud/forget", api_cloud_forget)
+    app.router.add_post("/api/cloud/teleport", api_cloud_teleport)
     app.router.add_get("/api/browse", api_browse)
     app.router.add_post("/api/mkdir", api_mkdir)
     app.router.add_post("/api/kill", api_kill)
