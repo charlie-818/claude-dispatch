@@ -1840,6 +1840,15 @@
   .hrow{display:flex;align-items:flex-start;gap:0;width:100%;padding:11px 0;border:0;background:none;
     color:inherit;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent}
   .hrow > .av{margin-top:1px}
+  /* project logo: the image sits over its initial and shows once loaded */
+  .plogo{position:relative;flex:none;display:inline-grid;place-items:center;width:36px;height:36px;
+    margin:2px 12px 0 0;border-radius:10px;background:var(--panel3);color:var(--dim);
+    font:600 14px var(--ui);overflow:hidden}
+  .plogo img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0}
+  .plogo.ok{background:none;color:transparent}
+  .plogo.ok img{opacity:1}
+  .plogo.sm{width:15px;height:15px;margin:0 5px 0 0;border-radius:4px;font-size:8.5px;vertical-align:-3px}
+  .hfold{white-space:nowrap}
   .hbody{flex:1;min-width:0;display:block}
   .hchat,.hgroup{position:relative}
   .hchat + .hchat::before,.hgroup + .hgroup::before{content:'';position:absolute;top:0;left:0;right:0;
@@ -1940,9 +1949,6 @@
   .u-line > span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .u-line > span:last-child{flex:none}
   .u-where{display:flex;align-items:center;gap:11px}
-  .u-logo{flex:none;width:22px;height:22px;border-radius:6px;object-fit:cover;margin-right:-1px}
-  .u-logo.none{display:grid;place-items:center;background:var(--panel3);color:var(--dim);font:600 11px var(--ui)}
-  .u-logo.none:empty{background:none}
   .u-where + .u-where{margin-top:12px}
   .u-where .s-name{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .u-where em{flex:none;width:34px;font:13px var(--ui);color:var(--dim);text-align:right}
@@ -10389,6 +10395,14 @@ function histBucket(sec){
 // every throwaway cc-scratch-XXXX dir reads as one "scratch" folder
 const histScratch = h => /^cc-scratch-/.test(h.project || '');
 const histFolder = h => histScratch(h) ? 'scratch' : (h.project || h.cwd || '—');
+/* A project's little logo (~/.claude/project-logos/<folder>.svg|png, drawn by
+   the agent that made the project). The initial shows until the image loads;
+   a folder with no logo just keeps its initial. */
+function projLogo(name, cls = ''){
+  const n = String(name || ''), ch = (n.match(/[a-z0-9]/i) || ['·'])[0].toUpperCase();
+  return `<span class="plogo ${cls}" aria-hidden="true">${esc(ch)}<img alt="" loading="lazy" decoding="async"
+    src="/api/project_logo/${encodeURIComponent(n)}" onload="this.parentNode.classList.add('ok')" onerror="this.remove()"></span>`;
+}
 
 /* A chat that still has a pane on the main list. Its fleet row carries the same
    session id, so the match is exact. */
@@ -10433,7 +10447,7 @@ function histRow(h, {folder = true, toks = []} = {}){
   const snip = toks.length ? histSnippet(h, toks) : '';
   const live = histLive(h);
   const meta = [live ? `<span class="hlive${live.prompt ? ' wait' : ''}">${histLiveLabel(live)}</span>` : '',
-    folder ? hlHtml(histFolder(h), toks) : '',
+    folder ? `<span class="hfold">${projLogo(histFolder(h), 'sm')}${hlHtml(histFolder(h), toks)}</span>` : '',
     folder ? '' : `${h.prompts || 0} prompt${h.prompts === 1 ? '' : 's'}`,
     `<b>${fmtUsd(h.cost || 0)}</b>`].filter(Boolean).join(' · ');
   b.innerHTML = `<span class="hbody"><span class="htop"><span class="htitle">${hlHtml(histName(h), toks)}</span>
@@ -10546,7 +10560,7 @@ function paintHistory(){
     const head = document.createElement('button');
     head.className = 'hrow';
     head.setAttribute('aria-expanded', open);
-    head.innerHTML = `<span class="hbody"><span class="htop"><span class="htitle">${esc(g.name)}</span>
+    head.innerHTML = `${projLogo(g.name)}<span class="hbody"><span class="htop"><span class="htitle">${esc(g.name)}</span>
         <span class="hwhen">${esc(histWhen(g.last))}</span></span>
       <span class="hmeta">${nLive ? `<span class="hlive">${nLive} open</span> · ` : ''}${n} chat${n === 1 ? '' : 's'} · <b>${fmtUsd(g.cost)}</b></span></span>`;
     head.onclick = () => {
@@ -10736,10 +10750,7 @@ function usageWeeks(daily, key){
 function whereRows(rows, total, full){
   return rows.map(r => {
     const p = total ? r.cost / total * 100 : 0;
-    // the project's own little logo (~/.claude/project-logos), else its initial
-    const mark = r.logo ? `<img class="u-logo" alt="" src="/api/project_logo/${encodeURIComponent(r.name)}">`
-      : `<span class="u-logo none">${/^\d+ more$|^No project$/.test(r.name) ? '' : esc((r.name.match(/[a-z0-9]/i) || ['·'])[0].toUpperCase())}</span>`;
-    return `<span class="u-where${full ? ' full' : ''}">${mark}<span class="s-name">${esc(r.name)}</span>
+    return `<span class="u-where${full ? ' full' : ''}"><span class="s-name">${esc(r.name)}</span>
       <span class="s-meter"><i style="width:${Math.min(100, p).toFixed(1)}%;background:var(--accent-hi)"></i></span>
       ${full ? `<em>${p < 1 ? '&lt;1' : Math.round(p)}%</em>` : ''}<b>${full ? usd(r.cost) : usd0(r.cost)}</b></span>`;
   }).join('');

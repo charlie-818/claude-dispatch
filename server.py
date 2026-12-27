@@ -5343,13 +5343,15 @@ async def icon(request):
 
 
 # Each project's little logo: ~/.claude/project-logos/<project>.svg|png, named
-# by the folder the usage breakdown shows. Agents draw one when they create a
-# project (rule in ~/.claude/CLAUDE.md); the usage page shows it beside spend.
+# by the folder History groups chats under. Agents draw one when they create a
+# project (rule in ~/.claude/CLAUDE.md); History shows it beside the folder.
 PROJECT_LOGOS = pathlib.Path.home() / ".claude" / "project-logos"
 
 
 def _project_logo(name):
-    if not re.fullmatch(r"[\w.-]{1,80}", name or "") or name.startswith("."):
+    # a folder's basename: letters, digits, space, . _ - (".claude" is fine),
+    # never a path or a dot-only name
+    if not re.fullmatch(r"[\w .-]{1,80}", name or "") or set(name) <= {"."}:
         return None
     for ext in ("svg", "png"):
         f = PROJECT_LOGOS / f"{name}.{ext}"
@@ -8088,9 +8090,6 @@ def _compute_usage_claude():
     except Exception as e:
         print(f"  [usage] breakdown: {type(e).__name__}: {e}", flush=True)
         split = None
-    for row in (split or {}).get("projects", []):
-        if _project_logo(row["name"]):
-            row["logo"] = True
     return {
         **({"breakdown": split} if split else {}),
         "today": {"tokens": tokens.get(today, 0),

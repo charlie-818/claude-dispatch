@@ -102,10 +102,12 @@ that isn't yours through `esc()`.
   in its drop-down (`.hmenu`/`.hpop`, `toggleHMenu`); a dot on ⋯ says something
   inside wants a look. Destructive rows go last.
 - **Strips under a header** (the task checklist) keep the header's 16px margins.
-- **Project logos**: per-project rows on the usage page (Where it went) lead
-  with the project's own 22px logo from `~/.claude/project-logos/<folder>.svg|png`
-  (served by `/api/project_logo/<name>`, always as an `<img>`), else a dim
-  initial tile. Agents draw one when they create a project (global CLAUDE.md).
+- **Project logos** (History): a folder row leads with the project's own 36px
+  logo, and a chat row's folder name carries a 15px one. They come from
+  `~/.claude/project-logos/<folder>.svg|png`, served by `/api/project_logo/<name>`
+  and always shown as an `<img>` (`projLogo`); the folder's initial shows until
+  the image loads, and stays if there's none. Agents draw one when they create a
+  project (global CLAUDE.md).
 - **Chat rows** (yard list, History, a repo's sheet): no avatar or icon. Name and
   time on line one, a status dot before the name only while it works (green) or
   needs you (red); ONE line under it, most urgent first: the question, the live
