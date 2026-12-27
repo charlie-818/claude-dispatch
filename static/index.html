@@ -1255,12 +1255,7 @@
      back is instant and nobody loses their spot. */
   #yard-list{position:absolute;inset:0;z-index:7;display:none;overflow-y:auto;
     overflow-x:hidden;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;
-    background:var(--bg);padding:0 12px 86px;user-select:none;-webkit-user-select:none}
-  /* rows line up with the orchestrator card above: 12px page inset + 14px row
-     padding, so every name starts on the same column */
-  #yard-list .yl{padding-left:14px;padding-right:14px;border-radius:var(--r2)}
-  #yard-list .yl + .yl::before{left:14px;right:14px}
-  #yard-list .yl:active + .yl::before,#yard-list .yl:active::before{border-color:transparent}
+    background:var(--bg);padding:0 0 86px;user-select:none;-webkit-user-select:none}
   #yard.listing #yard-list{display:block}
   #yard.listing > :not(#yard-list):not(#yard-status):not(.fab){visibility:hidden}
   /* Avatar, a project's initial in its crew colour: the same mark in the list,
