@@ -10774,7 +10774,7 @@ const USAGE_VIEWS = {
         ${daily.length ? usageBars(daily, hasCost ? 'cost' : 'tokens', daily.length - 1) : ''}`; })()}</button>`
       + uTitle('Limits')
       + `<button class="s-block u-tap" onclick="openUsage('limits')">${usageWindows(acct).map(w => usageWindow(w)).join('')}${otherAccounts()}</button>`
-      + (split && split.projects.length ? uTitle('Where it went', `last ${daily.length} days`)
+      + (split && split.projects.length ? uTitle('Where it went')
         + `<button class="s-block u-tap" onclick="openUsage('where')">${whereRows(split.projects.slice(0, 3), cells[1][1].cost)}</button>` : '')
       + `<div class="s-block">${need.map(({r}) => `<div class="s-item"><button class="s-row" onclick="openSession('${esc(r.uuid)}')">
           <span class="s-dot" style="background:${chatDot(0)}"></span>
