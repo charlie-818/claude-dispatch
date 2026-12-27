@@ -90,6 +90,8 @@
   #s-session > header{position:relative;z-index:3;background:var(--bg);border-bottom:0;
     backdrop-filter:blur(24px);
     -webkit-backdrop-filter:blur(24px)}
+  /* An open ⋯ menu must sit above the controls row (z 35) that drops below the header. */
+  #s-session > header:has(.hmenu.open){z-index:40}
   header .title{font:650 16px var(--ui);letter-spacing:-.005em;flex:1;min-width:0;
     color:var(--fg);
     overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
