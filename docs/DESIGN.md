@@ -102,8 +102,8 @@ that isn't yours through `esc()`.
   in its drop-down (`.hmenu`/`.hpop`, `toggleHMenu`); a dot on ⋯ says something
   inside wants a look. Destructive rows go last.
 - **Strips under a header** (the task checklist) keep the header's 16px margins.
-- **Project logos** (History, Folders view only): a folder row leads with the
-  project's own 36px logo; chat rows stay bare. They come from
+- **Project logos** (History): every Recent row and every folder row leads with
+  the project's own 36px logo; chats inside an open folder stay bare. They come from
   `~/.claude/project-logos/<folder>.svg|png`, served by `/api/project_logo/<name>`
   and always shown as an `<img>` (`projLogo`); the folder's initial shows until
   the image loads, and stays if there's none. Agents draw one when they create a

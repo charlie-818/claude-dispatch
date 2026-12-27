@@ -10449,7 +10449,8 @@ function histRow(h, {folder = true, toks = []} = {}){
     folder ? hlHtml(histFolder(h), toks) : '',
     folder ? '' : `${h.prompts || 0} prompt${h.prompts === 1 ? '' : 's'}`,
     `<b>${fmtUsd(h.cost || 0)}</b>`].filter(Boolean).join(' · ');
-  b.innerHTML = `<span class="hbody"><span class="htop"><span class="htitle">${hlHtml(histName(h), toks)}</span>
+  // the project's logo leads each Recent row; inside a folder it would just repeat
+  b.innerHTML = `${folder ? projLogo(histFolder(h)) : ''}<span class="hbody"><span class="htop"><span class="htitle">${hlHtml(histName(h), toks)}</span>
       <span class="hwhen">${esc(histWhen(h.last))}</span></span>
     ${snip ? `<span class="hsnip">${hlHtml(snip, toks)}</span>` : ''}
     <span class="hmeta">${meta}</span></span>`;
