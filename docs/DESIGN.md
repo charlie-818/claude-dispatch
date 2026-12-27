@@ -113,7 +113,7 @@ that isn't yours through `esc()`.
   needs you (red); ONE line under it, most urgent first: the question, the live
   step, what it needs, else the gist. No small controls in a row: pin and end live
   in the long-press menu (`openRowMenu`); a pinned chat shows a small pin after its
-  name. Only the orchestrator's row wears an icon, the logo.
+  name. Only the orchestrator's row wears an icon: its own hub mark (not the app robot, which already heads the page).
 
 ## Yard characters
 
