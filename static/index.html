@@ -821,6 +821,7 @@
   .sheet-title{font:650 19px var(--ui);color:var(--fg);letter-spacing:-.01em;
     margin:0 2px 14px}
   .sheet-title::first-letter{text-transform:uppercase}
+  .sheet-title.raw::first-letter{text-transform:none}
   .sheet-body{display:flex;flex-direction:column;gap:7px}
   .opt{display:flex;align-items:center;gap:11px;width:100%;
     background:var(--panel2);border:1px solid transparent;border-radius:var(--r2);
@@ -1257,15 +1258,33 @@
     background:var(--bg);padding:0 0 86px;user-select:none;-webkit-user-select:none}
   #yard.listing #yard-list{display:block}
   #yard.listing > :not(#yard-list):not(#yard-status):not(.fab){visibility:hidden}
-  .yl{display:block;width:100%;background:var(--bg);border:none;text-align:left;
-    padding:12px 16px;color:var(--fg);font:inherit;cursor:pointer;
+  /* Avatar, a project's initial in its crew colour: the same mark in the list,
+     in History and in a repo's sheet. Status rides its corner as a dot. */
+  .av{flex:none;position:relative;display:flex;align-items:center;justify-content:center;
+    width:40px;height:40px;border-radius:13px;font:700 16px/1 var(--ui);
+    background:color-mix(in srgb,var(--pc,#8a847a) 26%,var(--panel2));
+    color:color-mix(in srgb,var(--pc,#8a847a) 55%,#fff)}
+  .av.orch{background:var(--accent)}
+  .av.orch svg{width:24px;height:24px}
+  .av.orch .body{fill:#fff} .av.orch .eye{fill:var(--accent)}
+  .avdot{position:absolute;right:-3px;bottom:-3px;width:12px;height:12px;border-radius:50%;
+    border:2px solid var(--bg);background:var(--dimmer)}
+  .avdot.on{background:var(--green)}
+  .avdot.wait{background:var(--amber)}
+  .yl{display:grid;grid-template-columns:40px minmax(0,1fr);column-gap:12px;width:100%;
+    background:var(--bg);border:none;text-align:left;
+    padding:11px 16px;color:var(--fg);font:inherit;cursor:pointer;
     -webkit-tap-highlight-color:transparent;position:relative}
-  .yl + .yl::before{content:'';position:absolute;top:0;left:34px;right:16px;
+  .yl-av{grid-row:1 / 3;align-self:start;margin-top:1px}
+  .yl-top,.yl-mid{grid-column:2}
+  .yl + .yl::before{content:'';position:absolute;top:0;left:68px;right:0;
     border-top:1px solid var(--line)}
   .yl:active{background:var(--panel)}
   .yl-top{display:flex;align-items:center;gap:11px}
-  .yl-dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--line2)}
-  .yl.working .yl-dot{background:var(--green)}
+  /* the status dot sits on the avatar's corner; idle chats have none */
+  .yl-dot{position:absolute;left:45px;top:41px;width:12px;height:12px;border-radius:50%;
+    border:2px solid var(--bg);background:var(--green);display:none}
+  .yl.working .yl-dot,.yl.waiting .yl-dot{display:block}
   .yl.waiting .yl-dot{background:var(--red);animation:pulse 1.3s infinite}
   .yl-name{flex:1;min-width:0;font:600 15px/1.3 var(--ui);letter-spacing:-.005em;color:var(--fg);
     overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1286,23 +1305,30 @@
     animation:sendspin .9s linear infinite}
   @media (prefers-reduced-motion:reduce){.yl-bg.on::before{animation:none}}
   /* gist on the left, the background note right-aligned under icon + time */
-  .yl-mid{display:flex;align-items:baseline;gap:10px;margin:2px 0 0 18px}
-  .yl-mid .yl-sum{flex:1;min-width:0;margin:0}
+  .yl-mid{display:flex;align-items:baseline;gap:10px;margin:3px 0 0}
+  .yl-line{flex:1;min-width:0}
+  .yl-line > div{margin:0}
+  /* one line under the name, most urgent first: the question it asks, the live
+     step while it works, what it needs from you, else the gist */
+  .yl.waiting:has(.yl-act:not(:empty)) :is(.yl-need,.yl-sum),
+  .yl.working:has(.yl-act:not(:empty)) .yl-sum,
+  .yl:has(.yl-need:not(:empty)) .yl-sum{display:none}
+  .yl.waiting:has(.yl-act:not(:empty)) .yl-need{display:none}
   /* pin: centred under the status dot on the second line, which every row keeps
      for it. Outlined until used. A pinned row has no ✕ at all. */
-  .yl-mid{min-height:17px}
-  .yl-pin{position:absolute;left:3.5px;top:26px;width:32px;height:32px;
-    display:flex;align-items:center;justify-content:center;color:var(--dimmer)}
-  .yl-pin svg{width:13px;height:13px}
-  .yl-pin:active{color:var(--fg)}
-  .yl.pinned .yl-pin{color:var(--fg)}
-  .yl.pinned .yl-pin svg{fill:currentColor}
+  .yl-mid{min-height:18px}
+  /* pinned: a small badge on the avatar's top corner (tap it to unpin) */
+  .yl-pin{position:absolute;left:43px;top:5px;width:20px;height:20px;border-radius:50%;
+    display:none;align-items:center;justify-content:center;
+    background:var(--panel3);color:var(--fg);box-shadow:0 0 0 2px var(--bg)}
+  .yl-pin svg{width:11px;height:11px;fill:currentColor}
+  .yl.pinned .yl-pin{display:flex}
   /* quick kill: a small ✕ under the time, only on a chat with nothing still
      running behind it. Same 32px hit circle trick as the deliverable icon. */
   .yl-x{flex:none;display:none;align-items:center;justify-content:flex-end;
     width:32px;height:32px;margin:-9px 0 -9px auto;border-radius:50%;
     font:600 9px var(--ui);color:var(--dimmer);align-self:center}
-  .yl-x.on{display:flex}
+  .yl-x.on{display:none}   /* End chat lives in the long-press menu */
   .yl-x:active{color:var(--red)}
   /* deliverable: a small open-it button, tappable without disturbing the
      row's own tap target even though the icon itself stays tiny. */
@@ -1317,16 +1343,16 @@
   .yl-deliv-thumb{width:20px;height:20px;border-radius:5px;object-fit:cover}
   .yl-deliv:has(.yl-deliv-thumb) .material-symbols-rounded{display:none}
   /* What the chat has done, in a few words — one line, never wraps. */
-  .yl-sum{margin:2px 0 0 18px;font:400 13px/1.4 var(--ui);color:var(--fg2);
+  .yl-sum{margin:0;font:400 13.5px/1.4 var(--ui);color:var(--dim);
     overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .yl-sum:empty{display:none}
   .yl.ended .yl-sum{color:var(--dimmer)}
   /* What the chat needs from Charlie, if anything — one line, never wraps. */
-  .yl-need{margin:2px 0 0 18px;font:500 13px/1.4 var(--ui);color:var(--amber);
+  .yl-need{margin:0;font:500 13.5px/1.4 var(--ui);color:var(--amber);
     overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .yl-need:empty{display:none}
   .yl.ended .yl-need{display:none}
-  .yl-act{margin:3px 0 0 18px;font:400 13px/1.4 var(--ui);color:var(--dim);
+  .yl-act{margin:0;font:400 13.5px/1.4 var(--ui);color:var(--dim);
     overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .yl-act:empty{display:none}
   .yl-act .verb{color:var(--green)}
@@ -1337,6 +1363,7 @@
   .repo-rows{margin:0 -14px}
   .repo-rows .yl{background:none}
   .repo-rows .yl:active{background:var(--panel3)}
+  .repo-rows .av,.repo-rows .yl-dot,.repo-rows .yl-pin{box-shadow:none;border-color:var(--panel)}
 
   /* The orchestrator: the one chat that manages the others. Its row is the same
      row, fixed above the yard and the list alike, and there before it is started. */
@@ -1347,7 +1374,8 @@
   #orch:has(+ #yard:not(.listing)){border-bottom-color:transparent}
   #orch .yl{background:var(--panel);border-radius:var(--r2);padding-left:14px;padding-right:14px}
   #orch .yl:active{background:var(--panel2)}
-  #orch .yl .yl-pin{left:1.5px}
+  #orch .yl .yl-pin{left:41px}
+  #orch .yl .yl-dot{left:43px}
   #orch .yl .yl-name{color:var(--fg)}
   #orch .yl.off .yl-pin,#orch .yl.off .yl-when{display:none}
 
@@ -1783,17 +1811,22 @@
   #hist-seg[hidden]{display:none}   /* beat .sys-seg's flex */
   .hsec{margin-bottom:24px}
   .hsec .sys-h{margin-bottom:4px}
-  .hrow{display:block;width:100%;padding:11px 0;border:0;background:none;
+  .hrow{display:flex;align-items:flex-start;gap:12px;width:100%;padding:11px 0;border:0;background:none;
     color:inherit;text-align:left;cursor:pointer;-webkit-tap-highlight-color:transparent}
-  .hchat + .hchat,.hgroup + .hgroup{border-top:1px solid var(--line)}
+  .hrow > .av{margin-top:1px}
+  .hbody{flex:1;min-width:0;display:block}
+  .hchat,.hgroup{position:relative}
+  .hchat + .hchat::before,.hgroup + .hgroup::before{content:'';position:absolute;top:0;left:52px;right:0;
+    border-top:1px solid var(--line)}
+  .hitems .hchat + .hchat::before{left:0}
   /* a chat row plus the chevron that opens its prompts underneath */
   .hline{display:flex;align-items:stretch}
   .hline .hrow{flex:1;min-width:0}
   /* sits on the time's line, flush right, in the time's own colour; the tap
      area is the row's full height and reaches left under the time */
-  .hx{flex:none;width:44px;margin-left:-24px;padding:14px 0 0;display:flex;
+  .hx{flex:none;width:44px;margin-left:-24px;padding:15px 0 0;display:flex;
     align-items:flex-start;justify-content:flex-end;border:0;background:none;
-    color:var(--dim);cursor:pointer;-webkit-tap-highlight-color:transparent}
+    color:var(--dimmer);cursor:pointer;-webkit-tap-highlight-color:transparent}
   .hx svg{width:14px;height:14px;transition:transform .15s}
   .hline:not(:has(.hx)) .hrow{padding-right:20px}   /* keeps the times in one column */
   .hx[aria-expanded="true"]{color:var(--accent-hi)}
@@ -1807,11 +1840,11 @@
   .hrow .htitle{flex:1;min-width:0;font:600 15px/1.35 var(--ui);letter-spacing:-.005em;color:var(--fg);
     overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .hrow .hwhen{flex:none;font:500 12px var(--ui);color:var(--dim);font-variant-numeric:tabular-nums}
-  .hrow .hmeta{display:block;margin-top:3px;font:12px/1.4 var(--ui);color:var(--dim);
+  .hrow .hmeta{display:block;margin-top:3px;font:13px/1.4 var(--ui);color:var(--dim);
     overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .hrow .hmeta b{font-family:var(--mono);font-weight:400;color:var(--fg2)}
-  .hlive{color:var(--green)}
-  .hlive::before{content:"";display:inline-block;width:7px;height:7px;margin-right:5px;
+  .hrow .hmeta b{font-weight:500;color:var(--fg2);font-variant-numeric:tabular-nums}
+  .hlive{color:var(--green);font-weight:500}
+  .hitems .hlive::before{content:"";display:inline-block;width:7px;height:7px;margin-right:5px;
     border-radius:50%;background:currentColor;vertical-align:1px}
   .hlive.wait{color:var(--amber)}
   .hrow .hsnip{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
@@ -1819,7 +1852,7 @@
   .hrow mark{background:rgba(255,194,51,.28);color:var(--fg);border-radius:2px;
     padding:0 1px}
   /* folder view: a folder's chats hang off a rule under its name */
-  .hitems{margin:0 0 10px 2px;padding-left:14px;border-left:1px solid var(--line2)}
+  .hitems{margin:0 0 10px 52px;padding-left:0;border-left:0}
   .hitems .htitle{font-weight:500;color:var(--fg2)}
   .hgroup.open > .hrow .htitle{color:var(--accent-hi)}
   #usage-body{padding:18px 16px calc(env(safe-area-inset-bottom) + 14px)}
@@ -3148,20 +3181,28 @@ function fillRows(el, rows, inRepo){
 function newRow(uuid){
   const n = document.createElement('button');
   n.dataset.u = uuid;
-  n.innerHTML = '<div class="yl-top"><i class="yl-dot"></i><span class="yl-name"></span>'
+  // avatar (project initial in its crew colour, status dot on its corner), then
+  // name + time over ONE line of what matters: the question, the live step, the
+  // ask, or else the gist (CSS picks). Pin and End live in the long-press menu.
+  n.innerHTML = '<span class="av yl-av"><b></b></span>'
+    + '<div class="yl-top"><i class="yl-dot"></i><span class="yl-name"></span>'
     + '<span class="yl-deliv" role="button" tabindex="0">'
     + '<span class="material-symbols-rounded" aria-hidden="true"></span></span>'
     + '<span class="yl-when"></span></div>'
-    + '<div class="yl-mid"><div class="yl-sum"></div><span class="yl-bg"></span>'
+    + '<div class="yl-mid"><div class="yl-line"><div class="yl-need"></div><div class="yl-act"></div>'
+    + '<div class="yl-sum"></div></div><span class="yl-bg"></span>'
     + '<span class="yl-x" role="button" tabindex="0" aria-label="end session">✕</span></div>'
-    + '<div class="yl-need"></div>'
-    + '<div class="yl-act"></div>'
     + `<span class="yl-pin" role="button" tabindex="0">${PIN_SVG}</span>`;
   return n;
 }
 function paintRow(n, r, t){
     const st = stateOf(r);
     n.className = 'yl ' + st + (r.pinned ? ' pinned' : '');
+    const av = n.querySelector('.yl-av'), ak = groupKey(r);
+    if (!av.classList.contains('orch') && av.dataset.k !== ak){
+      av.dataset.k = ak; av.style.setProperty('--pc', bandColor(ak));
+      av.firstChild.textContent = avLetter(ak);
+    }
     const pn = n.querySelector('.yl-pin');
     pn.setAttribute('aria-label', r.pinned ? 'unpin chat' : 'pin chat');
     n.querySelector('.yl-when').textContent = agoShort(t);
@@ -3229,6 +3270,8 @@ function renderOrch(rows){
   let n = el.firstElementChild;
   if (!n || n.dataset.u !== (r ? r.uuid : '')){
     n = newRow(r ? r.uuid : ''); el.replaceChildren(n);
+    const av = n.querySelector('.yl-av');
+    av.classList.add('orch'); av.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect class="body" x="2.5" y="6.5" width="19" height="14" rx="4.5"/><rect class="body" x="5" y="2" width="2.6" height="5" rx="1.3"/><rect class="body" x="16.4" y="2" width="2.6" height="5" rx="1.3"/><rect class="eye" x="7.4" y="11" width="3.6" height="5" rx="1.4"/><rect class="eye" x="13" y="11" width="3.6" height="5" rx="1.4"/></svg>';
   }
   if (r) paintRow(n, r, lastMsg(r));
   else {
@@ -3273,8 +3316,41 @@ function togglePinRow(pn){
   setPin(row.dataset.u, !row.classList.contains('pinned'));
 }
 function toggleYardView(){ buzz(8); setYardView(!yardListing()); }
+/* first letter of a repo, for its avatar */
+const avLetter = s => ((s || '').match(/[a-z0-9]/i) || ['?'])[0].toUpperCase();
+/* Long-press (or right-click) a chat row: Pin, End chat. The row itself stays
+   one big tap target with nothing small to hit by mistake. */
+let rowMenuU = '';
+function rowEndable(r){
+  const w = bgWait(r);
+  return !r.pinned && stateOf(r) !== 'working' && !w.agents && !w.shells && !wfRunning(r);
+}
+function openRowMenu(u){
+  rowMenuU = u; buzz(20);
+  if (openKind){ openKind = 'rowmenu'; renderSheet(); } else openSheet('rowmenu');
+}
 function wireRows(el){
+let lpT = 0, lpX = 0, lpY = 0, lpFired = false;
+const lpCancel = () => clearTimeout(lpT);
+el.addEventListener('pointerdown', e => {
+  const c = e.target.closest('.yl');
+  lpFired = false;
+  if (!c || !c.dataset.u || e.button > 0) return;
+  lpX = e.clientX; lpY = e.clientY; lpCancel();
+  lpT = setTimeout(() => { lpFired = true; openRowMenu(c.dataset.u); }, 480);
+});
+el.addEventListener('pointermove', e => { if (Math.hypot(e.clientX - lpX, e.clientY - lpY) > 8) lpCancel(); });
+el.addEventListener('pointerup', lpCancel);
+el.addEventListener('pointercancel', lpCancel);
+el.addEventListener('scroll', lpCancel, {passive: true});
+el.addEventListener('contextmenu', e => {
+  const c = e.target.closest('.yl');
+  if (!c || !c.dataset.u) return;
+  e.preventDefault(); lpCancel();
+  if (!lpFired){ lpFired = true; openRowMenu(c.dataset.u); }
+});
 el.addEventListener('click', e => {
+  if (lpFired){ lpFired = false; e.stopPropagation(); return; }
   const dv = e.target.closest('.yl-deliv');
   if (dv){ e.stopPropagation(); openDeliverable(dv); return; }
   const pn = e.target.closest('.yl-pin');
@@ -6887,6 +6963,8 @@ function renderSheet(){
   const body = document.getElementById('sheet-body');
   const title = document.getElementById('sheet-title');
   body.innerHTML = '';
+  // a chat or repo name is shown as written, not sentence-cased
+  title.classList.toggle('raw', openKind === 'rowmenu' || openKind === 'repo');
   const send = current && current.sendable;
 
   if (current && current.provider === 'codex' && openKind === 'effort'){
@@ -6981,6 +7059,16 @@ function renderSheet(){
     paintRepoSheet();
   }
 
+  else if (openKind === 'rowmenu'){
+    const r = (SESSIONS || []).find(x => x.uuid === rowMenuU) || {uuid: rowMenuU, name: 'chat'};
+    title.textContent = r.name || 'chat';
+    body.appendChild(opt(r.pinned ? 'Unpin' : 'Pin to top', {
+      on: () => { closeSheet(); setPin(r.uuid, !r.pinned); }}));
+    if (r.state !== undefined && rowEndable(r))
+      body.appendChild(opt('End chat', {cls: 'confirm', on: () => { killTarget = r; openKind = 'kill'; renderSheet(); }}));
+    else body.appendChild(opt('End chat', {dis: true,
+      desc: r.pinned ? 'unpin first' : 'still working'}));
+  }
   else if (openKind === 'kill'){
     const t = killTarget || {};
     title.textContent = 'end session';
@@ -10286,10 +10374,13 @@ function histRow(h, {folder = true, toks = []} = {}){
     folder ? hlHtml(histFolder(h), toks) : '',
     folder ? '' : `${h.prompts || 0} prompt${h.prompts === 1 ? '' : 's'}`,
     `<b>${fmtUsd(h.cost || 0)}</b>`].filter(Boolean).join(' · ');
-  b.innerHTML = `<span class="htop"><span class="htitle">${hlHtml(histName(h), toks)}</span>
+  const fk = histFolder(h);
+  const av = folder ? `<span class="av" style="--pc:${bandColor(fk)}">${esc(avLetter(fk))}${
+    live ? `<i class="avdot${live.prompt ? ' wait' : live.state === 'working' ? ' on' : ''}"></i>` : ''}</span>` : '';
+  b.innerHTML = `${av}<span class="hbody"><span class="htop"><span class="htitle">${hlHtml(histName(h), toks)}</span>
       <span class="hwhen">${esc(histWhen(h.last))}</span></span>
     ${snip ? `<span class="hsnip">${hlHtml(snip, toks)}</span>` : ''}
-    <span class="hmeta">${meta}</span>`;
+    <span class="hmeta">${meta}</span></span>`;
   b.onclick = () => {
     const r = histLive(h);        // looked up on tap: it may have closed since
     if (r) openSession(r.uuid); else resumeSession(h, b);
@@ -10396,9 +10487,10 @@ function paintHistory(){
     const head = document.createElement('button');
     head.className = 'hrow';
     head.setAttribute('aria-expanded', open);
-    head.innerHTML = `<span class="htop"><span class="htitle">${esc(g.name)}</span>
+    head.innerHTML = `<span class="av" style="--pc:${bandColor(g.name)}">${esc(avLetter(g.name))}${
+        nLive ? '<i class="avdot on"></i>' : ''}</span><span class="hbody"><span class="htop"><span class="htitle">${esc(g.name)}</span>
         <span class="hwhen">${esc(histWhen(g.last))}</span></span>
-      <span class="hmeta">${nLive ? `<span class="hlive">${nLive} open</span> · ` : ''}${n} chat${n === 1 ? '' : 's'} · <b>${fmtUsd(g.cost)}</b></span>`;
+      <span class="hmeta">${nLive ? `<span class="hlive">${nLive} open</span> · ` : ''}${n} chat${n === 1 ? '' : 's'} · <b>${fmtUsd(g.cost)}</b></span></span>`;
     head.onclick = () => {
       if (open) histOpen.delete(g.key); else histOpen.add(g.key);
       renderHistory();

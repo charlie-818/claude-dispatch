@@ -102,6 +102,13 @@ that isn't yours through `esc()`.
   in its drop-down (`.hmenu`/`.hpop`, `toggleHMenu`); a dot on ⋯ says something
   inside wants a look. Destructive rows go last.
 - **Strips under a header** (the task checklist) keep the header's 16px margins.
+- **Chat rows** (yard list, History, a repo's sheet): a 40px avatar (`.av`, the
+  project's initial in its crew colour from `bandColor`) with status as a dot on
+  its corner (green working, red/amber needs you, none idle); name and time on
+  line one; ONE line under it, most urgent first: the question, the live step,
+  what it needs, else the gist. Dividers start at the text, not the edge. No
+  small controls in a row: pin and end live in the long-press menu (`openRowMenu`);
+  a pinned chat shows a pin badge on its avatar.
 
 ## Yard characters
 
