@@ -91,8 +91,8 @@ that isn't yours through `esc()`.
 - **Radius:** soft. Blocks `--r3` (20px), inner cards and options `--r2` (14px),
   controls `--r` (10px). Segments, chips, search, toast and the FAB are pills
   (999px); the composer is 24px; sheets open with 28px top corners.
-- **Tab bar:** icon over a short label; the current tab gets a clay pill behind
-  its icon. Labels come from the button's `aria-label`.
+- **Tab bar:** a floating pill of icons, as in Instagram: no labels, the current
+  tab on a lighter capsule, the page fading out above it.
 - **Chat:** the prompt you sent sits in a `--panel2` bubble (background plus spread
   shadow, never padding, so row widths don't change). Main action on the yard is
   the "New chat" pill.

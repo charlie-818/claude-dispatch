@@ -1443,22 +1443,21 @@
      #1a1d23 — all six checks PASS. Status hues are the fixed reserved palette. */
   :root{ --c-blue:#3987e5; --c-orange:#d95926;
          --st-good:#0ca30c; --st-warn:#fab219; --st-serious:#ec835a; --st-crit:#d03b3b; }
-  /* No divider: like the chat header, content just fades out as it reaches
-     the bar. The fade hangs above the bar and never takes taps. */
-  .tabbar{display:flex;flex:none;position:relative;z-index:3;background:var(--bg);
-    padding-bottom:env(safe-area-inset-bottom)}
-  .tabbar::before{content:"";position:absolute;left:0;right:0;bottom:100%;height:28px;
+  /* A floating pill of icons, as in Instagram: no labels, the current tab on a
+     lighter capsule. The page fades out above it; the fade never takes taps. */
+  .tabbar{display:flex;flex:none;position:relative;z-index:3;gap:2px;padding:5px;
+    margin:2px 16px calc(env(safe-area-inset-bottom) + 10px);border-radius:999px;
+    background:rgba(45,44,41,.92);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);
+    border:1px solid rgba(255,255,255,.07);box-shadow:var(--shadow)}
+  .tabbar::before{content:"";position:absolute;left:-16px;right:-16px;bottom:calc(100% + 2px);height:28px;
     pointer-events:none;background:linear-gradient(to bottom,transparent,var(--bg))}
-  .tabbar button{flex:1;background:none;border:none;cursor:pointer;
-    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
-    min-height:58px;padding:6px 0 7px;color:var(--dim)}
-  .tabbar button svg{width:56px;height:30px;padding:4px 17px;box-sizing:border-box;display:block;
-    border-radius:15px;transition:background-color .2s ease,color .2s ease}
-  .tabbar button::after{content:attr(aria-label);font:600 11px/1.2 var(--ui);
-    text-transform:capitalize;letter-spacing:.01em}
-  .tabbar button.cur{color:var(--fg)}
-  .tabbar button.cur svg{background:var(--accent-soft);color:var(--accent-hi)}
-  .tabbar button:active svg{background:var(--panel2)}
+  .tabbar button{flex:1;background:none;border:none;cursor:pointer;border-radius:999px;
+    display:flex;align-items:center;justify-content:center;
+    min-height:48px;padding:0;color:var(--dim);
+    transition:background-color .2s ease,color .2s ease,transform .12s ease}
+  .tabbar button svg{width:24px;height:24px;display:block}
+  .tabbar button.cur{color:var(--fg);background:rgba(255,255,255,.1)}
+  .tabbar button:active{transform:scale(.92)}
   .tabbar button{position:relative}
   .tabdot{display:none;position:absolute;top:9px;margin-left:5px;width:7px;height:7px;
     border-radius:50%;background:var(--red);box-shadow:0 0 0 2px var(--bg)}
