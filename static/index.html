@@ -9126,14 +9126,20 @@ function clearSuggest(){ liveSuggest = null; suggestRaw = ''; suggestH = 0; }
 // What the server is typing into Claude's box for a send we just made. Those
 // frames report it as typed box text, which would flash the message in the
 // composer's placeholder between the echo and the Enter — drop it instead.
+// Matching by text alone missed sends Claude rewrites as they land (a typed
+// image path becomes [Image #1], a wrap rejoins oddly), so while a send is in
+// flight, and for a moment after its Enter, any typed box text is ours.
 let recentSends = [];
+const SEND_SETTLE_MS = 2500;
 const sendKey = t => (t || '').replace(/\s+/g, '').toLowerCase();
 function isOwnSend(s){
   if (!s || s.ghost || !s.text) return false;
   const now = Date.now(), uuid = current && current.uuid;
   recentSends = recentSends.filter(r => r.until > now);
+  const mine = recentSends.filter(r => r.uuid === uuid);
+  if (mine.some(r => r.inflight || r.settle > now)) return true;
   const k = sendKey(s.text);
-  return !!k && recentSends.some(r => r.uuid === uuid && r.key.startsWith(k));
+  return !!k && mine.some(r => r.key.startsWith(k));
 }
 function applySuggest(s){
   if (isOwnSend(s)) s = null;
@@ -9352,7 +9358,8 @@ async function send(){
   if (sentAttachments.length){ pendingAttachments = []; renderAttachments(); }
   const echo = t ? addPendingEcho(t) : null;
   NEXTS.delete(current.uuid); renderNexts();   // they answered the old turn
-  if (t) recentSends.push({uuid: current.uuid, key: sendKey(t), until: Date.now() + 15000});
+  const sent = t ? {uuid: current.uuid, key: sendKey(t), until: Date.now() + 15000, inflight: true} : null;
+  if (sent){ recentSends.push(sent); applySuggest(null); }
   sendbtn.classList.add('busy'); sendbtn.disabled = true;
   try {
     if (t){
@@ -9368,6 +9375,7 @@ async function send(){
     if (sentAttachments.length){ pendingAttachments = sentAttachments; renderAttachments(); }
     toast(String(e.message), true);
   } finally {
+    if (sent){ sent.inflight = false; sent.settle = Date.now() + SEND_SETTLE_MS; }
     sendbtn.classList.remove('busy');
     sendbtn.disabled = !(current && current.sendable);
   }
