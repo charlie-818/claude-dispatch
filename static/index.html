@@ -531,6 +531,12 @@
   .pane.sans.wrap .ln.uprompt.up-first.up-last:not(:has(.upg)){background:none;
     box-shadow:inset 0 0 0 1.5px var(--line2);color:var(--dim)}
   .pane.sans.wrap .ln.uprompt.up-first.up-last:not(:has(.upg)) .c-sel{color:var(--dim)}
+  /* its receipt row (see paint): small, under the bubble, flush with its text */
+  .pane .ln.up-reply{padding-top:8px}
+  .pane.sans.wrap .ln.up-reply{width:fit-content;max-width:min(86%,560px);
+    margin:0 0 8px auto;padding:2px 0 0!important;text-indent:0!important;
+    text-align:right;font:12.5px/1.4 var(--ui);color:var(--dim)}
+  .pane.sans.wrap .ln.up-reply *{font:inherit;color:inherit}
   /* the send echo is the message on its way: faded until the real row lands,
      and spaced so several quick sends stay separate bubbles */
   .paneecho .echoln{opacity:.62}
@@ -6246,7 +6252,15 @@ function paint(force){
       : 'ln' + (k ? ' tbl' + (k === 2 ? ' th' : '') : lineRenderClass(rawLines[i], prov));
     if (k){ el.style.cssText = ''; el.dataset.tb = tbl.block[i]; }
     else { el.style.cssText = lineLayoutStyle(rawLines[i]); delete el.dataset.tb; }
-    if (el.__h !== lines[i]){ el.innerHTML = lines[i] || ''; el.__h = lines[i]; }
+    // a ⎿ row straight under a sent/queued prompt is that prompt's receipt
+    // (a peer message's "→ reply sent" line): it hangs off the bubble, not the
+    // transcript, so it loses the ⎿ and lines up under the bubble's right edge
+    const pu = upRows.get(i - 1);
+    const reply = !k && pu !== undefined && (pu & 2) && upRows.get(i) === undefined
+      && /^\s*⎿/.test(rawLines[i]);
+    const html = reply ? (lines[i] || '').replace('⎿', '') : lines[i];
+    if (el.__h !== html){ el.innerHTML = html || ''; el.__h = html; }
+    if (reply) el.className += ' up-reply';
     el.__k = rowKey(rawLines[i]);
     const th = compactMode && heads && heads.get(i);
     if (th){
