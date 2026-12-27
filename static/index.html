@@ -1864,7 +1864,7 @@
   .plogo{position:relative;flex:none;display:inline-grid;place-items:center;width:36px;height:36px;
     margin:2px 12px 0 0;border-radius:10px;background:var(--panel3);color:var(--dim);
     font:600 14px var(--ui);overflow:hidden}
-  .plogo img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0}
+  .plogo img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .2s}
   .plogo.ok{background:none;color:transparent}
   .plogo.ok img{opacity:1}
 
@@ -10427,10 +10427,21 @@ const histFolder = h => histScratch(h) ? 'scratch' : (h.project || h.cwd || '—
 /* A project's little logo (~/.claude/project-logos/<folder>.svg|png, drawn by
    the agent that made the project). The initial shows until the image loads;
    a folder with no logo just keeps its initial. */
+/* Logo outcome per folder: true = loaded, false = none. The History list is
+   rebuilt whenever a chat opens or closes, so a logo already seen comes back
+   drawn at once instead of flashing its initial and fading in again. */
+const PLOGO = new Map();
+function plogoDone(img, ok){
+  PLOGO.set(decodeURIComponent(img.dataset.n), ok);
+  if (ok) img.parentNode.classList.add('ok'); else img.remove();
+}
 function projLogo(name, cls = ''){
   const n = String(name || ''), ch = (n.match(/[a-z0-9]/i) || ['·'])[0].toUpperCase();
+  const known = PLOGO.get(n), src = `/api/project_logo/${encodeURIComponent(n)}`;
+  if (known === false) return `<span class="plogo ${cls}" aria-hidden="true">${esc(ch)}</span>`;
+  if (known) return `<span class="plogo ok ${cls}" aria-hidden="true">${esc(ch)}<img alt="" src="${src}"></span>`;
   return `<span class="plogo ${cls}" aria-hidden="true">${esc(ch)}<img alt="" loading="lazy" decoding="async"
-    src="/api/project_logo/${encodeURIComponent(n)}" onload="this.parentNode.classList.add('ok')" onerror="this.remove()"></span>`;
+    src="${src}" data-n="${encodeURIComponent(n)}" onload="plogoDone(this,true)" onerror="plogoDone(this,false)"></span>`;
 }
 
 /* A chat that still has a pane on the main list. Its fleet row carries the same
