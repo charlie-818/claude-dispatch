@@ -72,18 +72,6 @@
   .screen.on{display:flex;animation:scrin .18s ease-out}
   @keyframes scrin{from{opacity:0}}
   @media (prefers-reduced-motion:reduce){.screen.on{animation:none}}
-  /* tab-to-tab slide (see screenOn): the leaving screen is pinned where it was */
-  .screen.leaving{display:flex;position:fixed;z-index:5;pointer-events:none;overflow:hidden}
-  .screen.leaving > .tabbar{visibility:hidden}
-  .screen.on.from-l,.screen.on.from-r{animation:none;overflow:hidden}
-  .screen.on.from-r > :not(.tabbar){animation:slin-r .3s cubic-bezier(.25,.8,.25,1)}
-  .screen.on.from-l > :not(.tabbar){animation:slin-l .3s cubic-bezier(.25,.8,.25,1)}
-  .screen.leaving.to-l > :not(.tabbar){animation:slout-l .3s cubic-bezier(.25,.8,.25,1) forwards}
-  .screen.leaving.to-r > :not(.tabbar){animation:slout-r .3s cubic-bezier(.25,.8,.25,1) forwards}
-  @keyframes slin-r{from{transform:translateX(100%)}}
-  @keyframes slin-l{from{transform:translateX(-100%)}}
-  @keyframes slout-l{to{transform:translateX(-100%)}}
-  @keyframes slout-r{to{transform:translateX(100%)}}
 
   /* Keep the compact chrome visible on every dashboard screen. */
   .compact-nav .screen > header > .meta{display:none}
@@ -1573,7 +1561,17 @@
     min-height:48px;padding:0;color:var(--dim);
     transition:background-color .2s ease,color .2s ease,transform .12s ease}
   .tabbar button svg{width:24px;height:24px;display:block}
-  .tabbar button.cur{color:var(--fg);background:rgba(255,255,255,.1)}
+  .tabbar button.cur{color:var(--fg)}
+  .tabbar button{position:relative;z-index:1}
+  /* the highlight is one pill that slides between tabs (see screenOn) */
+  .tabbar::after{content:"";position:absolute;top:5px;bottom:5px;z-index:0;pointer-events:none;
+    width:calc((100% - 16px) / 4);left:calc(5px + var(--ti, 0) * ((100% - 16px) / 4 + 2px));
+    border-radius:999px;background:rgba(255,255,255,.1);
+    transition:left .32s cubic-bezier(.3,.8,.25,1)}
+  .tabbar.ti-snap::after{transition:none}
+  #s-fleet .tabbar{--ti:0} #s-history .tabbar{--ti:1} #s-usage .tabbar{--ti:2} #s-sys .tabbar{--ti:3}
+  #s-auth .tabbar::after{display:none}
+  @media (prefers-reduced-motion:reduce){.tabbar::after{transition:none}}
   .tabbar button:active{transform:scale(.92)}
   .tabbar button{position:relative}
   .tabdot{display:none;position:absolute;top:9px;margin-left:5px;width:7px;height:7px;
@@ -10178,40 +10176,23 @@ async function sysLogout(btn){
 // hide every screen — call before showing one so two can't be .on at once
 // (that stacked them as two rows / a split-down-the-middle view).
 function hideScreens(){
-  endSlide();
   slidePrev = document.querySelector('.screen.on');
-  slideRect = slidePrev && slidePrev.getBoundingClientRect();
   document.querySelectorAll('.screen').forEach(s => s.classList.remove('on'));
 }
-/* Tab switches slide: the old tab moves out to one side as the new one comes in
-   from the other, in tab-bar order, so the motion says which way you went. The
-   old screen is pinned in place (fixed, at its last rect) for the 300ms; each
-   screen's own tab bar stays still. Anything that isn't tab-to-tab (opening a
-   chat, coming back from one) keeps the plain fade. */
+/* Tab switches keep the plain fade; what moves is the nav pill's highlight. The
+   new screen's bar starts its pill under the tab you came from, then slides it
+   to its own (each screen's bar sets --ti in CSS). */
 const TAB_ORDER = ['s-fleet', 's-history', 's-usage', 's-sys'];
-let slidePrev = null, slideRect = null, slideOld = null, slideT = 0;
-function endSlide(){
-  clearTimeout(slideT);
-  if (slideOld){
-    slideOld.classList.remove('leaving', 'to-l', 'to-r');
-    slideOld.style.cssText = slideOld.dataset.css || '';
-    slideOld = null;
-  }
-  document.querySelectorAll('.screen.from-l,.screen.from-r').forEach(x => x.classList.remove('from-l', 'from-r'));
-}
+let slidePrev = null;
 function screenOn(id){
-  const el = document.getElementById(id), old = slidePrev, r = slideRect;
-  slidePrev = slideRect = null;
+  const el = document.getElementById(id), old = slidePrev;
+  slidePrev = null;
   el.classList.add('on');
-  const a = TAB_ORDER.indexOf(old && old.id), b = TAB_ORDER.indexOf(id);
-  if (a < 0 || b < 0 || a === b || !r || !r.width
-      || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  old.dataset.css = old.style.cssText;
-  old.style.cssText += `;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px`;
-  old.classList.add('leaving', b > a ? 'to-l' : 'to-r');
-  el.classList.add(b > a ? 'from-r' : 'from-l');
-  slideOld = old;
-  slideT = setTimeout(endSlide, 320);
+  const a = TAB_ORDER.indexOf(old && old.id), b = TAB_ORDER.indexOf(id), tb = el.querySelector('.tabbar');
+  if (!tb || a < 0 || b < 0 || a === b) return;
+  tb.classList.add('ti-snap'); tb.style.setProperty('--ti', a);
+  void tb.offsetWidth;                         // lay the pill down at the old tab first
+  tb.classList.remove('ti-snap'); tb.style.removeProperty('--ti');
 }
 
 /* Usage provider swipes are scoped to the usage content only. */
