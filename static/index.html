@@ -1879,13 +1879,29 @@
   .u-acct .sys-btn{margin-top:16px}
   .u-trio{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
   /* the front page's spend: one figure per row, shaped like the limits above */
-  .u-rows{display:flex;flex-direction:column;gap:12px}
-  .u-rows + .u-bars{margin-top:16px}
+  /* front-page spend: today as the one big figure, the month's bars under it,
+     a one-line caption, then the two longer totals side by side */
+  .u-hero em,.u-pair em{display:block;font:500 13px var(--ui);color:var(--dim)}
+  .u-hero b{display:block;margin-top:2px;font:700 30px/1.1 var(--ui);letter-spacing:-.02em;
+    font-variant-numeric:tabular-nums}
+  .u-hero + .u-bars{margin-top:14px}
+  .u-cap{display:block;margin-top:8px;font:12px/1.4 var(--ui);color:var(--dim)}
+  .u-pair{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px;padding-top:12px;
+    border-top:1px solid var(--line)}
+  .u-pair b{display:block;margin-top:2px;font:600 17px var(--ui);font-variant-numeric:tabular-nums}
+  /* the spend page's day figure is that page's hero */
+  .u-pick .u-trio em{font-size:13px}
+  .u-pick .u-trio b{font:700 30px/1.15 var(--ui);letter-spacing:-.02em;margin:2px 0}
+  /* usage detail facts: sentence case, UI figures, not code */
+  #usage-body .sys-row{font-size:14px;padding:8px 0}
+  #usage-body .sys-row > span:first-child::first-letter{text-transform:uppercase}
+  #usage-body .sys-row > span:last-child{font:500 14px var(--ui);font-variant-numeric:tabular-nums}
+  #usage-body .s-facts .sys-row + .sys-row{border-top:1px solid var(--line)}
   .u-trio em{display:block;font:500 12px var(--ui);color:var(--dim)}
   .u-trio b{display:block;margin:3px 0 1px;font:600 18px var(--ui);font-variant-numeric:tabular-nums}
   .u-trio small{font:12px var(--ui);color:var(--dim)}
   .u-bars{display:flex;align-items:flex-end;gap:3px;height:40px;margin-top:12px}
-  .u-bars i{flex:1;min-width:0;border-radius:2px;background:var(--blue);opacity:.4}
+  .u-bars i{flex:1;min-width:0;border-radius:3px 3px 1px 1px;background:var(--accent-hi);opacity:.32}
   .u-bars i.none{background:var(--line2)}
   .u-bars i.on{opacity:1}
   .u-bars.big{height:110px;cursor:pointer}
@@ -1897,6 +1913,7 @@
   .u-day span{color:var(--dim);font-variant-numeric:tabular-nums}
   .u-day b{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
   .u-day[aria-pressed="true"]{color:var(--accent-hi)}
+  .u-day b{font-weight:500}
   .s-cap.need{color:var(--amber)}
   .u-line{margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
   .u-line + .u-line{margin-top:8px;padding-top:0;border:0}
@@ -10680,7 +10697,7 @@ function whereRows(rows, total, full){
   return rows.map(r => {
     const p = total ? r.cost / total * 100 : 0;
     return `<span class="u-where${full ? ' full' : ''}"><span class="s-name">${esc(r.name)}</span>
-      <span class="s-meter"><i style="width:${Math.min(100, p).toFixed(1)}%;background:var(--blue)"></i></span>
+      <span class="s-meter"><i style="width:${Math.min(100, p).toFixed(1)}%;background:var(--accent-hi)"></i></span>
       ${full ? `<em>${p < 1 ? '&lt;1' : Math.round(p)}%</em>` : ''}<b>${full ? usd(r.cost) : usd0(r.cost)}</b></span>`;
   }).join('');
 }
@@ -10697,10 +10714,12 @@ const USAGE_VIEWS = {
     return uTitle('Limits', acct ? esc([acctName(acct), acct.plan].filter(Boolean).join(' · ')) : '')
       + `<button class="s-block u-tap" onclick="openUsage('limits')">${usageWindows(acct).map(w => usageWindow(w)).join('')}${otherAccounts()}</button>`
       + uTitle('Spend')
-      + `<button class="s-block u-tap" onclick="openUsage('spend')"><span class="u-rows">${cells.map(([k, v]) =>
-          `<span class="u-top"><span>${k}</span><b>${v ? hasCost ? usd0(v.cost) : toks(v.tokens) : '—'}</b></span>`).join('')}</span>
-        ${daily.length ? usageBars(daily, hasCost ? 'cost' : 'tokens', daily.length - 1) : ''}${wk && wk.text ? `<span class="u-sub u-line"><span>Last 7 full days ${
-          hasCost ? usd0(wk.now) : toks(wk.now)}</span><span>${wk.text}</span></span>` : ''}</button>`
+      + `<button class="s-block u-tap" onclick="openUsage('spend')">${(() => {
+          const fig = v => v ? hasCost ? usd0(v.cost) : toks(v.tokens) : '—';
+          return `<span class="u-hero"><em>${cells[0][0]}</em><b>${fig(cells[0][1])}</b></span>
+        ${daily.length ? usageBars(daily, hasCost ? 'cost' : 'tokens', daily.length - 1) : ''}${wk && wk.text ? `<span class="u-cap">Last 7 days ${
+          hasCost ? usd0(wk.now) : toks(wk.now)} · ${wk.text}</span>` : ''}
+        <span class="u-pair">${cells.slice(1).map(([k, v]) => `<span><em>${k}</em><b>${fig(v)}</b></span>`).join('')}</span>`; })()}</button>`
       + (split && split.projects.length ? uTitle('Where it went', `last ${daily.length} days`)
         + `<button class="s-block u-tap" onclick="openUsage('where')">${whereRows(split.projects.slice(0, 3), cells[1][1].cost)}</button>` : '')
       + `<div class="s-block">${need.map(({r}) => `<div class="s-item"><button class="s-row" onclick="openSession('${esc(r.uuid)}')">

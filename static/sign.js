@@ -103,7 +103,7 @@ function showSign(pane){
   if (!on() || (pane || null) !== RUN) pushNav({v: 'sign', pane: pane || undefined});
   hideScreens();
   $('s-sign').classList.add('on');
-  setThemeColor('#14171b');
+  setThemeColor('#1a1918');
   stopWatch();
   RUN = pane || null;
   if (RUN) openRun(); else { $('s-sign').innerHTML = ''; loadList(); }

@@ -5322,7 +5322,7 @@ async def manifest(request):
         "name": "The Yard", "short_name": "Yard",
         "start_url": "/", "scope": "/",
         "display": "standalone", "orientation": "portrait",
-        "background_color": "#14171b", "theme_color": "#14171b",
+        "background_color": "#1a1918", "theme_color": "#1a1918",
         "icons": [
             {"src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png"},
             {"src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png"},
@@ -5445,7 +5445,7 @@ async def index(request):
             status=401, content_type="text/html",
             headers={"Cache-Control": "no-store"},
             text="""<meta name=viewport content="width=device-width,initial-scale=1">
-<body style="background:#14171b;color:#f2f5f9;font:15px/1.6 -apple-system,
+<body style="background:#1a1918;color:#f5f2ec;font:15px/1.6 -apple-system,
  BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;padding:34px 22px;margin:0">
 <h2 style="font:700 14px/1 sans-serif;letter-spacing:.16em;text-transform:uppercase;
  color:#d77757;margin:0 0 14px">The Yard — locked</h2>
