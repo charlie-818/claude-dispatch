@@ -103,11 +103,19 @@ def prepare_home():
     Written on every start, so an update to either one reaches it."""
     (HOME / ".claude").mkdir(parents=True, exist_ok=True)
     (HOME / "CLAUDE.md").write_text(GUIDE.read_text())
-    hook = {"type": "command", "command": f"'{HERE / 'dispatch-fleet'}' board --hook", "timeout": 20}
+    cmd = f"'{HERE / 'dispatch-fleet'}' board --hook"
+    hook = {"type": "command", "command": cmd, "timeout": 20}
+    # After a compaction (or a resume, or /clear) the boards it was shown are gone or
+    # summarised, and the summary still names chats that have since closed: start it
+    # over from a full board, which also resets what the per-message board diffs from.
+    fresh = {"type": "command", "command": cmd + " --full", "timeout": 20}
     (HOME / ".claude" / "settings.json").write_text(
         json.dumps({"model": ORCH_MODEL,               # the one chat on Fable; all else is Opus
                     "permissions": {"defaultMode": "bypassPermissions"},
-                    "hooks": {"UserPromptSubmit": [{"hooks": [hook]}]}}, indent=2))
+                    "hooks": {"UserPromptSubmit": [{"hooks": [hook]}],
+                              "SessionStart": [{"matcher": m, "hooks": [fresh]}
+                                               for m in ("compact", "resume", "clear")]}},
+                   indent=2))
 
 
 async def _live_pane():

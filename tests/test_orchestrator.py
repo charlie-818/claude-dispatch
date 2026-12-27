@@ -330,15 +330,19 @@ def test_open_starts_resumes_or_reuses(world, monkeypatch):
     assert (orch.HOME / "CLAUDE.md").read_text() == orch.GUIDE.read_text()
     hook = json.loads((orch.HOME / ".claude" / "settings.json").read_text())["hooks"]["UserPromptSubmit"]
     assert "dispatch-fleet' board --hook" in hook[0]["hooks"][0]["command"]
+    fresh = json.loads((orch.HOME / ".claude" / "settings.json").read_text())["hooks"]["SessionStart"]
+    assert {h["matcher"] for h in fresh} == {"compact", "resume", "clear"}
+    assert all(h["hooks"][0]["command"].endswith("board --hook --full") for h in fresh)
 
 
 # ── the command ────────────────────────────────────────────────────────────
 @pytest.fixture
-def cli(monkeypatch):
+def cli(monkeypatch, tmp_path):
     loader = importlib.machinery.SourceFileLoader("dispatch_fleet", str(ROOT / "dispatch-fleet"))
     mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("dispatch_fleet", loader))
     loader.exec_module(mod)
     monkeypatch.setattr(mod, "TOKEN", "orch-tok")
+    monkeypatch.setattr(mod, "SEEN", tmp_path / "seen.json")
     monkeypatch.setattr(mod.time, "sleep", lambda _s: None)
     return mod
 
@@ -368,3 +372,37 @@ def test_cli_wait_rides_out_a_restart_and_a_flicker(cli, monkeypatch, capsys):
                         (200, {**base, "text": "assistant: all done"}))
     assert cli.main(["wait", "alpha"]) == 0
     assert "all done" in capsys.readouterr().out and next(seq, None) is None
+
+
+def test_cli_hook_board_carries_only_news_after_the_first(world, cli, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "call", lambda verb, timeout=0, **b: call(verb, **b))
+    cli.main(["board", "--hook"])
+    assert "next 2: second" in capsys.readouterr().out          # first board: everything
+    cli.main(["board", "--hook"])                # beta's brief was refreshed behind the first
+    out = capsys.readouterr().out
+    assert "Changed since" in out and "next 1: fresh" in out and "next 2: second" not in out
+    assert f"- {A[:8]} | alpha | idle | did: Did A" in out and "needs: Say go" in out
+    cli.main(["board", "--hook"])
+    assert "Nothing changed" in capsys.readouterr().out
+    world.panes[B].screen = ASK
+    cli.main(["board", "--hook"])
+    out = capsys.readouterr().out
+    assert "Changed since" in out and "ASKS: Which layout?" in out and "next 2: second" not in out
+    cli.main(["board", "--hook", "--full"])                      # after a compaction
+    assert "next 2: second" in capsys.readouterr().out
+
+
+def test_a_closed_chat_is_named_once_and_recognised_after(world, cli, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "call", lambda verb, timeout=0, **b: call(verb, **b))
+    cli.main(["board", "--hook"])
+    capsys.readouterr()
+    del world.rows[B], world.panes[B]
+    cli.main(["board", "--hook"])
+    out = capsys.readouterr().out
+    assert "Closed since" in out and f"- {B[:8]} beta, was: Did B" in out
+    assert "not listed here is closed" in out
+    cli.main(["board", "--hook"])
+    assert "Closed" not in capsys.readouterr().out             # said once, not forever
+    assert cli.main(["send", "beta", "hello"]) == 1
+    err = capsys.readouterr().err
+    assert "no chat" in err and f"{B[:8]} beta closed around" in err and "Did B" in err
