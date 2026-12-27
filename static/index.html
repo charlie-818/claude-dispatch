@@ -69,9 +69,12 @@
     display:flex;flex-direction:column;
     padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);}
   .screen{display:none;flex-direction:column;flex:1;min-height:0}
-  .screen.on{display:flex;animation:scrin .18s ease-out}
+  .screen.on{display:flex}
+  /* fade the page, never the bottom bar: every tab carries its own copy of the
+     bar, and fading it made the bar blink on each switch */
+  .screen.on > :not(.tabbar){animation:scrin .18s ease-out}
   @keyframes scrin{from{opacity:0}}
-  @media (prefers-reduced-motion:reduce){.screen.on{animation:none}}
+  @media (prefers-reduced-motion:reduce){.screen.on > *{animation:none}}
 
   /* Keep the compact chrome visible on every dashboard screen. */
   .compact-nav .screen > header > .meta{display:none}
