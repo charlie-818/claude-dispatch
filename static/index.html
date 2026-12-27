@@ -1214,7 +1214,9 @@
   .fab{position:absolute;right:16px;bottom:16px;z-index:9;
     min-width:54px;height:54px;border-radius:27px;border:none;cursor:pointer;
     background:var(--accent);color:#fff;font:650 15px var(--ui);gap:8px;
-    box-shadow:0 12px 28px -8px rgba(201,100,66,.6),0 2px 6px rgba(0,0,0,.3);
+    /* #yard clips (overflow:hidden) 16px below the FAB, so every layer has to
+       fade out inside that: y + blur - spread <= 16, or it ends in a flat line */
+    box-shadow:0 5px 14px -4px rgba(201,100,66,.5),0 2px 5px -1px rgba(0,0,0,.3);
     display:flex;align-items:center;justify-content:center;padding:0 22px 0 17px;
     transition:transform .12s ease,filter .15s}
   .fab svg{width:22px;height:22px;display:block;flex:none}
