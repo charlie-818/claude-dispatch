@@ -1340,8 +1340,12 @@
   .yl-top .yl-when{margin-left:auto}
   /* deliverable: a 26px tile at the end of line two, right under the time */
   /* deliverable: a bare icon at the end of line two, right edge on the time's */
-  .yl-mid .yl-deliv{width:auto;min-width:18px;height:20px;margin:-2px 0 -2px 8px;align-self:center;
+  /* the icon font pads each glyph ~3px inside its box, so the box hangs 3px past
+     the edge for the ink to end where the time's digits end (a thumbnail has no
+     padding and stays flush) */
+  .yl-mid .yl-deliv{width:auto;min-width:18px;height:20px;margin:-2px -3px -2px 8px;align-self:center;
     justify-content:flex-end;background:none;color:var(--dim)}
+  .yl-mid .yl-deliv:has(.yl-deliv-thumb){margin-right:0}
   .yl-mid .yl-deliv:active{color:var(--fg)}
   .yl-mid .yl-deliv .material-symbols-rounded{font-size:18px}
   .yl-mid .yl-deliv-thumb{width:20px;height:20px;border-radius:5px}
