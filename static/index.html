@@ -72,6 +72,18 @@
   .screen.on{display:flex;animation:scrin .18s ease-out}
   @keyframes scrin{from{opacity:0}}
   @media (prefers-reduced-motion:reduce){.screen.on{animation:none}}
+  /* tab-to-tab slide (see screenOn): the leaving screen is pinned where it was */
+  .screen.leaving{display:flex;position:fixed;z-index:5;pointer-events:none;overflow:hidden}
+  .screen.leaving > .tabbar{visibility:hidden}
+  .screen.on.from-l,.screen.on.from-r{animation:none;overflow:hidden}
+  .screen.on.from-r > :not(.tabbar){animation:slin-r .3s cubic-bezier(.25,.8,.25,1)}
+  .screen.on.from-l > :not(.tabbar){animation:slin-l .3s cubic-bezier(.25,.8,.25,1)}
+  .screen.leaving.to-l > :not(.tabbar){animation:slout-l .3s cubic-bezier(.25,.8,.25,1) forwards}
+  .screen.leaving.to-r > :not(.tabbar){animation:slout-r .3s cubic-bezier(.25,.8,.25,1) forwards}
+  @keyframes slin-r{from{transform:translateX(100%)}}
+  @keyframes slin-l{from{transform:translateX(-100%)}}
+  @keyframes slout-l{to{transform:translateX(-100%)}}
+  @keyframes slout-r{to{transform:translateX(100%)}}
 
   /* Keep the compact chrome visible on every dashboard screen. */
   .compact-nav .screen > header > .meta{display:none}
@@ -1880,15 +1892,12 @@
   .u-trio{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
   /* the front page's spend: one figure per row, shaped like the limits above */
   /* front-page spend: today as the one big figure, the month's bars under it,
-     a one-line caption, then the two longer totals side by side */
-  .u-hero em,.u-pair em{display:block;font:500 13px var(--ui);color:var(--dim)}
+     and a one-line caption (the longer totals live on the spend page) */
+  .u-hero em{display:block;font:500 13px var(--ui);color:var(--dim)}
   .u-hero b{display:block;margin-top:2px;font:700 30px/1.1 var(--ui);letter-spacing:-.02em;
     font-variant-numeric:tabular-nums}
   .u-hero + .u-bars{margin-top:14px}
   .u-cap{display:block;margin-top:8px;font:12px/1.4 var(--ui);color:var(--dim)}
-  .u-pair{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px;padding-top:12px;
-    border-top:1px solid var(--line)}
-  .u-pair b{display:block;margin-top:2px;font:600 17px var(--ui);font-variant-numeric:tabular-nums}
   /* the spend page's day figure is that page's hero */
   .u-pick .u-trio em{font-size:13px}
   .u-pick .u-trio b{font:700 30px/1.15 var(--ui);letter-spacing:-.02em;margin:2px 0}
@@ -7989,7 +7998,7 @@ function showFleet(){
   current = null;
   hideScreens();
   showPendingEchoes();
-  document.getElementById('s-fleet').classList.add('on');
+  screenOn('s-fleet');
   setThemeColor('#1a1918');
   replaceNav({v: 'fleet'});   // fleet is home — collapse, don't stack
 }
@@ -9500,7 +9509,7 @@ async function hardReload(){
 function showUsage(page = ''){
   pushNav({v: 'usage', page});
   hideScreens();
-  document.getElementById('s-usage').classList.add('on');
+  screenOn('s-usage');
   setThemeColor('#1a1918');
   paintUsageTabs();
   setUsagePage(page);                  // paints from cache; a no-op if nothing changed
@@ -9574,7 +9583,7 @@ function openSys(page){
 function showSys(page = ''){
   pushNav({v: 'sys', page});
   hideScreens();
-  document.getElementById('s-sys').classList.add('on');
+  screenOn('s-sys');
   setThemeColor('#1a1918');
   setSysPage(page);
   // Keep revisits instant while allowing a stale page to refresh on return.
@@ -10162,7 +10171,40 @@ async function sysLogout(btn){
 // hide every screen — call before showing one so two can't be .on at once
 // (that stacked them as two rows / a split-down-the-middle view).
 function hideScreens(){
+  endSlide();
+  slidePrev = document.querySelector('.screen.on');
+  slideRect = slidePrev && slidePrev.getBoundingClientRect();
   document.querySelectorAll('.screen').forEach(s => s.classList.remove('on'));
+}
+/* Tab switches slide: the old tab moves out to one side as the new one comes in
+   from the other, in tab-bar order, so the motion says which way you went. The
+   old screen is pinned in place (fixed, at its last rect) for the 300ms; each
+   screen's own tab bar stays still. Anything that isn't tab-to-tab (opening a
+   chat, coming back from one) keeps the plain fade. */
+const TAB_ORDER = ['s-fleet', 's-history', 's-usage', 's-sys'];
+let slidePrev = null, slideRect = null, slideOld = null, slideT = 0;
+function endSlide(){
+  clearTimeout(slideT);
+  if (slideOld){
+    slideOld.classList.remove('leaving', 'to-l', 'to-r');
+    slideOld.style.cssText = slideOld.dataset.css || '';
+    slideOld = null;
+  }
+  document.querySelectorAll('.screen.from-l,.screen.from-r').forEach(x => x.classList.remove('from-l', 'from-r'));
+}
+function screenOn(id){
+  const el = document.getElementById(id), old = slidePrev, r = slideRect;
+  slidePrev = slideRect = null;
+  el.classList.add('on');
+  const a = TAB_ORDER.indexOf(old && old.id), b = TAB_ORDER.indexOf(id);
+  if (a < 0 || b < 0 || a === b || !r || !r.width
+      || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  old.dataset.css = old.style.cssText;
+  old.style.cssText += `;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px`;
+  old.classList.add('leaving', b > a ? 'to-l' : 'to-r');
+  el.classList.add(b > a ? 'from-r' : 'from-l');
+  slideOld = old;
+  slideT = setTimeout(endSlide, 320);
 }
 
 /* Usage provider swipes are scoped to the usage content only. */
@@ -10210,7 +10252,7 @@ let HISTORY = [];
 function showHistory(){
   pushNav({v: 'history'});
   hideScreens();
-  document.getElementById('s-history').classList.add('on');
+  screenOn('s-history');
   setThemeColor('#1a1918');
   if (HISTORY.length) renderHistory();     // instant from cache
   loadHistory();                           // refresh in the background
@@ -10718,8 +10760,7 @@ const USAGE_VIEWS = {
           const fig = v => v ? hasCost ? usd0(v.cost) : toks(v.tokens) : '—';
           return `<span class="u-hero"><em>${cells[0][0]}</em><b>${fig(cells[0][1])}</b></span>
         ${daily.length ? usageBars(daily, hasCost ? 'cost' : 'tokens', daily.length - 1) : ''}${wk && wk.text ? `<span class="u-cap">Last 7 days ${
-          hasCost ? usd0(wk.now) : toks(wk.now)} · ${wk.text}</span>` : ''}
-        <span class="u-pair">${cells.slice(1).map(([k, v]) => `<span><em>${k}</em><b>${fig(v)}</b></span>`).join('')}</span>`; })()}</button>`
+          hasCost ? usd0(wk.now) : toks(wk.now)} · ${wk.text}</span>` : ''}`; })()}</button>`
       + (split && split.projects.length ? uTitle('Where it went', `last ${daily.length} days`)
         + `<button class="s-block u-tap" onclick="openUsage('where')">${whereRows(split.projects.slice(0, 3), cells[1][1].cost)}</button>` : '')
       + `<div class="s-block">${need.map(({r}) => `<div class="s-item"><button class="s-row" onclick="openSession('${esc(r.uuid)}')">
