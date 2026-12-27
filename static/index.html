@@ -1697,10 +1697,12 @@
   .s-dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--line2)}
   .s-main{flex:1;min-width:0}
   .s-name,.s-cap{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .s-name{font:600 14px/1.35 var(--ui);color:var(--fg)}
-  .s-cap{margin-top:2px;font:12px/1.4 var(--ui);color:var(--dim)}
+  /* detail rows read like the front pages: 15px names, 13px captions, figures
+     in the UI font with even-width digits (never the code font) */
+  .s-name{font:500 15px/1.35 var(--ui);color:var(--fg)}
+  .s-cap{margin-top:2px;font:13px/1.4 var(--ui);color:var(--dim)}
   .s-cap.wrap{white-space:normal}
-  .s-val{flex:none;font:13px var(--mono);color:var(--fg)}
+  .s-val{flex:none;font:500 14px var(--ui);color:var(--fg2);font-variant-numeric:tabular-nums}
   /* how full, next to the number; one width so the rows' meters line up */
   .s-meter{flex:none;width:72px;height:5px;border-radius:3px;background:var(--line);overflow:hidden}
   .s-meter i{display:block;height:100%;border-radius:3px}
@@ -1719,8 +1721,10 @@
   .sys-h{font:600 13px var(--ui);color:var(--dim);margin-bottom:12px}
   .sys-h::first-letter{text-transform:uppercase}
   .sys-row{display:flex;align-items:center;justify-content:space-between;gap:10px;
-    padding:6px 0;font:13px var(--ui);color:var(--dim)}
-  .sys-row > span:last-child{font:13px var(--mono);color:var(--fg);text-align:right;
+    padding:7px 0;font:14px var(--ui);color:var(--dim)}
+  .sys-row > span:first-child::first-letter{text-transform:uppercase}
+  .sys-row > span.raw:first-child::first-letter{text-transform:none}
+  .sys-row > span:last-child{font:500 14px var(--ui);color:var(--fg);text-align:right;font-variant-numeric:tabular-nums;
     white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
   .sys-dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;
     background:var(--dimmer)}
@@ -1773,21 +1777,22 @@
   .st-note{font:12px/1.45 var(--ui);color:var(--dim);margin:0 0 8px}
   .st-note.bad{color:var(--red)} .st-note.good{color:var(--green)}
   .st-item{display:flex;align-items:center;gap:9px;width:100%;padding:8px 0;border:0;
-    background:none;color:var(--fg2);font:12px var(--ui);text-align:left;cursor:pointer}
+    background:none;color:var(--fg2);font:14px var(--ui);text-align:left;cursor:pointer}
   .st-item > span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .st-item b{flex:none;font:12px var(--mono)}
+  .st-item b{flex:none;font:500 13px var(--ui);font-variant-numeric:tabular-nums}
   .st-item i{flex:none;width:15px;height:15px;border-radius:4px;border:1px solid var(--line2);
     display:flex;align-items:center;justify-content:center;font:700 10px var(--ui);color:var(--bg)}
   .st-item[aria-checked="true"] i{background:var(--accent);border-color:var(--accent)}
   .st-item[aria-checked="false"]{opacity:.5}
   .st-list{max-height:44vh;overflow-y:auto;-webkit-overflow-scrolling:touch}
   .rr .sys-seg button{flex:1;padding:8px 0;min-width:0}
-  .rr .sys-seg em{display:block;margin-top:2px;font:400 12px var(--mono);font-style:normal}
+  .rr .sys-seg em{display:block;margin-top:1px;font:500 11px var(--ui);font-style:normal;opacity:.75;
+    font-variant-numeric:tabular-nums}
   .rr-list{margin:10px 0 2px;max-height:38vh;overflow-y:auto}
   .rr-list .sys-row{padding:5px 0}
   .rr-list .sys-row > span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;
     white-space:nowrap;color:var(--fg2)}
-  .rr-list .sys-row > span:last-child{flex:none;font-size:12px;color:var(--dim)}
+  .rr-list .sys-row > span:last-child{flex:none;font-size:13px;color:var(--dim)}
 
   /* Usage is a monitor screen: it SCROLLS, most-urgent first. The running-agent
      cards up top are the point, so they get real room; the account totals sit
@@ -9650,7 +9655,9 @@ function batColor(bat){
 function sysRow(label, value){
   // title only for plain text — a markup value would break out of the attribute
   const t = String(value).includes('<') ? '' : ` title="${esc(String(value)).replace(/"/g, '&quot;')}"`;
-  return `<div class="sys-row"><span>${esc(label)}</span><span${t}>${value}</span></div>`;
+  // labels read in sentence case, except names spelt that way (iTerm2, macOS)
+  const raw = /^[a-z]+[A-Z]/.test(String(label)) ? ' class="raw"' : '';
+  return `<div class="sys-row"><span${raw}>${esc(label)}</span><span${t}>${value}</span></div>`;
 }
 
 function sysDot(on, label){
