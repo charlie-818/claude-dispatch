@@ -62,7 +62,7 @@ All of these live in `static/index.html`. Use them before writing new CSS.
 | Thin bar | `.s-meter`, coloured with `loadColor(pct)` |
 | Day bars | `usageBars(daily, metric, selected, big)` |
 | Main action on a page | `.sys-btn`, plus `.danger` if it destroys something |
-| Header action | `.hico`: a bare icon, no box; hide it when it has nothing to do |
+| Header action | one ⋯ `.hmore` opening `.hpop` rows; reuse the old button as the row |
 | Primary filled button | `var(--accent)` background, `#fff` ink, pill or `--r2` |
 | Small note, error, success | `.st-note`, plus `.bad` or `.good` |
 
@@ -93,9 +93,15 @@ that isn't yours through `esc()`.
   (999px); the composer is 24px; sheets open with 28px top corners.
 - **Tab bar:** a floating pill of icons, as in Instagram: no labels, the current
   tab on a lighter capsule, the page fading out above it.
-- **Chat:** the prompt you sent sits in a `--panel2` bubble (background plus spread
-  shadow, never padding, so row widths don't change). Main action on the yard is
-  the "New chat" pill.
+- **Chat:** in the default view (sans + wrap) the prompt you sent is a chat bubble:
+  right-aligned, hugging its text, `--panel3`, no ❯. The send echo has the same
+  shape, faded until the real row lands; a prompt Claude has queued is an outline.
+  Other views keep a full-width band. Main action on the yard is the "New chat" pill.
+- **Header menu:** a header carries the title and one ⋯ button. Secondary actions
+  and toggles (ideas, view, notifications, timeline, summary, controls) are rows
+  in its drop-down (`.hmenu`/`.hpop`, `toggleHMenu`); a dot on ⋯ says something
+  inside wants a look. Destructive rows go last.
+- **Strips under a header** (the task checklist) keep the header's 16px margins.
 
 ## Yard characters
 

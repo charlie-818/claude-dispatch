@@ -193,6 +193,53 @@
   header .hico.busy{opacity:.5}
   /* ends sessions over REAP_H hours old; only there when some are, with how many */
   header .reap[hidden]{display:none}
+  /* Header ⋯ menu: the header keeps one icon; everything else drops down from
+     it as rows. The rows are the same buttons as before (same ids, same JS),
+     restyled here, so their states (on, pressed, hidden) still show. */
+  .hmenu{position:relative;flex:none;display:flex;align-items:center}
+  header .hmenu .hmore:last-child{margin-right:-10px}
+  .hmore{position:relative}
+  /* something inside wants a look: ideas waiting, old chats to end, agents running */
+  .hmore::after{content:"";position:absolute;top:9px;right:8px;width:8px;height:8px;border-radius:50%;
+    background:var(--accent-hi);box-shadow:0 0 0 2px var(--bg);display:none}
+  .hmenu:has(#ideasbadge:not([style*="none"])) .hmore::after,
+  .hmenu:has(#reap:not([hidden])) .hmore::after{display:block}
+  .hmenu:has(.bgabtn:not([hidden])) .hmore::after{display:block;background:var(--amber)}
+  .hmenu.open .hmore::after{display:none}
+  .hpop{position:absolute;top:calc(100% + 6px);right:-6px;z-index:60;min-width:228px;padding:6px;
+    display:none;flex-direction:column;gap:2px;background:var(--panel2);border:1px solid var(--line);
+    border-radius:var(--r2);box-shadow:var(--shadow);transform-origin:top right}
+  .hmenu.open .hpop{display:flex;animation:hpopin .16s cubic-bezier(.2,.8,.3,1)}
+  @keyframes hpopin{from{opacity:0;transform:scale(.94) translateY(-4px)}}
+  @media (prefers-reduced-motion:reduce){.hmenu.open .hpop{animation:none}}
+  header .hmenu .hpop > button,#s-session .hdracts .hpop > .hdrbtn,#s-session .hdracts .hpop > .hdrbtn.ico{
+    display:flex;align-items:center;justify-content:flex-start;gap:12px;width:100%;height:46px;
+    min-width:0;margin:0;padding:0 12px;border:0;border-radius:var(--r);background:none;
+    color:var(--fg);font:500 15px var(--ui);letter-spacing:0;text-align:left;cursor:pointer}
+  header .hmenu .hpop > button[hidden],#s-session .hdracts .hpop > .hdrbtn[hidden]{display:none}
+  header .hmenu .hpop > button:active,#s-session .hdracts .hpop > .hdrbtn:active{background:var(--panel3)}
+  header .hmenu .hpop > button svg,#s-session .hdracts .hpop > .hdrbtn svg{width:20px;height:20px;flex:none;color:var(--dim)}
+  header .hmenu .hpop .material-symbols-rounded{font-size:21px;width:20px;flex:none;color:var(--dim);overflow:hidden}
+  .hpop .ml{flex:1;min-width:0}
+  .hpop .mval,.hpop .mstate{flex:none;font:500 13px var(--ui);color:var(--dim);font-variant-numeric:tabular-nums}
+  .hpop .fabbadge{position:static;min-width:20px;height:20px;border-radius:10px;padding:0 6px;
+    background:var(--accent);color:#fff;font:700 11px var(--ui)}
+  .hpop .bell .mstate::before{content:"Off"}
+  .hpop .bell.on .mstate::before{content:"On";color:var(--accent-hi)}
+  .hpop .bell.on svg{color:var(--accent-hi)}
+  header .vtog .l-yard,header .vtog[aria-pressed="true"] .l-list{display:none}
+  header .vtog[aria-pressed="true"] .l-yard{display:inline}
+  /* a chat's toggles read as on/off rows: on = clay icon and label */
+  #s-session .hdracts .hpop > .hdrbtn.ico.on,
+  #s-session .hdracts .hpop > .hdrbtn.ico[aria-expanded="true"],
+  #s-session .hdracts .hpop > .hdrbtn.ico[aria-pressed="true"]{color:var(--accent-hi);background:var(--accent-soft)}
+  #s-session .hdracts .hpop > .hdrbtn.ico.on svg,
+  #s-session .hdracts .hpop > .hdrbtn.ico[aria-expanded="true"] svg,
+  #s-session .hdracts .hpop > .hdrbtn.ico[aria-pressed="true"] svg{color:var(--accent-hi)}
+  #s-session .hdracts .hpop > .bgabtn{color:var(--fg)}
+  #s-session .hdracts .hpop > .bgabtn::before{width:14px;height:14px;margin:0 3px;border-width:2px;
+    border-color:var(--amber);border-right-color:transparent}
+  #s-session .hdracts .hpop > .bgabtn .mval{color:var(--amber)}
   /* off is a struck-through bell, not only a dimmer one */
   header .bell.on{color:var(--accent-hi)}
   header .bell.on .off{display:none}
@@ -334,7 +381,7 @@
   /* One blank line on top, as Claude Code prints before every sent ❯ row —
      without it the echo sat flush under the last reply and the real row
      landed a line lower when it swapped in. */
-  .paneecho{pointer-events:none;display:flex;flex-direction:column;gap:2px;
+  .paneecho{pointer-events:none;display:flex;flex-direction:column;gap:14px;
     padding:1lh 0 4px;white-space:normal;font-size:inherit;line-height:1.42}
   /* Styled exactly like the sent ❯ row paint() renders (a whole-line .c-sel
      span at the pane's fitted font size, see syncEchoFont) — the echo should
@@ -465,6 +512,25 @@
   .pane .ln.uprompt.up-first{border-radius:10px 10px 0 0}
   .pane .ln.uprompt.up-last{border-radius:0 0 10px 10px}
   .pane .ln.uprompt.up-first.up-last,.paneecho .echoln{border-radius:10px}
+  /* Default view (sans + wrap): paint() hands a whole prompt over as ONE row
+     that the browser wraps, so it can be a real chat bubble: right-aligned,
+     hugging its text, padded, no ❯. The other views keep the band above. The
+     send echo wears the same shape so it swaps for the real row in place. */
+  .pane.sans.wrap .ln.uprompt.up-first.up-last,
+  .pane.sans.wrap .paneecho .echoln{
+    width:fit-content;max-width:min(86%,560px);margin:12px -14px 6px auto;
+    padding:9px 14px 10px!important;text-indent:0!important;line-height:1.45;
+    background:var(--panel3);box-shadow:none;border-radius:20px 20px 6px 20px}
+  .pane.sans.wrap .ln.uprompt.up-first.up-last .upg,
+  .pane.sans.wrap .paneecho .echoln .upg{display:none}
+  /* Claude's own queued rows: a ❯ line without the sent highlight. An outline,
+     not a fill: queued, not yet sent. */
+  .pane.sans.wrap .ln.uprompt.up-first.up-last:not(:has(.upg)){background:none;
+    box-shadow:inset 0 0 0 1.5px var(--line2);color:var(--dim)}
+  .pane.sans.wrap .ln.uprompt.up-first.up-last:not(:has(.upg)) .c-sel{color:var(--dim)}
+  /* the send echo is the message on its way: faded until the real row lands,
+     and spaced so several quick sends stay separate bubbles */
+  .paneecho .echoln{opacity:.62}
   .pane .upg{color:var(--accent-hi);font-weight:700}
   /* capped at 40% of the width: a terminal row padded with a long run of
      spaces (a right-aligned "idle" in an agent list) has an indent wider than
@@ -573,16 +639,16 @@
   /* Claude's live checklist (TaskCreate/TodoWrite), lifted out of the pane:
      one row "2/4  Step in progress" over a thin bar; tap for every step. */
   .lstrip{flex:none;position:relative;z-index:2;background:var(--bg);
-    padding:2px 16px 9px;display:flex;flex-direction:column;cursor:pointer}
+    padding:2px 16px 12px;display:flex;flex-direction:column;cursor:pointer}
   .lstrip[hidden]{display:none}
   .lstrip .bga-prow{min-height:22px;font-size:13px}
   .lstrip .bga-prow b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
     font-weight:500;color:var(--fg2)}
   .lstrip .bga-pmeta{flex:none}
   /* progress is the strip's bottom edge: a hairline, not a bar of its own */
-  .lstrip .bga-bar{position:absolute;left:0;right:0;bottom:0;height:2px;border-radius:0;
+  .lstrip .bga-bar{position:absolute;left:16px;right:16px;bottom:2px;height:3px;border-radius:2px;
     background:var(--line)}
-  .lstrip .bga-bar i{border-radius:0}
+  .lstrip .bga-bar i{border-radius:2px}
   .lstrip .bga-check-list{margin-top:8px;max-height:40vh;overflow-y:auto}
   .lstrip .ls-foot{margin-top:8px;font:11px var(--mono);color:var(--dim);
     font-variant-numeric:tabular-nums}
@@ -1774,6 +1840,9 @@
   .u-acct{padding:14px}
   .u-acct .sys-btn{margin-top:16px}
   .u-trio{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+  /* the front page's spend: one figure per row, shaped like the limits above */
+  .u-rows{display:flex;flex-direction:column;gap:12px}
+  .u-rows + .u-bars{margin-top:16px}
   .u-trio em{display:block;font:500 12px var(--ui);color:var(--dim)}
   .u-trio b{display:block;margin:3px 0 1px;font:600 18px var(--ui);font-variant-numeric:tabular-nums}
   .u-trio small{font:12px var(--ui);color:var(--dim)}
@@ -1857,19 +1926,30 @@
   <header>
     <div class="brand" id="brand"><span class="logo"><svg viewBox="0 0 24 24" aria-hidden="true"><rect class="body" x="2.5" y="6.5" width="19" height="14" rx="4.5"/><rect class="body" x="5" y="2" width="2.6" height="5" rx="1.3"/><rect class="body" x="16.4" y="2" width="2.6" height="5" rx="1.3"/><rect class="eye" x="7.4" y="11" width="3.6" height="5" rx="1.4"/><rect class="eye" x="13" y="11" width="3.6" height="5" rx="1.4"/></svg></span>
       <span class="wm">The Yard</span></div>
-    <button class="hico reap" id="reap" onclick="askReap()" hidden
-            aria-label="end old sessions" title="end sessions over 3h old">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-      <span id="reapn">0</span>
-    </button>
-    <button class="hico bell" id="bell" onclick="toggleNotify()" aria-label="notifications" title="notifications">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/><path class="off" d="M3 3l18 18"/></svg>
-    </button>
-    <button class="hico vtog" id="vtog" onclick="toggleYardView()" aria-pressed="false"
-            aria-label="list view" title="list view">
-      <svg class="i-list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/></svg>
-      <svg class="i-yard" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
-    </button>
+    <div class="hmenu" id="yardmenu">
+      <button class="hico hmore" onclick="toggleHMenu(this)" aria-label="more" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/></svg></button>
+      <div class="hpop" role="menu">
+        <button class="hico" id="ideasfab" role="menuitem" onclick="openIdeasSheet()" title="ideas" style="display:none">
+          <span class="material-symbols-rounded" aria-hidden="true">lightbulb</span>
+          <span class="ml">Ideas</span>
+          <span class="mval fabbadge" id="ideasbadge" style="display:none">0</span>
+        </button>
+        <button class="hico vtog" id="vtog" role="menuitem" onclick="toggleYardView()" aria-pressed="false"
+                aria-label="list view" title="list view">
+          <svg class="i-list" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/></svg>
+          <svg class="i-yard" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+          <span class="ml l-list">List view</span><span class="ml l-yard">Yard view</span>
+        </button>
+        <button class="hico bell" id="bell" role="menuitem" onclick="toggleNotify()" aria-label="notifications" title="notifications">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/><path class="off" d="M3 3l18 18"/></svg><span class="ml">Notifications</span><span class="mstate"></span>
+        </button>
+        <button class="hico reap" id="reap" role="menuitem" onclick="askReap()" hidden
+                aria-label="end old sessions" title="end sessions over 3h old">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+          <span class="ml">End old chats</span><span class="mval" id="reapn">0</span>
+        </button>
+      </div>
+    </div>
   </header>
   <div id="orch"></div>
   <div id="yard">
@@ -1878,10 +1958,6 @@
     <div class="trash" id="trash" aria-hidden="true">✕</div>
     <div class="trash pindrop" id="pindrop" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/><path class="slash" d="M3 3l18 18"/></svg></div>
     <button class="fab" id="fab" onclick="spawnSession()" title="new session"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg><span class="fab-l">New chat</span></button>
-    <button class="fab fab2" id="ideasfab" onclick="openIdeasSheet()" title="ideas" style="display:none">
-      <span class="material-symbols-rounded" aria-hidden="true">lightbulb</span>
-      <span class="fabbadge" id="ideasbadge" style="display:none">0</span>
-    </button>
   </div>
   <div class="tabbar">
     <button class="cur" onclick="showFleet()" aria-label="yard"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9.5 12 3l9 6.5"/><path d="M5 10.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-9.5"/><path d="M9.5 21v-6h5v6"/></svg></button>
@@ -1993,7 +2069,10 @@
       <div class="smrow"><div class="meta" id="sm"></div><span class="hstat" id="hstat" hidden aria-live="off"></span></div>
     </div>
     <div class="hdracts">
-    <button class="hdrbtn bgabtn" id="bgabtn" hidden onclick="openBgAgents()" aria-label="background agents"><span class="n"></span></button>
+    <div class="hmenu" id="chatmenu">
+    <button class="hdrbtn ico hmore" onclick="toggleHMenu(this)" aria-label="more" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/></svg></button>
+    <div class="hpop" role="menu">
+    <button class="hdrbtn bgabtn" id="bgabtn" hidden onclick="openBgAgents()" aria-label="background agents"><span class="ml">Background agents</span><span class="mval n"></span></button>
     <button class="hdrbtn ico" id="tlbtn" hidden onclick="toggleTimeline()"
             aria-label="timeline" aria-pressed="false">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -2002,7 +2081,7 @@
         <line x1="6" y1="7" x2="6" y2="10"/><line x1="6" y1="14" x2="6" y2="17"/>
         <line x1="11" y1="5" x2="20" y2="5"/><line x1="11" y1="12" x2="18" y2="12"/>
         <line x1="11" y1="19" x2="16" y2="19"/>
-      </svg>
+      </svg><span class="ml">Timeline</span>
     </button>
     <button class="hdrbtn ico" id="briefbtn" onclick="toggleBrief()"
             aria-label="summary" aria-expanded="false">
@@ -2010,15 +2089,14 @@
         stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/>
         <circle cx="12" cy="12" r="3"/>
-      </svg>
+      </svg><span class="ml">Summary</span>
     </button>
     <button class="hdrbtn ico" id="ctrlbtn" onclick="toggleChips()"
             aria-label="controls" aria-expanded="false">
-      <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-        <circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/>
-        <circle cx="19" cy="12" r="1.9"/>
-      </svg>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="8" x2="20" y2="8"/><circle cx="9" cy="8" r="2.4" fill="var(--panel)"/><line x1="4" y1="16" x2="20" y2="16"/><circle cx="15" cy="16" r="2.4" fill="var(--panel)"/></svg><span class="ml">Controls</span>
     </button>
+    </div>
+    </div>
     </div>
   </header>
   <div class="lstrip" id="lstrip" hidden role="button" aria-expanded="false"
@@ -4414,6 +4492,19 @@ function paintReap(rows){
 }
 
 function askReap(){ buzz(24); openSheet('reap'); }
+
+/* Header ⋯ menus. Any tap outside the ⋯ closes them, and a tap on a row runs
+   that row's own onclick first (the event path is fixed before we hide it). */
+function closeHMenus(){
+  document.querySelectorAll('.hmenu.open').forEach(m => {
+    m.classList.remove('open'); m.querySelector('.hmore').setAttribute('aria-expanded', 'false'); });
+}
+function toggleHMenu(btn){
+  const m = btn.parentElement, open = !m.classList.contains('open');
+  closeHMenus();
+  if (open){ m.classList.add('open'); btn.setAttribute('aria-expanded', 'true'); }
+}
+document.addEventListener('click', e => { if (!e.target.closest('.hmore')) closeHMenus(); }, true);
 
 async function reapStale(){
   closeSheet();
@@ -10513,9 +10604,8 @@ const USAGE_VIEWS = {
     return uTitle('Limits', acct ? esc([acctName(acct), acct.plan].filter(Boolean).join(' · ')) : '')
       + `<button class="s-block u-tap" onclick="openUsage('limits')">${usageWindows(acct).map(w => usageWindow(w)).join('')}${otherAccounts()}</button>`
       + uTitle('Spend')
-      + `<button class="s-block u-tap" onclick="openUsage('spend')"><span class="u-trio">${cells.map(([k, v]) =>
-          `<span><em>${k}</em><b>${v ? hasCost ? usd0(v.cost) : toks(v.tokens) : '—'}</b><small>${
-            v ? hasCost ? toks(v.tokens) + ' tokens' : 'tokens' : ''}</small></span>`).join('')}</span>
+      + `<button class="s-block u-tap" onclick="openUsage('spend')"><span class="u-rows">${cells.map(([k, v]) =>
+          `<span class="u-top"><span>${k}</span><b>${v ? hasCost ? usd0(v.cost) : toks(v.tokens) : '—'}</b></span>`).join('')}</span>
         ${daily.length ? usageBars(daily, hasCost ? 'cost' : 'tokens', daily.length - 1) : ''}${wk && wk.text ? `<span class="u-sub u-line"><span>Last 7 full days ${
           hasCost ? usd0(wk.now) : toks(wk.now)}</span><span>${wk.text}</span></span>` : ''}</button>`
       + (split && split.projects.length ? uTitle('Where it went', `last ${daily.length} days`)
