@@ -1331,13 +1331,15 @@
   .yl-top .yl-name{flex:0 1 auto}
   .yl-top .yl-when{margin-left:auto}
   /* deliverable: a 26px tile at the end of line two, right under the time */
-  .yl-mid .yl-deliv{width:28px;height:24px;margin:-3px 0 -3px 0;align-self:center;
-    border-radius:8px;background:var(--panel2);color:var(--fg2)}
-  .yl-mid .yl-deliv:active{background:var(--panel3);color:var(--fg)}
-  .yl-mid .yl-deliv .material-symbols-rounded{font-size:16px}
-  .yl-mid .yl-deliv:has(.yl-deliv-thumb){background:none}
-  .yl-mid .yl-deliv-thumb{width:24px;height:24px;border-radius:7px}
-  #orch .yl-mid .yl-deliv{background:var(--panel2)}
+  /* deliverable: a bare icon at the end of line two, right edge on the time's */
+  .yl-mid .yl-deliv{width:auto;min-width:18px;height:20px;margin:-2px 0 -2px 8px;align-self:center;
+    justify-content:flex-end;background:none;color:var(--dim)}
+  .yl-mid .yl-deliv:active{color:var(--fg)}
+  .yl-mid .yl-deliv .material-symbols-rounded{font-size:18px}
+  .yl-mid .yl-deliv-thumb{width:20px;height:20px;border-radius:5px}
+  /* background work (spinner + "2 shells") on line one, just left of the time */
+  .yl-top .yl-bg.on{margin-left:auto}
+  .yl-top .yl-bg.on + .yl-when{margin-left:8px}
   /* quick kill: a small ✕ under the time, only on a chat with nothing still
      running behind it. Same 32px hit circle trick as the deliverable icon. */
   .yl-x{flex:none;display:none;align-items:center;justify-content:flex-end;
@@ -3225,10 +3227,10 @@ function newRow(uuid){
   n.innerHTML = '<span class="av yl-av"><b></b></span>'
     + '<div class="yl-top"><i class="yl-dot"></i><span class="yl-name"></span>'
     + `<span class="yl-pin" role="button" tabindex="0">${PIN_SVG}</span>`
-    + '<span class="yl-when"></span></div>'
+    + '<span class="yl-bg"></span><span class="yl-when"></span></div>'
     + '<div class="yl-mid"><div class="yl-line"><div class="yl-need"></div><div class="yl-act"></div>'
-    + '<div class="yl-sum"></div></div><span class="yl-bg"></span>'
-    // what the chat made: a small tile under the time, so line one stays name + time
+    + '<div class="yl-sum"></div></div>'
+    // what the chat made: a bare icon under the time; background work sits left of the time
     + '<span class="yl-deliv" role="button" tabindex="0">'
     + '<span class="material-symbols-rounded" aria-hidden="true"></span></span>'
     + '<span class="yl-x" role="button" tabindex="0" aria-label="end session">✕</span></div>';
