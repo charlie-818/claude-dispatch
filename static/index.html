@@ -10240,6 +10240,12 @@ function screenOn(id){
   tb.classList.remove('ti-snap'); tb.style.removeProperty('--ti');
 }
 
+/* A light tick when the nav bar moves you to another page (not on the tab you're on). */
+document.addEventListener('click', e => {
+  const b = e.target.closest('.tabbar button');
+  if (b && !b.classList.contains('cur')) buzz(10);
+}, true);
+
 /* Usage provider swipes are scoped to the usage content only. */
 (function usageSwipe(){
   const screen = document.getElementById('s-usage');
