@@ -4537,7 +4537,7 @@ function attachDrag(c){
   const place = (x, y) => {
     const r = document.getElementById('yard').getBoundingClientRect();
     c.x = x - r.left - 40; c.y = y - r.top - 62;
-    el.style.transform = `translate(${c.x.toFixed(1)}px,${c.y.toFixed(1)}px)`;
+    el.style.transform = c._tf = `translate(${c.x.toFixed(1)}px,${c.y.toFixed(1)}px)`;
   };
 
   // a press-and-hold is a gesture here, not a text selection or a long-press menu
@@ -4762,8 +4762,17 @@ function resolveCollisions(W, H){
 }
 
 let lastT = 0;
+const YARD = document.getElementById('yard'), S_FLEET = document.getElementById('s-fleet'),
+      S_USAGE = document.getElementById('s-usage');
 function tick(t){
-  const yard = document.getElementById('yard');
+  const yard = YARD;
+  // Off the yard (another tab, a chat, or the list view) nothing here is seen:
+  // keep only the Usage clock, at 2 Hz, instead of a full frame 60 times a second.
+  if (!S_FLEET.classList.contains('on') || yard.classList.contains('listing')){
+    if (S_USAGE.classList.contains('on')){ paintUsageAge(); tickUsageTimers(); }
+    setTimeout(() => requestAnimationFrame(tick), 500);
+    return;
+  }
   const W = yard.clientWidth, H = yard.clientHeight;
   const dt = Math.min(50, t - lastT) / 16.7; lastT = t;
   const now = t / 1000;
@@ -4890,7 +4899,7 @@ function tick(t){
 
   // Usage screen's freshness label rides this same loop, so it ticks off the
   // client clock every frame just like the working timers above.
-  if (document.getElementById('s-usage').classList.contains('on')){
+  if (S_USAGE.classList.contains('on')){
     paintUsageAge();
     tickUsageTimers();
   }
@@ -4899,7 +4908,8 @@ function tick(t){
   if (liveView) resolveCollisions(W, H);
   CRITTERS.forEach(c => {
     if (c.x == null || c.drag) return;
-    c.el.style.transform = `translate(${c.x.toFixed(1)}px,${c.y.toFixed(1)}px)`;
+    const tf = `translate(${c.x.toFixed(1)}px,${c.y.toFixed(1)}px)`;
+    if (tf !== c._tf){ c.el.style.transform = tf; c._tf = tf; }   // a standing clawd costs nothing
   });
 
   requestAnimationFrame(tick);
@@ -9293,10 +9303,9 @@ function echoRepin(){
 // The pane's font is fitted to the terminal's columns (fitFont/shrinkToFit) or
 // 13px in wrap mode; the echo has to track it or it reads as a different line.
 function syncEchoFont(){
-  const p = document.getElementById('pane'), box = ECHO;
-  if (!p || !box) return;
-  const fs = getComputedStyle(p).fontSize;
-  if (box.style.fontSize !== fs) box.style.fontSize = fs;
+  // The echo lives inside the pane with font-size:inherit, so it already tracks
+  // the fitted size; reading getComputedStyle here forced a style pass per paint.
+  if (ECHO && ECHO.style.fontSize) ECHO.style.fontSize = '';
 }
 // An echo belongs to the chat it was sent from: switching panes hides it (it
 // keeps its 30s backstop), and coming back shows it again if still pending.

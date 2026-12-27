@@ -10036,6 +10036,7 @@ _WS_FLEET = set()   # live /ws/fleet sockets, for the load page's "watchers" cou
 _FLEET_SENT = {}          # ws -> blob last sent to it (None until its first frame)
 _FLEET_SINCE = {}         # ws -> (peer, connect time) until its first frame lands
 _fleet_last = {"blob": None, "msg": None, "at": 0.0}
+_FLEET_VOLATILE = frozenset(("dur_ms", "mtime", "age"))
 _fleet_pump_task = None
 
 
@@ -10065,7 +10066,13 @@ async def _fleet_pump():
         took = time.time() - t0
         if took > 2:
             print(f"  [ws/fleet] slow build_fleet: {took:.2f}s", flush=True)
-        blob = json.dumps([rows, limits, pending, signing.waiting()], sort_keys=True)
+        # Each chat's statusline clocks (dur_ms, mtime, age) move every second,
+        # idle or not, so comparing whole rows re-sent the full fleet (tens of
+        # KB) every tick to a phone that shows none of them. Compare without
+        # them, and still refresh every 30s so those fields never go far stale.
+        sig = [{k: v for k, v in r.items() if k not in _FLEET_VOLATILE} for r in rows]
+        blob = (json.dumps([sig, limits, pending, signing.waiting()], sort_keys=True)
+                + "|%d" % (time.time() // 30))
         if blob != _fleet_last["blob"]:
             _fleet_last["blob"] = blob
             _fleet_last["msg"] = json.dumps({"sessions": rows, "limits": limits,
