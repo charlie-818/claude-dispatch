@@ -10627,6 +10627,33 @@ async def agent_tier_set(request):
     return web.json_response({"queued": True}, status=202)
 
 
+async def agent_cloud(request):
+    """POST /api/agent/cloud: a chat hands its own task to a cloud chat.
+
+    It never agrees to upload a repo. Only the owner can, from the phone.
+    """
+    got, err = await _local_agent(request)
+    if err:
+        return err
+    uuid, b = got
+    dir_ = str(b.get("dir") or "")
+    if not os.path.isabs(dir_) or not os.path.isdir(dir_):
+        return web.json_response({"error": "not a directory"}, status=400)
+    try:
+        task = cloud.clean_text(b.get("task"))
+        why = await asyncio.to_thread(cloud.handoff_block, dir_)
+        if why:
+            raise cloud.CloudError(why)
+        auth.audit(request, "agent.cloud", {"uuid": uuid, "dir": dir_, "task": task[:120]})
+        # Shielded: if the caller hangs up, the chat it started still gets listed.
+        chat = await asyncio.shield(cloud.create(_claude_bin(), dir_, task + cloud.HANDOFF))
+    except cloud.CloudError as e:
+        return web.json_response(
+            {"error": str(e), "unsure": isinstance(e, cloud.Unsure)}, status=409)
+    print(f"  [cloud] {uuid} handed off to {chat['id']}", flush=True)
+    return web.json_response({"id": chat["id"], "title": chat["title"], "url": cloud.url(chat["id"])})
+
+
 async def agent_tier_get(request):
     """GET /api/agent/tier — current model/effort for the caller's own pane.
 
@@ -12074,6 +12101,7 @@ async def main(connection):
     app.router.add_post("/agent/list", agent_list)
     app.router.add_post("/api/agent/tier", agent_tier_set)
     app.router.add_get("/api/agent/tier", agent_tier_get)
+    app.router.add_post("/api/agent/cloud", agent_cloud)
     # passkey enrolment and unlock — the only endpoints a locked session may use
     app.router.add_get("/manifest.webmanifest", manifest)
     app.router.add_get("/icons/{name}", icon)

@@ -132,3 +132,92 @@ def test_only_true_counts_as_a_yes(world, monkeypatch):
         r = asyncio.run(handler({"_body": {"dir": str(repo), "task": "x", "upload": v}}))
         assert r.status == 409 and json.loads(r.text)["needs_upload"] is True
     assert seen == [False, False, False, True]
+
+
+class AgentRequest:
+    headers, remote = {}, "127.0.0.1"
+
+    def __init__(self, body):
+        self.body = body
+
+    async def json(self):
+        return self.body
+
+
+@pytest.fixture
+def pushed(world, monkeypatch, tmp_path):
+    """The repo with everything on its remote, and a pane allowed to hand it over."""
+    fake, repo, calls = world
+    bare = tmp_path / "github.com" / "r.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(bare)], check=True)
+    # reads as GitHub, resolves to the local bare repo
+    subprocess.run(["git", "-C", str(repo), "remote", "add", "origin", "https://github.com/o/r.git"], check=True)
+    real = cloud._git
+
+    def git(dir_, *args):
+        if args[:1] == ("remote",):
+            return real(dir_, *args)
+        return real(dir_, "-c", f"url.file://{bare}.insteadOf=https://github.com/o/r.git", *args)
+
+    monkeypatch.setattr(cloud, "_git", git)
+    git(str(repo), "push", "-q", "origin", "main")
+    monkeypatch.setattr(srv, "PANE_TOKENS", {"tok": "PANE"})
+    monkeypatch.setattr(srv, "_claude_bin", lambda: fake)
+    monkeypatch.setattr(srv.auth, "audit", lambda *a, **k: None)
+
+    async def sessions():
+        return {"PANE": object()}
+
+    monkeypatch.setattr(srv, "all_sessions", sessions)
+
+    def hand(token="tok"):
+        r = asyncio.run(srv.agent_cloud(AgentRequest(
+            {"token": token, "dir": str(repo), "task": "fix it", "upload": True})))
+        return r.status, json.loads(r.text)
+
+    return repo, calls, hand
+
+
+def test_handoff_starts_and_stops_at_a_pr(pushed):
+    _repo, calls, hand = pushed
+    status, d = hand()
+    assert status == 200 and d["url"].endswith(SID)
+    assert calls()[0][0].startswith("--cloud=fix it") and "Never merge, deploy" in calls()[0][0]
+
+
+def test_handoff_never_uploads(pushed):
+    repo, _calls, hand = pushed
+    (repo / "ASK").touch()
+    status, d = hand()                     # its body asked for upload: true
+    assert status == 409 and not d["unsure"]
+    assert not (repo / "UPLOADED").exists()
+
+
+def test_handoff_refuses_work_github_does_not_have(pushed):
+    repo, calls, hand = pushed
+    g = ["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    subprocess.run([*g, "commit", "-q", "--allow-empty", "-m", "y"], check=True)
+    assert "1 unpushed" in hand()[1]["error"]
+    subprocess.run([*g, "checkout", "-q", "-b", "mine"], check=True)
+    assert "not on GitHub" in hand()[1]["error"]
+    subprocess.run([*g, "checkout", "-q", "--detach"], check=True)
+    assert "not on a branch" in hand()[1]["error"]
+    subprocess.run([*g, "remote", "set-url", "origin", "https://example.com/r.git"], check=True)
+    subprocess.run([*g, "checkout", "-q", "main"], check=True)
+    assert "not on GitHub" in hand()[1]["error"]
+    assert calls() == []
+
+
+def test_handoff_needs_a_pane_token(pushed):
+    _repo, calls, hand = pushed
+    assert hand("nope")[0] in (401, 403) and calls() == []
+
+
+def test_a_timeout_is_reported_as_unsure(pushed, monkeypatch):
+    _repo, _calls, hand = pushed
+
+    async def create(*_a, **_k):
+        raise cloud.Unsure("look first")
+
+    monkeypatch.setattr(cloud, "create", create)
+    assert hand()[1]["unsure"] is True

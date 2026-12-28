@@ -41,6 +41,10 @@ class CloudError(Exception):
     """Something the owner should read."""
 
 
+class Unsure(CloudError):
+    """It may have started: nobody should do the task again without looking."""
+
+
 class NeedsUpload(CloudError):
     """The repo can't start from GitHub, and nobody has agreed to upload it."""
 
@@ -164,7 +168,7 @@ async def _run_create(binary, dir_, task, upload):
                         raise CloudError("could not answer the upload question, start this one on the Mac")
                     os.write(master, b"\r")
             await asyncio.sleep(0.15)
-        raise CloudError("Claude Code didn't finish starting the chat, try it once on the Mac")
+        raise Unsure("Claude Code didn't finish starting the chat, look in Claude before trying again")
     finally:
         # Let a finished create exit by itself, reading as it goes. On macOS a process
         # can't exit while its terminal holds unread output, not even when killed, so
@@ -188,6 +192,39 @@ async def _run_create(binary, dir_, task, upload):
                 await asyncio.wait_for(proc.wait(), 5)
             except TimeoutError:
                 print(f"  [cloud] claude {proc.pid} did not exit", flush=True)
+
+
+# Added to a task a chat hands over by itself, where the owner didn't write the words.
+HANDOFF = """
+
+You are running in the cloud, handed this task by a chat on the owner's Mac. Work on a
+new branch and finish with a pull request that says what you tested and what you could
+not. Never merge, deploy, or push to the default branch. You have no keys or live
+systems: if the task turns out to need them, stop and say so."""
+
+
+def handoff_block(dir_):
+    """Why this checkout can't be handed to the cloud, or None.
+
+    A cloud chat clones the current branch from GitHub, so anything not pushed would
+    silently be missing from it.
+    """
+    try:
+        branch = _git(dir_, "branch", "--show-current")
+        if not branch:
+            return "this checkout is not on a branch"
+        remote = _git(dir_, "remote", "get-url", "origin")
+        if not re.search(r"(?:@|//|\.)github\.com[:/]", remote):
+            return "this repo is not on GitHub"
+        if not _git(dir_, "ls-remote", "--heads", "origin", f"refs/heads/{branch}"):
+            return f"branch {branch} is not on GitHub"
+        _git(dir_, "fetch", "-q", "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}")
+        ahead = _git(dir_, "rev-list", "--count", f"refs/remotes/origin/{branch}..HEAD")
+        if ahead != "0":
+            return f"branch {branch} has {ahead} unpushed commit(s)"
+    except (CloudError, OSError, subprocess.SubprocessError) as e:
+        return f"could not check the repo: {e}"
+    return None
 
 
 async def create(binary, dir_, task, upload=False):
