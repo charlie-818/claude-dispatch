@@ -5031,6 +5031,25 @@ requestAnimationFrame(tick);
    you cause by switching apps is over the moment you switch back, so the first
    retries have to be quick — the old flat 2s (paid AFTER a /auth/whoami round
    trip) is most of why coming back meant watching "reconnecting". */
+/* A socket still CONNECTING after a few seconds is a dead dial, not a slow one.
+   On wake the phone's Tailscale tunnel needs a moment to come back; the first
+   SYN goes nowhere and TCP's own retry backoff (1s, 3s, 7s, 15s…) then holds the
+   handshake for half a minute or more, while every recovery path skips a socket
+   that is "connecting". Abandon it and dial a fresh one; the wait grows on
+   repeats so a genuinely slow link still gets through. */
+let fleetSlowDials = 0, paneSlowDials = 0;
+const dialWait = n => Math.min(3500 * Math.pow(2, n), 14000);
+function dialWatch(ws, ch, redial){
+  const wait = dialWait(ch === 'fleet' ? fleetSlowDials : paneSlowDials);
+  setTimeout(() => {
+    if (ws.readyState !== 0) return;                  // opened, or already gone
+    if (ch === 'fleet' ? fleetWS !== ws : paneWS !== ws) return;
+    if (ch === 'fleet') fleetSlowDials++; else paneSlowDials++;
+    connLost(ch, 'dial-timeout');
+    redial();
+  }, wait);
+}
+
 function scheduleFleet(){
   clearTimeout(fleetT);
   fleetT = setTimeout(connectFleet, Math.min(300 * Math.pow(2, Math.max(0, tries - 1)), 5000));
@@ -5049,8 +5068,9 @@ function connectFleet(){
   try { ws = new WebSocket(url); }
   catch(e){ status('WebSocket ctor failed: ' + e.message); return; }
   fleetWS = ws;
+  dialWatch(ws, 'fleet', () => { tries = 0; connectFleet(); });
   let opened = false;
-  ws.onopen  = () => { opened = true; tries = 0; lastContact = Date.now();
+  ws.onopen  = () => { opened = true; tries = 0; fleetSlowDials = 0; lastContact = Date.now();
                        unlockUI(); document.getElementById('brand').classList.add('live');
                        loadDevices(); status('connected, waiting for data…');
                        connTouch('fleet'); connMaybeBack(); connFlush(); connPaint(); };
@@ -5128,7 +5148,8 @@ function connectPane(uuid){
   clearTimeout(paneReconnectT);
   if (paneWS) { try { paneWS.onclose = null; paneWS.close(); } catch(e){} }
   paneWS = new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}/ws/pane/${uuid}${Q}`);
-  paneWS.onopen = () => { paneTries = 0; connTouch('pane'); connMaybeBack(); connPaint(); };
+  dialWatch(paneWS, 'pane', () => { if (paneWantUuid === uuid) connectPane(uuid); });
+  paneWS.onopen = () => { paneTries = 0; paneSlowDials = 0; connTouch('pane'); connMaybeBack(); connPaint(); };
   paneWS.onmessage = e => {
     let d;
     try { d = JSON.parse(e.data); } catch(err){ return; }
@@ -6815,9 +6836,12 @@ function onResume(){
   const gap = hiddenAt ? Date.now() - hiddenAt : 0;
   hiddenAt = 0;
   if (gap > RESUME_GAP){
-    tries = 0;
+    tries = 0; fleetSlowDials = 0; paneSlowDials = 0;
     connectFleet();
     if (paneWantUuid) connectPane(paneWantUuid);
+    // Track the wake as an outage: a slow one (2s+) lands in conn.log, and the
+    // /api/ping probe it starts redials the moment the server answers.
+    if (started) connLost('fleet', 'resume');
     return;
   }
   ensureFleetLive(); ensurePaneLive();
