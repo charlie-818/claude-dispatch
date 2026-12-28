@@ -474,8 +474,33 @@ _LIVE_HEAD_RE = re.compile(r"^\s*[·✢✳✶✻✽*]\s+(\S.*?)…\s*\((.*)$")
 _LIVE_TASK_RE = re.compile(r"^\s*(?:⎿\s*)?([◼◻☐☑✔✓■□◾◽])\s+(\S.*?)\s*$")
 # "0/3 tasks done · 2 in progress" — a summary row some builds put above the list
 _LIVE_SUM_RE = re.compile(r"^\s*(?:⎿\s*)?(\d+)/(\d+)\s+tasks?\s+done\b")
+# "… +3 pending", or newer builds' "… +6 tasks (done)" / "+3 tasks (2 done, 1 open)"
 _LIVE_MORE_RE = re.compile(
-    r"^\s*(?:⎿\s*)?…\s*\+(\d+)\s+(pending|completed|in progress|more)\b", re.I)
+    r"^\s*(?:⎿\s*)?…\s*\+(\d+)\s+(?:tasks?\s*\(([^)]*)\)"
+    r"|(pending|completed|in progress|more|tasks?)\b)", re.I)
+
+
+def _more_kind(w):
+    w = w.lower()
+    return ("completed" if "done" in w or "complet" in w
+            else "in_progress" if "progress" in w else "pending")
+
+
+def _add_more(hidden, mm):
+    """Count a "… +N …" row's hidden tasks into `hidden` by state."""
+    left = int(mm.group(1))
+    if mm.group(2) is None:
+        hidden[_more_kind(mm.group(3))] += left
+        return
+    for p in (x.strip() for x in mm.group(2).split(",")):
+        if not p:
+            continue
+        m = re.match(r"(\d+)\s+(.*)$", p)
+        c = min(int(m.group(1)), left) if m else left
+        hidden[_more_kind(m.group(2) if m else p)] += c
+        left -= c
+    if left > 0:
+        hidden["pending"] += left
 _LIVE_MARK = {"◼": "in_progress", "■": "in_progress", "◾": "in_progress",
               "◻": "pending", "□": "pending", "◽": "pending", "☐": "pending",
               "✔": "completed", "✓": "completed", "☑": "completed"}
@@ -556,8 +581,7 @@ def parse_claude_live(text):
             continue
         mm = _LIVE_MORE_RE.match(l)
         if mm:
-            k = mm.group(2).lower().replace(" ", "_")
-            hidden["pending" if k == "more" else k] += int(mm.group(1))
+            _add_more(hidden, mm)
             continue
         # a long task wraps onto rows indented past its mark
         if tasks and mark_col is not None and len(l) - len(l.lstrip()) > mark_col:

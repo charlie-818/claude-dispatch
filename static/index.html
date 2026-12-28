@@ -5704,7 +5704,18 @@ function turnTokens(rows){
    Rows after the spinner at index i → {n (rows used), tasks, hidden}. */
 const LTASK = /^\s*(?:⎿\s*)?([◼◻☐☑✔✓■□◾◽])\s+(\S.*?)\s*$/;
 const LSUM = /^\s*(?:⎿\s*)?(\d+)\/(\d+)\s+tasks?\s+done\b/;   // "0/3 tasks done · 2 in progress"
-const LMORE = /^\s*(?:⎿\s*)?…\s*\+(\d+)\s+(pending|completed|in progress|more)\b/i;
+// "… +3 pending", or newer builds' "… +6 tasks (done)" / "+3 tasks (2 done, 1 open)"
+const LMORE = /^\s*(?:⎿\s*)?…\s*\+(\d+)\s+(?:tasks?\s*\(([^)]*)\)|(pending|completed|in progress|more|tasks?)\b)/i;
+const moreKind = w => /done|complet/i.test(w) ? 'completed' : /progress/i.test(w) ? 'in_progress' : 'pending';
+function addMore(hidden, mm){
+  let left = +mm[1];
+  if (mm[2] == null){ hidden[moreKind(mm[3])] += left; return; }
+  for (const p of mm[2].split(',').map(x => x.trim()).filter(Boolean)){
+    const m = p.match(/^(\d+)\s+(.*)$/), c = m ? Math.min(+m[1], left) : left;
+    hidden[moreKind(m ? m[2] : p)] += c; left -= c;
+  }
+  if (left > 0) hidden.pending += left;
+}
 const LMARK = {'◼':'in_progress','■':'in_progress','◾':'in_progress','◻':'pending',
   '□':'pending','◽':'pending','☐':'pending','✔':'completed','✓':'completed','☑':'completed'};
 function liveTasks(lines, i){
@@ -5730,7 +5741,7 @@ function collectTasks(lines, j){
     const m = l.match(LTASK);
     if (m && LMARK[m[1]]){ tasks.push({s: m[2], st: LMARK[m[1]]}); col = l.indexOf(m[1]); continue; }
     const mm = l.match(LMORE);
-    if (mm){ const k = mm[2].toLowerCase().replace(' ', '_'); hidden[k === 'more' ? 'pending' : k] += +mm[1]; continue; }
+    if (mm){ addMore(hidden, mm); continue; }
     if (tasks.length && col >= 0 && l.length - l.trimStart().length > col){
       tasks[tasks.length - 1].s += ' ' + l.trim(); continue;
     }

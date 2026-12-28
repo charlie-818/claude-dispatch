@@ -80,3 +80,24 @@ def test_hook_status_first_and_summary_row():
     assert [t["st"] for t in lv["tasks"]] == ["in_progress", "pending", "in_progress"]
     assert (lv["done"], lv["total"]) == (0, 3)
     assert lv["step"] == "bank-p3: stop duplicate watcher reads"
+
+
+def test_tasks_more_row_with_state_in_parens():
+    screen = (
+        "✻ Signing batch… (2m 3s · ↓ 1.2k tokens)\n"
+        "  ⎿ \xa010/11 tasks done · 1 in progress\n"
+        "     ◼ Batch 1 executed; #113 blocked\n"
+        "     ✔ Rebase stage-2 kit\n"
+        "     ✔ Rebase watcher stage-2 rules\n"
+        "     ✔ Independent review of both\n"
+        "     ✔ Batch 1 create Sign card\n"
+        "     … +6 tasks (done)\n"
+        "──────────────────────────────────────────\n"
+        "❯\n"
+    )
+    lv = srv.parse_claude_live(screen)
+    assert len(lv["tasks"]) == 5
+    assert (lv["done"], lv["total"]) == (10, 11)
+    mixed = screen.replace("+6 tasks (done)", "+6 tasks (4 done, 2 open)")
+    lv = srv.parse_claude_live(mixed)
+    assert (lv["done"], lv["total"]) == (10, 11)
