@@ -9270,8 +9270,10 @@ function clearSuggest(){ liveSuggest = null; suggestRaw = ''; suggestH = 0; }
 let recentSends = [];
 const SEND_SETTLE_MS = 2500;
 const sendKey = t => (t || '').replace(/\s+/g, '').toLowerCase();
+// Not s.ghost: Claude Code now draws typed text after the same ❯\xa0 as a
+// suggestion, so the server flags our own half-typed send as a ghost.
 function isOwnSend(s){
-  if (!s || s.ghost || !s.text) return false;
+  if (!s || !s.text) return false;
   const now = Date.now(), uuid = current && current.uuid;
   recentSends = recentSends.filter(r => r.until > now);
   const mine = recentSends.filter(r => r.uuid === uuid);
