@@ -56,11 +56,15 @@ def test_codex_rate_limits_maps_windows():
     out = srv._codex_rate_limits(rl)
     assert out["five_hour"]["used_percentage"] == 87.0
     assert out["seven_day"]["used_percentage"] == 14.0
+    # 0203218: closed windows are kept (fleet_limits shows them as 0% rolled over)
+    past = time.time() - 10
     expired = {
-        "primary": {"used_percent": 99, "resets_at": time.time() - 10},
+        "primary": {"used_percent": 99, "resets_at": past},
         "secondary": None,
     }
-    assert srv._codex_rate_limits(expired) == {}
+    assert srv._codex_rate_limits(expired) == {
+        "five_hour": {"used_percentage": 99, "resets_at": past}}
+    assert srv._codex_rate_limits({"primary": None, "secondary": None}) == {}
     monthly = {
         "primary": {"used_percent": 22.0, "window_minutes": 43200, "resets_at": future},
         "secondary": None,
@@ -296,7 +300,8 @@ def test_compute_usage_codex_and_grok(tmp_path, monkeypatch):
     assert by_p["grok"]["title"] == "Grok chat"
 
 
-def test_scan_codex_file_clears_stale_limits(tmp_path):
+def test_scan_codex_file_null_limits_keep_last_reading(tmp_path):
+    # 0203218: a later rate_limits:null event no longer wipes an earlier reading
     sid = "01a09d7b-2938-7bd1-940f-4e70d04ed3c4"
     future = time.time() + 7200
     path = tmp_path / f"rollout-2026-09-13T18-14-49-{sid}.jsonl"
@@ -315,7 +320,9 @@ def test_scan_codex_file_clears_stale_limits(tmp_path):
                      "rate_limits": {"primary": None, "secondary": None}}},
     ])
     pack = srv._scan_codex_file(str(path))
-    assert pack["limits"] == {}
+    assert pack["limits"] == {
+        "five_hour": {"used_percentage": 100, "resets_at": future},
+        "seven_day": {"used_percentage": 10, "resets_at": future}}
 
 
 def _write_grok_session(sdir, sid, cwd, title, tokens_in, tokens_out, prompt):

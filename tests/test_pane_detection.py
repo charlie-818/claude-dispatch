@@ -284,45 +284,38 @@ def test_chat_header_uses_text_fade_without_shadow_or_bottom_divider():
     assert "border-bottom:0" in rule
     assert "box-shadow" not in rule
     pane = html.split(".pane{", 1)[1].split("}", 1)[0]
-    assert "-webkit-mask-image:linear-gradient(to bottom,rgba(0,0,0,.08) 0,rgba(0,0,0,.42) 38px,#000 104px)" in pane
-    assert "mask-image:linear-gradient(to bottom,rgba(0,0,0,.08) 0,rgba(0,0,0,.42) 38px,#000 104px)" in pane
+    # the top fade now lives in --pane-fade, shared with the bottom (composer) fade
+    assert "--pane-fade:linear-gradient(to bottom,rgba(0,0,0,.08) 0,rgba(0,0,0,.42) 38px,#000 104px," in pane
+    assert "-webkit-mask-image:var(--pane-fade);mask-image:var(--pane-fade)" in pane
 
 
 def test_bottom_nav_has_labeled_heavy_material_symbols():
+    # ce7736c/fbd4b94: icon-only tab bar of stroke SVGs; the aria-label names each tab
     html = (Path(__file__).parents[1] / "static" / "index.html").read_text()
     assert html.count('<div class="tabbar">') == 5
-    assert html.count('aria-label="yard"') == 5
-    assert html.count('aria-label="history"') == 5
-    assert html.count('aria-label="usage"') == 5
-    assert html.count('aria-label="system"') == 5
-    assert html.count('<span class="tab-label">yard</span>') == 5
-    assert html.count('<span class="tab-label">history</span>') == 5
-    assert html.count('<span class="tab-label">usage</span>') == 5
-    assert html.count('<span class="tab-label">system</span>') == 5
+    for label in ("yard", "history", "usage", "settings"):
+        assert html.count(f'aria-label="{label}"') == 5
+    assert 'class="tab-label"' not in html
     assert html.count('>query_stats<') == 0
-    assert html.count('>tune<') == 5
-    assert html.count('>settings<') == 5
+    bar = html[html.index('<div class="tabbar">'):]
+    bar = bar[:bar.index('</div>')]
+    assert bar.count('<button') == 4
+    assert bar.count('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"') == 4
     tabbar = html.split('.tabbar button{', 1)[1].split('}', 1)[0]
-    assert 'min-height:52px' in tabbar
-    icons = html.split('.tabbar button .material-symbols-rounded{', 1)[1].split('}', 1)[0]
-    assert 'font-size:21px' in icons
-    assert '"opsz" 21' in icons
-    assert '"wght" 600' in icons
-    labels = html.split('.tabbar button .tab-label{', 1)[1].split('}', 1)[0]
-    assert 'font:600 10px var(--ui)' in labels
-    assert 'margin-left:5px' in labels
+    assert 'min-height:48px' in tabbar
+    assert '.tabbar button svg{width:24px;height:24px;display:block}' in html
 
 
 def test_composer_controls_hide_mic_and_use_heavy_icons():
     html = (Path(__file__).parents[1] / "static" / "index.html").read_text()
     assert 'id="micbtn"' in html
     assert '#micbtn{display:none}' in html
-    cbar = html.split('#attachbtn .material-symbols-rounded,#camerabtn '
+    cbar = html.split('#attachbtn .material-symbols-rounded,#docbtn '
                       '.material-symbols-rounded{', 1)[1].split('}', 1)[0]
     assert 'font-size:21px' in cbar
     assert '"wght" 700' in cbar
-    assert '#sendbtn{width:40px;height:40px}' in html
-    assert '.send svg{width:20px;height:20px' in html
+    assert '#sendbtn{width:36px;height:36px}' in html
+    assert '.send svg{width:17px;height:17px' in html
 
 
 def test_is_spinner_matches_elapsed_line():
@@ -1969,24 +1962,24 @@ def test_system_metric_actions_use_prompted_spawn_and_pending_pane():
 
 def test_claude_dividers_use_nowrap_fitline_without_matching_prose():
     source = (srv.HERE / "static" / "index.html").read_text()
-    assert "(p === 'claude' && /^\\s*[─━]{4,}\\s*$/.test(l))" in source
+    # 3205a0c: the dashed ╌ rule fits like ─
+    assert "(p === 'claude' && /^\\s*[─━╌╍]{4,}\\s*$/.test(l))" in source
 
 
 def test_context_rule_is_composer_top_edge():
     source = (srv.HERE / "static" / "index.html").read_text()
-    cbox = source.index('<div class="cbox">')
+    # fbd4b94: the gauge is an SVG tracing the composer card's border;
+    # cb93357: the standalone clear-context button is gone (/clear still runs)
     composer = source.index('<div class="composer">')
-    ctxrow = source.index('<div class="ctxrow">', cbox)
-    context = source.index('<div class="ctxrule" id="ctxrule"', composer)
-    clear = source.index('id="clearctx"', cbox)
+    cbox = source.index('<div class="cbox">', composer)
     textarea = source.index('<textarea id="input"', cbox)
-    assert composer < cbox < ctxrow < context < clear < textarea
+    context = source.index('<svg class="ctxrule" id="ctxrule"', cbox)
+    assert composer < cbox < textarea < context
     assert source.count('id="ctxrule"') == 1
-    assert 'aria-label="clear context"' in source
-    assert ".ctxrow{display:flex;align-items:center;gap:8px;margin:0 4px 6px}" in source
-    assert ".ctxrule{flex:1;min-width:0;height:5px;width:auto;margin:0;border-radius:999px" in source
-    assert "background:var(--panel3);box-shadow:inset 0 0 0 1px" in source
-    assert "border-radius:inherit;transition:width .35s ease" in source
+    assert 'id="clearctx"' not in source
+    assert ".ctxrule{position:absolute;left:-.5px;top:-.5px;width:calc(100% + 1px);" in source
+    assert "clip-path:inset(-4px calc(100% + 4px) -4px -4px);transition:clip-path .35s ease" in source
+    assert ".ctxrule rect{fill:none;stroke:var(--c-blue);stroke-width:2.5;" in source
     fn = source[source.index("function clearContext()"):source.index("async function runCmd")]
     assert "if (!current) return" in fn
     assert "runCmd('clear')" in fn
@@ -2020,45 +2013,42 @@ def test_dashboard_navigation_uses_material_symbols_and_flat_chrome():
     source = (srv.HERE / "static" / "index.html").read_text()
     assert '#s-session > header{position:relative;z-index:3;background:var(--bg);border-bottom:0;' in source
     assert "box-shadow:0 16px 36px -16px rgba(0,0,0,.55);" not in source
-    assert "-webkit-mask-image:linear-gradient(to bottom,rgba(0,0,0,.08) 0,rgba(0,0,0,.42) 38px,#000 104px);" in source
-    assert "mask-image:linear-gradient(to bottom,rgba(0,0,0,.08) 0,rgba(0,0,0,.42) 38px,#000 104px)" in source
+    assert "--pane-fade:linear-gradient(to bottom,rgba(0,0,0,.08) 0,rgba(0,0,0,.42) 38px,#000 104px," in source
+    assert "-webkit-mask-image:var(--pane-fade);mask-image:var(--pane-fade)" in source
     assert '#s-session > header{background:var(--bg);border-bottom:1px solid var(--line);' not in source
+    # fbd4b94: nav moved from Material Symbols to stroke SVGs; the composer keeps them
     assert source.count('<div class="tabbar">') == 5
-    for label in ("yard", "history", "usage", "system"):
-        assert source.count(f'<span class="tab-label">{label}</span>') == 5
-    for label in ("yard", "history", "usage", "system"):
+    assert 'class="tab-label"' not in source
+    for label in ("yard", "history", "usage", "settings"):
         assert source.count(f'aria-label="{label}"') == 5
     assert "Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20,300..700,0,-25" in source
     assert (
-        "icon_names=attach_file,delete_sweep,history,home,mic,notifications,"
-        "photo_camera,settings,stop,tune&amp;display=block"
+        "icon_names=attach_file,close,description,image,ink_eraser,language,lightbulb,"
+        "merge,mic,open_in_new,photo_camera,stop&amp;display=block"
     ) in source
-    for icon in ("home", "history", "tune", "settings"):
-        assert source.count(
-            f'<span class="material-symbols-rounded" aria-hidden="true">{icon}</span>'
-        ) == 5
+    for icon in ("home", "tune", "settings", "delete_sweep", "notifications"):
+        assert f'aria-hidden="true">{icon}</span>' not in source
     assert "query_stats" not in source
-    assert '<span class="material-symbols-rounded" aria-hidden="true">delete_sweep</span>' in source
-    assert '<span class="material-symbols-rounded" aria-hidden="true">notifications</span>' in source
     assert '<span class="material-symbols-rounded" aria-hidden="true">attach_file</span>' in source
     assert '<span class="material-symbols-rounded" aria-hidden="true">photo_camera</span>' in source
     assert '<span class="material-symbols-rounded i-mic" aria-hidden="true">mic</span>' in source
     assert '<span class="material-symbols-rounded i-stop" aria-hidden="true">stop</span>' in source
     assert '<span class="material-symbols-rounded" aria-hidden="true">send</span>' not in source
     assert '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3.5 20.6l16.9-8.1c.8-.4.8-1.6 0-2L3.5 2.4c-.8-.4-1.6.4-1.3 1.2L4 11l-1.8 6.4c-.3.8.5 1.6 1.3 1.2z"/></svg>' in source
-    assert ".send svg{width:20px;height:20px;display:block}" in source
+    assert ".send svg{width:17px;height:17px;display:block}" in source
     assert "#micbtn{display:none}" in source
-    assert '#attachbtn .material-symbols-rounded,#camerabtn .material-symbols-rounded{' in source
+    assert '#attachbtn .material-symbols-rounded,#docbtn .material-symbols-rounded{' in source
     assert 'font-size:21px;font-variation-settings:"FILL" 0,"wght" 700,"GRAD" -25,"opsz" 21}' in source
-    assert "#sendbtn{width:40px;height:40px}" in source
+    assert "#sendbtn{width:36px;height:36px}" in source
     assert '<div class="statusbar">' not in source
     assert ".statusbar{" not in source
-    assert ".tabbar{display:flex;flex:none;border-top:1px solid var(--line);background:var(--bg);" in source
-    assert '.tabbar button .material-symbols-rounded{font-size:21px;' in source
-    assert 'font-variation-settings:"FILL" 0,"wght" 600,"GRAD" -25,"opsz" 21}' in source
-    assert '.tabbar button .tab-label{font:600 10px var(--ui);' in source
-    assert 'letter-spacing:.06em;margin-left:5px}' in source
-    assert ".tabbar button.cur{color:var(--blue)}" in source
+    # ce7736c: floating pill tab bar, a fade above it instead of a divider
+    assert ".tabbar{display:flex;flex:none;border-top:1px solid var(--line)" not in source
+    assert ".tabbar{display:flex;flex:none;position:relative;z-index:3;" in source
+    assert "pointer-events:none;background:linear-gradient(to bottom,transparent,var(--bg))" in source
+    assert '.tabbar button .material-symbols-rounded{' not in source
+    assert '.tabbar button .tab-label{' not in source
+    assert ".tabbar button.cur{color:var(--fg)}" in source  # cbee3dd: lighter capsule, no blue
     assert "border-top-color:var(--blue)" not in source
     assert "box-shadow:0 0 0 2px var(--bg)" in source
     assert ".s-row{display:flex;align-items:center;gap:11px;width:100%;min-height:44px;" in source
@@ -2085,7 +2075,7 @@ def test_grok_transcript_keeps_history_like_codex():
     source = (srv.HERE / "static" / "index.html").read_text()
     connect = source[source.index("function connectPane(uuid){"):
                      source.index("function pushNav(state){")]
-    assert "if (d.history) history = d.history;" in connect
+    assert "if (d.history){ history = d.history; reconnectSnap = true; }" in connect
     assert "if (d.history_add) history.push(...d.history_add);" in connect
     assert "current.provider !== 'grok'" not in connect
     assert "d.grok_prompt" not in connect
@@ -2096,7 +2086,8 @@ def test_grok_transcript_keeps_history_like_codex():
     assert "grokReflow" not in paint
     assert "grok-p" not in paint
     assert "grokTurn" not in paint
-    assert "el.className = 'ln' + lineRenderClass(rawLines[i], prov);" in paint
+    # 3c30fbb: table rows get their own class; other rows still go through lineRenderClass
+    assert ": 'ln' + (k ? ' tbl' + (k === 2 ? ' th' : '') : lineRenderClass(rawLines[i], prov));" in paint
 
 
 def test_grok_working_status_paints_above_composer():
@@ -2122,8 +2113,8 @@ def test_grok_ws_uses_iterm_history_like_codex():
     assert "grok_from_journal" not in ws
     assert "grok_prompt" not in ws
     assert "if more and not grok_from_journal:" not in ws
-    assert "if more:" in ws
-    assert '"history_add": more' in ws
+    # 7139292: scrolled-off rows ride in the same frame as the live screen
+    assert 'payload = {"history_add": more} if more else {}' in ws
 
 
 def test_page_swipe_removed_and_usage_swipe_scoped_to_usage_body():
@@ -2140,8 +2131,13 @@ def test_dir_picker_paints_recent_section():
     source = (srv.HERE / "static" / "index.html").read_text()
     start = source.index("function renderDirPicker(data){")
     fn = source[start:source.index("function filterDirRows(", start)]
+    # f336965: the 'recent' label is gone; the top recents paint as tiles, the rest as rows
     assert "data.recents" in fn
-    assert "addLab('recent')" in fn
+    assert "addLab('recent')" not in fn
+    assert "const tiles = allRecents.slice(0, 2);" in fn
+    assert "g.className = 'dp-tiles';" in fn
+    assert "recents.forEach(d => addRow(d, DP_ICONS.folder));" in fn
+    assert "if (allRecents.length) addLab('browse');" in fn
     assert ".dp-lab{" in source
 
 

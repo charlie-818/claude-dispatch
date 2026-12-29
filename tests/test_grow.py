@@ -160,7 +160,7 @@ def test_pane_cols_falls_back_to_last_seen(monkeypatch):
 
 def test_pane_history_streams_growth():
     class _Line:
-        def __init__(self, t): self.string = t
+        def __init__(self, t): self.string, self.hard_eol = t, True
 
     class _Sess:
         sb = 10
