@@ -54,7 +54,6 @@ import signing
 import storage
 import systrend
 import connlog
-import frequent_prompts
 import orchestrator
 import router
 import usage_suggest
@@ -7319,17 +7318,6 @@ async def api_rewind(request):
     return web.json_response({"error": f"bad action {action!r}"}, status=400)
 
 
-@guard
-async def api_frequent_prompts(request):
-    """Prompts the user sends often in this cwd — new-chat welcome chips."""
-    cwd = request.query.get("cwd", "")
-    try:
-        items = await asyncio.to_thread(frequent_prompts.frequent, cwd)
-    except Exception:
-        items = []
-    return web.json_response({"prompts": items})
-
-
 async def api_commands(request):
     provider = request.query.get("provider", "claude")
     if provider not in PROVIDER_COMMANDS:
@@ -12077,7 +12065,6 @@ async def main(connection):
     app.router.add_post("/api/cmd", api_cmd)
     app.router.add_post("/api/rewind", api_rewind)
     app.router.add_get("/api/commands", api_commands)
-    app.router.add_get("/api/frequent_prompts", api_frequent_prompts)
     app.router.add_get("/api/turns", api_turns)
     app.router.add_get("/api/timeline", api_timeline)
     app.router.add_get("/api/codex/models", api_codex_models)
