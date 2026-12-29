@@ -286,3 +286,15 @@ def test_notify_body_falls_back_when_no_next():
     repos = [{"repo_name": "tokenized-staking", "next": None}]
     body = us.notify_body(usage, items, repos)
     assert body.startswith("acct 1: ~70% of week unused")
+
+
+def test_repo_ideas_only_this_repo_new_best_first():
+    items = [
+        {"id": "a", "status": "new", "prompt": "do a", "repo_path": "/r", "score": 50},
+        {"id": "b", "status": "new", "prompt": "do b", "repo_path": "/r", "score": 90},
+        {"id": "c", "status": "new", "prompt": "do c", "repo_path": "/other", "score": 99},
+        {"id": "d", "status": "dismissed", "prompt": "do d", "repo_path": "/r", "score": 99},
+        {"id": "e", "status": "new", "prompt": "do e", "repo_path": "/rx", "score": 99},
+    ]
+    assert [i["id"] for i in us.repo_ideas(items, "/r/sub/")] == ["b", "a"]
+    assert us.repo_ideas(items, "") == []

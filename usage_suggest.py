@@ -172,6 +172,22 @@ def visible_items(items, fleet_rows, limit=MAX_ITEMS, history=()):
     return fresh[:limit] + ran[:MAX_RUN_ITEMS]
 
 
+def repo_ideas(items, cwd, limit=5, history=()):
+    """Ideas still to run whose repo holds `cwd`, best score first: the
+    starters a fresh chat there offers. Not capped by the other repos' ideas
+    the way visible_items is."""
+    cwd = (cwd or "").rstrip("/")
+    if not cwd:
+        return []
+    idx = index_chats(history)
+    out = [dict(it) for it in items or []
+           if it.get("status") == "new" and it.get("prompt") and it.get("repo_path")
+           and (cwd == it["repo_path"] or cwd.startswith(it["repo_path"].rstrip("/") + "/"))
+           and not chat_for(it, idx)]
+    out.sort(key=lambda i: -(i.get("score") or 0))
+    return out[:limit]
+
+
 def eligible_for_notify(usage, items, notified_ids):
     """new, high-score items nobody has been pushed about yet — before the
     spare-capacity gate and the cooldown are even considered."""
@@ -282,6 +298,10 @@ async def api_suggestions(request):
     usage = data.get("usage") or {}
     fleet_rows = ((FLEET() if FLEET else None) or {}).get("rows") or []
     history = await HISTORY() if HISTORY else []
+    cwd = request.query.get("cwd")
+    if cwd:              # a fresh chat's starters: just this repo's ideas
+        return web.json_response(
+            {"items": repo_ideas(data.get("items") or [], cwd, history=history)})
     items = visible_items(data.get("items") or [], fleet_rows, history=history)
     repos = grouped_repos(data, fleet_rows, history=history)
     return web.json_response({

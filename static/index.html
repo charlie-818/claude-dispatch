@@ -378,7 +378,7 @@
   .pane-hello .ph-list button::before{content:"❯";flex:none;font:11px var(--mono);color:var(--dimmer);
     transition:color .15s}
   .pane-hello .ph-list button:hover,.pane-hello .ph-list button:active{color:var(--fg)}
-  .pane-hello .ph-list button.ph-mine::before{content:"↻";color:var(--accent-hi)}
+  .pane-hello .ph-list button.ph-idea::before{content:"✦";color:var(--accent-hi)}
   .pane-hello .ph-list button:hover::before,.pane-hello .ph-list button:active::before{color:var(--accent-hi)}
   /* The echo lives INSIDE #pane as its last child, after paint()'s rows, so it
      sits at the bottom of the transcript and scrolls away with it — as a
@@ -6002,23 +6002,24 @@ function paintHello(lines){
       + `<div class="ph-meta">${esc(cwd || repo)}</div>`
       + `<div class="ph-list"></div></div>`;
     const list = el.querySelector('.ph-list');
-    const fill = mine => {
-      // Prompts you keep sending in this repo come first, then the stock starts.
-      const seen = new Set(mine.map(t => t.toLowerCase()));
-      const rows = mine.map(t => [t, t]).concat(HELLO_STARTS
-        .filter(s => !seen.has(s[2].toLowerCase())).map(s => [s[1], s[2]]))
-        .slice(0, Math.max(4, mine.length + 2));
+    const fill = ideas => {
+      // This repo's ideas first (the short title shows, the full prompt goes
+      // out), then stock starts to make four rows.
+      const rows = ideas.map(it => [it.title || it.prompt, it.prompt])
+        .concat(HELLO_STARTS.map(s => [s[1], s[2]])).slice(0, Math.max(4, ideas.length));
       list.innerHTML = rows.map((r, i) => `<button type="button" data-i="${i}"`
-        + `${i < mine.length ? ' class="ph-mine" title="You send this often here"' : ''}>`
+        + `${i < ideas.length ? ' class="ph-idea" title="Idea for this repo"' : ''}>`
         + `${esc(r[0])}</button>`).join('');
       list.querySelectorAll('button').forEach(b => b.onclick = () =>
         sendSuggestion(rows[+b.dataset.i][1]));
     };
     fill([]);
     if (current.cwd){
-      fetch('/api/frequent_prompts?cwd=' + encodeURIComponent(current.cwd))
-        .then(r => r.ok ? r.json() : {prompts: []})
-        .then(j => { if (helloFor === key) fill((j.prompts || []).map(p => p.text)); })
+      // Ideas whose repo holds this folder, best first; one already run drops
+      // off once its chat (which starts with the idea's prompt) is in history.
+      fetch('/api/suggestions?cwd=' + encodeURIComponent(current.cwd))
+        .then(r => r.ok ? r.json() : {items: []})
+        .then(j => { if (helloFor === key) fill(j.items || []); })
         .catch(() => {});
     }
   }
